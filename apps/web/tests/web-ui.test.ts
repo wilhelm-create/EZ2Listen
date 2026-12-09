@@ -357,14 +357,16 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
       expect(document.documentElement.classList.contains('dark')).toBe(false);
       expect(window.localStorage.getItem('ez2listen-theme')).toBe('light');
 
-      // 2. More Genres dropdown opens, filters for Tango, and loads Tango stations
+      // 2. More Genres modal sheet opens, filters for Tango, and loads Tango stations
       const moreGenresBtn = screen.getByRole('button', { name: /More Genres/i });
       fireEvent.click(moreGenresBtn);
+      expect(screen.getByRole('dialog', { name: 'More music genres' })).toBeTruthy();
+
       const genreFilter = screen.getByLabelText('Filter genres');
       fireEvent.change(genreFilter, { target: { value: 'tango' } });
 
-      const tangoMenuItem = screen.getByRole('menuitem', { name: 'Tango' });
-      fireEvent.click(tangoMenuItem);
+      const tangoCard = screen.getByRole('button', { name: /Tango/i });
+      fireEvent.click(tangoCard);
 
       await waitFor(() => {
         expect(screen.getByText('Radio Tango Rosario')).toBeTruthy();
