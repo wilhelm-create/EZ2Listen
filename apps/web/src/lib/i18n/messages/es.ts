@@ -546,6 +546,8 @@ export const ES_DICTIONARY: SiteDictionary = {
     hostCta:
       '¿Gestionas un alojamiento? Ofrece audio gratis sin anuncios y una guía digital inteligente a tus huéspedes →',
     openSourceLabel: 'Código abierto (Apache-2.0)',
+    socialHeadingAria: 'Canales oficiales de EZ2Listen',
+    analyticsPreferences: 'Preferencias de análisis',
     footerNavAria: 'Navegación del pie de página',
     navRadio: 'Radio',
     navInstall: 'Instalar',
@@ -689,6 +691,85 @@ export const ES_DICTIONARY: SiteDictionary = {
     taxIdLabel: 'NIF / CIF (CUI)',
     tradeRegisterLabel: 'Registro Mercantil (Reg. Com.)',
     contactEmailLabel: 'Correo de contacto',
+    analyticsHeading: 'Analítica opcional centrada en la privacidad (Google Consent Mode v2)',
+    analyticsP1:
+      'EZ2Listen funciona sin rastreadores publicitarios, sin personalización de anuncios y sin registro de direcciones IP ni transmisiones de audio. Si se configura la medición GA4 en este entorno, el almacenamiento analítico permanece denegado por defecto hasta que otorgues tu consentimiento explícito.',
+    analyticsP2:
+      'Cuando aceptas la medición, solo se recopilan señales agregadas anónimas (como reproducciones de emisoras o paisajes sonoros, avisos de instalación PWA y enlaces salientes) con anonimización de IP activada y Google Signals desactivado. Puedes revocar o cambiar tu elección en cualquier momento.',
+    analyticsManageCta: 'Gestionar preferencias de análisis',
+  },
+  consent: {
+    bannerAria: 'Preferencias de privacidad y analítica',
+    title: 'Analítica sin publicidad',
+    description:
+      'EZ2Listen funciona sin anuncios ni rastreo publicitario. ¿Nos permites medir métricas agregadas anónimas para mejorar la radio y los sonidos para dormir?',
+    accept: 'Permitir analítica',
+    decline: 'Mantener denegado',
+    privacyLinkLabel: 'Política de privacidad',
+    closeAria: 'Cerrar preferencias de análisis',
+    statusGranted: 'Elección actual: Analítica anónima permitida',
+    statusDenied: 'Elección actual: Analítica desactivada',
+  },
+  aeo: {
+    homeSectionAria: 'Acerca de EZ2Listen y preguntas frecuentes',
+    homeBadge: 'GUÍA Y PREGUNTAS FRECUENTES',
+    homeTitle: '¿Qué es EZ2Listen?',
+    homeSummary:
+      'EZ2Listen es un reproductor de radio mundial gratuito, sin anuncios y de código abierto (Apache-2.0) con paisajes sonoros sin conexión para dormir, operado por ECHIPA DE TOCILARI S.R.L. y patrocinado por EZ2Stay. Escucha emisoras FLAC sin pérdida o sintetiza localmente 8 paisajes sonoros procedurales de 0 MB en iOS, Android, macOS y Windows 11.',
+    homeFaqs: {
+      q1: {
+        question: '¿Es EZ2Listen realmente 100 % gratuito y sin anuncios?',
+        answer:
+          'Sí. EZ2Listen es completamente gratuito, sin tarjeta de crédito, sin suscripciones y sin anuncios de audio ni banners añadidos. Es código abierto bajo licencia Apache-2.0 y está patrocinado por EZ2Stay.',
+      },
+      q2: {
+        question: '¿Cómo funcionan los paisajes sonoros de 0 MB sin conexión en modo avión?',
+        answer:
+          'Los 8 paisajes sonoros para viajar y dormir — Ruido marrón, Ruido rosa, Cabina de avión, Arroyo alpino y brisa, Lluvia suave, Olas del océano, Chimenea cálida y Enfoque binaural de 40 Hz — se sintetizan en tiempo real en tu dispositivo mediante Web Audio API, sin descargas de archivos y funcionando sin internet en modo avión.',
+      },
+      q3: {
+        question: '¿Qué emisoras de radio FLAC sin pérdida y sin anuncios incluye?',
+        answer:
+          'EZ2Listen reúne transmisiones públicas FLAC sin pérdida y sin anuncios como Radio Paradise, Mother Earth Radio, Rondo Classic Klasu Pro, JB Radio-2, SomaFM, FIP, Radio Swiss Jazz/Classic/Pop, KEXP, WQXR, Dublab, NTS y Nightride, junto con emisoras locales por país.',
+      },
+      q4: {
+        question: '¿Puedo instalar EZ2Listen en iPhone, iPad, Android o macOS sin tienda de apps?',
+        answer:
+          'Sí. EZ2Listen es una Aplicación Web Progresiva (PWA) instalable. En iPhone o iPad, abre ez2listen.com en Safari y toca Compartir y Añadir a la pantalla de inicio. En Android, Chrome, Edge o macOS, pulsa Instalar aplicación para disfrutar de pantalla completa y controles en la pantalla de bloqueo.',
+      },
+      q5: {
+        question: '¿Incluye EZ2Listen temporizador de sueño y ecualizador?',
+        answer:
+          'Sí. Dispone de un ecualizador paramétrico de 10 bandas (32 Hz a 16 kHz) con 10 preajustes de estudio y un temporizador de sueño (de 15 a 90 minutos) que atenúa suavemente el volumen antes de detener la reproducción.',
+      },
+      q6: {
+        question: '¿Pueden los hostales, hoteles y apartamentos integrar EZ2Listen para sus huéspedes?',
+        answer:
+          'Sí. Los alojamientos pueden integrar el reproductor /embed en sus guías digitales para huéspedes, incluido el modo 100 % libre de derechos para recepciones (preset=lobby-safe) con paisajes sonoros procedurales y sin reproducción automática.',
+      },
+    },
+    downloadSectionAria: 'Preguntas frecuentes de instalación y Windows 11 Studio',
+    downloadBadge: 'GUÍA DE INSTALACIÓN Y FAQ',
+    downloadTitle: 'Elegir entre la PWA web y el estudio nativo de Windows 11',
+    downloadSummary:
+      'Usa la PWA en 1 clic en iOS, Android, macOS y Linux para escuchar al instante con paisajes sonoros sin conexión en modo avión, o instala EZ2Listen.exe en Windows 11 para disfrutar de StreamProxy local 127.0.0.1, rebobinado Live DVR de 5 minutos y exportación a OBS Studio.',
+    downloadFaqs: {
+      q1: {
+        question: '¿Qué funciones adicionales incluye Windows 11 Native Studio (EZ2Listen.exe)?',
+        answer:
+          'Windows 11 Native Studio añade interfaz translúcida Mica, minirreproductor flotante siempre visible, proxy loopback local 127.0.0.1 para ecualizador de 10 bandas sin CORS en cualquier flujo, rebobinado DVR en directo de 5 minutos, grabación pre-roll de 30 segundos, atajos globales Ctrl+Alt+L y exportación now-playing.txt para OBS.',
+      },
+      q2: {
+        question: '¿Cómo puedo verificar que EZ2Listen.exe es seguro y auténtico?',
+        answer:
+          'Tanto el instalador NSIS como el ejecutable portátil para Windows 11 se compilan de forma transparente mediante flujos reproducibles de GitHub Actions desde el repositorio público Apache-2.0 wilhelm-create/EZ2Listen, con sumas criptográficas SHA256SUMS.txt.',
+      },
+      q3: {
+        question: '¿Necesito cuenta en Play Store o App Store para instalar EZ2Listen en el móvil?',
+        answer:
+          'No. EZ2Listen se instala directamente desde el navegador como una PWA ligera en iPhone, iPad, Android y macOS, sin fricciones de tiendas ni telemetría.',
+      },
+    },
   },
   embed: {
     tapToPlay: 'Toca para reproducir',

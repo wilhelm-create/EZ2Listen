@@ -45,6 +45,11 @@ export interface EmbedPresetTextEntry {
   description: string;
 }
 
+export interface AeoFaqTextEntry {
+  question: string;
+  answer: string;
+}
+
 export interface SiteDictionary {
   meta: {
     siteTitleDefault: string;
@@ -314,6 +319,8 @@ export interface SiteDictionary {
     ez2stayTagline: string;
     hostCta: string;
     openSourceLabel: string;
+    socialHeadingAria: string;
+    analyticsPreferences: string;
     footerNavAria: string;
     navRadio: string;
     navInstall: string;
@@ -389,6 +396,33 @@ export interface SiteDictionary {
     taxIdLabel: string;
     tradeRegisterLabel: string;
     contactEmailLabel: string;
+    analyticsHeading: string;
+    analyticsP1: string;
+    analyticsP2: string;
+    analyticsManageCta: string;
+  };
+  consent: {
+    bannerAria: string;
+    title: string;
+    description: string;
+    accept: string;
+    decline: string;
+    privacyLinkLabel: string;
+    closeAria: string;
+    statusGranted: string;
+    statusDenied: string;
+  };
+  aeo: {
+    homeSectionAria: string;
+    homeBadge: string;
+    homeTitle: string;
+    homeSummary: string;
+    homeFaqs: Record<'q1' | 'q2' | 'q3' | 'q4' | 'q5' | 'q6', AeoFaqTextEntry>;
+    downloadSectionAria: string;
+    downloadBadge: string;
+    downloadTitle: string;
+    downloadSummary: string;
+    downloadFaqs: Record<'q1' | 'q2' | 'q3', AeoFaqTextEntry>;
   };
   embed: {
     tapToPlay: string;

@@ -5,7 +5,7 @@
 [![Windows 11](https://img.shields.io/badge/Windows_11-Native_Studio-2563eb.svg)](https://github.com/wilhelm-create/EZ2Listen/releases/latest)
 
 **Lossless FLAC world radio at your desk, focus on the move, and offline sleep soundscapes in any bed or flight.**
-100% free, open-source, zero telemetry, zero accounts, and ad-free — live at **[ez2listen.com](https://ez2listen.com)**.
+100% free, open-source, privacy-first (zero ad-tracking), zero accounts, and ad-free — live at **[ez2listen.com](https://ez2listen.com)**.
 
 ---
 
@@ -60,9 +60,25 @@ npm run build:win
 
 ## Privacy & Open-Source Auditability
 
-- **Zero Telemetry, Zero Tracking, Zero Accounts** — inspect the full source code right here.
-- **Direct-Origin Streaming** — audio streams connect directly to broadcasters (`$0` proxy, zero listener IP logging).
-- See [SECURITY.md](./SECURITY.md) for our privacy architecture and vulnerability disclosure policy.
+- **Optional Opt-In Analytics (Google Consent Mode v2)** — by default, all analytics and ad storage states (`analytics_storage`, `ad_storage`, `ad_user_data`, `ad_personalization`) default strictly to `denied`. When `NEXT_PUBLIC_GA_MEASUREMENT_ID` is unset, zero analytics scripts or network requests load. When configured, optional privacy-first GA4 runs **only after explicit opt-in**, with `anonymize_ip: true`, `allow_google_signals: false`, `allow_ad_personalization_signals: false`, zero ad-tracking, and one-click revocation in the footer.
+- **Zero Accounts & Direct-Origin Streaming** — audio streams connect directly to broadcasters (`$0` proxy, zero listener IP or stream logging).
+- See [SECURITY.md](./SECURITY.md) and [`https://ez2listen.com/privacy`](https://ez2listen.com/privacy) for our privacy architecture and vulnerability disclosure policy.
+
+---
+
+## Online Presence & Community
+
+Follow **EZ2Listen** (`@ez2listen`) across official channels or inspect our search, analytics, and social rollout playbooks in [`docs/online-presence/`](./docs/online-presence/00-master-checklist.md):
+
+- **Web & AI Discovery:** [`ez2listen.com`](https://ez2listen.com) · [`/llms.txt`](https://ez2listen.com/llms.txt) · [`/llms-full.txt`](https://ez2listen.com/llms-full.txt) · [`/sitemap.xml`](https://ez2listen.com/sitemap.xml)
+- **Official `@ez2listen` Profiles:** [YouTube](https://www.youtube.com/@ez2listen) · [TikTok](https://www.tiktok.com/@ez2listen) · [Instagram](https://www.instagram.com/ez2listen) · [Facebook](https://www.facebook.com/ez2listen) · [LinkedIn](https://www.linkedin.com/company/ez2listen) · [X](https://x.com/ez2listen)
+- **Playbooks (`docs/online-presence/`):**
+  - [00 — Master Checklist & Entity Blueprint](./docs/online-presence/00-master-checklist.md)
+  - [01 — Google Search Console, Bing & IndexNow](./docs/online-presence/01-google-search-console-and-bing.md)
+  - [02 — Privacy-First GA4 & Looker Studio](./docs/online-presence/02-ga4-and-looker-studio.md)
+  - [03 — Google Business Profile (Service-Area)](./docs/online-presence/03-google-business-profile.md)
+  - [04 — YouTube & YouTube Studio (`@ez2listen`)](./docs/online-presence/04-youtube-and-youtube-studio.md)
+  - [05 — Facebook, TikTok, LinkedIn, Instagram & X](./docs/online-presence/05-facebook-tiktok-linkedin-social.md)
 
 ---
 

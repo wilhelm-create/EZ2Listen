@@ -51,9 +51,13 @@ const DESKTOP_FEATURE_ENTRIES: readonly {
 
 export interface DownloadPageViewProps {
   locale: Locale;
+  beforeFooter?: React.ReactNode;
 }
 
-export function DownloadPageView({ locale }: DownloadPageViewProps): React.ReactElement {
+export function DownloadPageView({
+  locale,
+  beforeFooter,
+}: DownloadPageViewProps): React.ReactElement {
   const dict = getDictionary(locale);
   const dp = dict.downloadPage;
   const homeHref = publicPath(locale, '');
@@ -305,6 +309,8 @@ export function DownloadPageView({ locale }: DownloadPageViewProps): React.React
           })}
         </section>
       </main>
+
+      {beforeFooter}
 
       <SiteBrandFooter locale={locale} />
     </div>

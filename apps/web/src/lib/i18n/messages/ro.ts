@@ -547,6 +547,8 @@ export const RO_DICTIONARY: SiteDictionary = {
     hostCta:
       'Administrezi o unitate de cazare? Oferă oaspeților audio gratuit fără reclame și un ghid digital inteligent →',
     openSourceLabel: 'Open Source (Apache-2.0)',
+    socialHeadingAria: 'Canale oficiale EZ2Listen',
+    analyticsPreferences: 'Preferințe analiză',
     footerNavAria: 'Navigare subsol',
     navRadio: 'Radio',
     navInstall: 'Instalare',
@@ -689,6 +691,85 @@ export const RO_DICTIONARY: SiteDictionary = {
     taxIdLabel: 'Cod de înregistrare fiscală (CUI)',
     tradeRegisterLabel: 'Registrul Comerțului (Reg. Com.)',
     contactEmailLabel: 'E-mail de contact',
+    analyticsHeading: 'Analiză opțională axată pe confidențialitate (Google Consent Mode v2)',
+    analyticsP1:
+      'EZ2Listen funcționează fără trackere publicitare, fără personalizarea reclamelor și fără jurnalizarea adreselor IP sau a fluxurilor audio ascultate. Dacă măsurarea GA4 este configurată pe această instanță, stocarea pentru analiză rămâne implicit refuzată până când îți exprimi acordul explicit.',
+    analyticsP2:
+      'Dacă alegi să permiți analiza, sunt colectate exclusiv metrici agregate anonime (precum redările de posturi sau peisaje sonore, solicitările de instalare PWA și linkurile externe), cu anonimizarea IP activată și Google Signals dezactivat. Îți poți retrage sau modifica opțiunea oricând.',
+    analyticsManageCta: 'Gestionează preferințele de analiză',
+  },
+  consent: {
+    bannerAria: 'Preferințe de confidențialitate și analiză',
+    title: 'Analiză fără reclame',
+    description:
+      'EZ2Listen nu are reclame și nu face tracking publicitar. Permiți metrici agregate anonime ca să știm ce funcții radio și de somn sunt mai utile?',
+    accept: 'Permite analiza',
+    decline: 'Păstrează refuzat',
+    privacyLinkLabel: 'Politica de confidențialitate',
+    closeAria: 'Închide preferințele de analiză',
+    statusGranted: 'Opțiune curentă: Analiza anonimă este permisă',
+    statusDenied: 'Opțiune curentă: Analiza este dezactivată',
+  },
+  aeo: {
+    homeSectionAria: 'Despre EZ2Listen și întrebări frecvente',
+    homeBadge: 'GHID ȘI ÎNTREBĂRI FRECVENTE',
+    homeTitle: 'Ce este EZ2Listen?',
+    homeSummary:
+      'EZ2Listen este un player radio mondial gratuit, fără reclame și open-source (Apache-2.0) cu peisaje sonore offline pentru somn, operat de ECHIPA DE TOCILARI S.R.L. și susținut de EZ2Stay. Ascultă posturi FLAC lossless sau sintetizează local în browser 8 peisaje sonore procedurale de 0 MB pe iOS, Android, macOS și Windows 11.',
+    homeFaqs: {
+      q1: {
+        question: 'Este EZ2Listen cu adevărat 100% gratuit și fără reclame?',
+        answer:
+          'Da. EZ2Listen este complet gratuit, fără card bancar, fără abonamente și fără reclame audio sau bannere introduse. Codul este open-source sub licență Apache-2.0 și susținut de EZ2Stay.',
+      },
+      q2: {
+        question: 'Cum funcționează peisajele sonore offline de 0 MB în Modul Avion?',
+        answer:
+          'Toate cele 8 peisaje sonore pentru somn și călătorie — Zgomot maro, Zgomot roz, Mască cabină de avion, Pârâu alpin și adiere, Ploaie ușoară, Valurile oceanului, Șemineu cald și Concentrare binaurală 40 Hz — sunt sintetizate în timp real pe dispozitiv prin Web Audio API, fără fișiere descărcate, funcționând complet offline în Modul Avion.',
+      },
+      q3: {
+        question: 'Ce posturi radio FLAC lossless și fără reclame sunt incluse?',
+        answer:
+          'EZ2Listen reunește fluxuri publice lossless FLAC și fără reclame precum Radio Paradise, Mother Earth Radio, Rondo Classic Klasu Pro, JB Radio-2, SomaFM, FIP, Radio Swiss Jazz/Classic/Pop, KEXP, WQXR, Dublab, NTS și Nightride, alături de posturi locale pe țări.',
+      },
+      q4: {
+        question: 'Pot instala EZ2Listen pe iPhone, iPad, Android sau macOS fără magazin de aplicații?',
+        answer:
+          'Da. EZ2Listen este o aplicație Web Progresivă (PWA). Pe iPhone sau iPad, deschide ez2listen.com în Safari și apasă Partajare apoi Adăugare la ecranul principal. Pe Android, Chrome, Edge sau macOS, apasă Instalează aplicația pentru un player dedicat cu comenzi pe ecranul de blocare.',
+      },
+      q5: {
+        question: 'Include EZ2Listen un Sleep Timer și egalizator audio?',
+        answer:
+          'Da. Ai la dispoziție un egalizator parametric pe 10 benzi (32 Hz – 16 kHz) cu 10 presetări de studio și un Sleep Timer (15 – 90 minute) care reduce treptat volumul înainte de oprire.',
+      },
+      q6: {
+        question: 'Pot hostelurile, hotelurile și apartamentele să integreze EZ2Listen pentru oaspeți?',
+        answer:
+          'Da. Unitățile de cazare pot integra playerul /embed în ghidurile digitale pentru oaspeți, inclusiv modul 100% fără drepturi de autor pentru recepții (preset=lobby-safe) cu peisaje sonore procedurale și fără redare automată.',
+      },
+    },
+    downloadSectionAria: 'Întrebări frecvente despre instalare și Windows 11 Studio',
+    downloadBadge: 'GHID DE INSTALARE ȘI FAQ',
+    downloadTitle: 'Diferența dintre Web PWA și Windows 11 Native Studio',
+    downloadSummary:
+      'Folosește PWA-ul cu 1 clic pe iOS, Android, macOS și Linux pentru ascultare instantanee și peisaje sonore offline în Modul Avion, sau instalează EZ2Listen.exe pe Windows 11 pentru proxy local 127.0.0.1 StreamProxy, Live DVR de 5 minute și export OBS Studio.',
+    downloadFaqs: {
+      q1: {
+        question: 'Ce funcții în plus oferă Windows 11 Native Studio (EZ2Listen.exe)?',
+        answer:
+          'Windows 11 Native Studio adaugă interfață Mica transparentă, Mini-Player plutitor mereu deasupra, proxy loopback local 127.0.0.1 pentru egalizator pe 10 benzi fără restricții CORS pe orice flux, derulare Live DVR de 5 minute, înregistrare pre-roll de 30s, taste globale Ctrl+Alt+L și export now-playing.txt pentru OBS.',
+      },
+      q2: {
+        question: 'Cum pot verifica faptul că executabilul EZ2Listen.exe este sigur și autentic?',
+        answer:
+          'Fiecare pachet Windows 11 NSIS și versiunea portabilă sunt compilate transparent prin fluxuri reproductibile GitHub Actions din depozitul public Apache-2.0 wilhelm-create/EZ2Listen și publicate cu sume criptografice SHA256SUMS.txt.',
+      },
+      q3: {
+        question: 'Am nevoie de un cont Play Store sau App Store pentru a instala pe telefon?',
+        answer:
+          'Nu. EZ2Listen se instalează direct din browser ca PWA ușor pe iPhone, iPad, Android și macOS, fără cont de magazin de aplicații și fără telemetrie.',
+      },
+    },
   },
   embed: {
     tapToPlay: 'Apasă pentru redare',

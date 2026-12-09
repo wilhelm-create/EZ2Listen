@@ -1,10 +1,13 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
+import { AeoKnowledgeSection, getAeoFaqItems } from '../../components/AeoKnowledgeSection';
+import { JsonLdScript } from '../../components/JsonLdScript';
 import { WebPlayerShell } from '../../components/WebPlayerShell';
 import { loadHomePageData } from '../../lib/home-page-data';
 import { DEFAULT_LOCALE, isLocale } from '../../lib/i18n/locales';
 import { buildLocalizedMetadata } from '../../lib/i18n/metadata';
+import { buildPageJsonLd } from '../../lib/seo/json-ld';
 import { parseWelcomePreset, sanitizeStayName } from '../../lib/stay-params';
 
 interface LocalizedHomePageProps {
@@ -46,14 +49,24 @@ export default async function LocalizedHomePage({
 
   const initialStayName = sanitizeStayName(resolvedSearchParams.stay);
   const initialPreset = parseWelcomePreset(resolvedSearchParams.preset);
+  const faqItems = getAeoFaqItems(rawLocale, 'home');
+  const jsonLd = buildPageJsonLd({
+    locale: rawLocale,
+    pagePath: '',
+    faqItems,
+  });
 
   return (
-    <WebPlayerShell
-      initialStations={homeData.initialStations}
-      initialStayName={initialStayName}
-      initialPreset={initialPreset}
-      initialDetectedCountryCode={homeData.initialDetectedCountryCode}
-      initialLocalStations={homeData.initialLocalStations}
-    />
+    <>
+      <JsonLdScript id="ez2listen-jsonld-home" data={jsonLd} />
+      <WebPlayerShell
+        initialStations={homeData.initialStations}
+        initialStayName={initialStayName}
+        initialPreset={initialPreset}
+        initialDetectedCountryCode={homeData.initialDetectedCountryCode}
+        initialLocalStations={homeData.initialLocalStations}
+        beforeFooter={<AeoKnowledgeSection locale={rawLocale} variant="home" />}
+      />
+    </>
   );
 }

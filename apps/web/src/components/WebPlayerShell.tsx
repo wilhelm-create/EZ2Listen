@@ -60,6 +60,7 @@ export interface WebPlayerShellProps {
   initialPreset?: WelcomePreset | null;
   initialDetectedCountryCode?: string | null;
   initialLocalStations?: Station[];
+  beforeFooter?: React.ReactNode;
 }
 
 export type ArtistSearchMatch = ArtistDiscoveryMatch & { directStationCount: number };
@@ -105,6 +106,7 @@ export function WebPlayerShell({
   initialPreset = null,
   initialDetectedCountryCode = null,
   initialLocalStations = [],
+  beforeFooter,
 }: WebPlayerShellProps): React.ReactElement {
   const { dict } = useI18n();
   const offlineCopy = useOfflinePacksCopy();
@@ -771,6 +773,8 @@ export function WebPlayerShell({
           onSelectCountry={(code) => setPreferredCountryCode(code)}
         />
       </main>
+
+      {beforeFooter}
 
       {/* Whisper-Minimal Apple Brand & Open-Source Footer */}
       <SiteBrandFooter />

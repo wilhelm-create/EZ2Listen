@@ -2,7 +2,6 @@ import type { MetadataRoute } from 'next';
 import {
   DEFAULT_LOCALE,
   NON_DEFAULT_LOCALES,
-  SITE_BASE_URL,
   absoluteSiteUrl,
   buildLanguageAlternatesMap,
   type SitePagePath,
@@ -43,13 +42,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       });
     }
   }
-
-  entries.push({
-    url: `${SITE_BASE_URL}/embed`,
-    lastModified: now,
-    changeFrequency: 'weekly',
-    priority: 0.8,
-  });
 
   return entries;
 }

@@ -1,14 +1,42 @@
 {
+  "id": "/",
   "name": "EZ2Listen — Zero-Ad World Radio & Travel Soundscapes",
   "short_name": "EZ2Listen",
   "description": "Lossless FLAC world radio, focus streams, and offline procedural travel & sleep soundscapes. 100% free, open-source, and ad-free.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "orientation": "any",
+  "prefer_related_applications": false,
   "theme_color": "#eef2ff",
   "background_color": "#f6f8fd",
   "categories": ["music", "entertainment", "lifestyle", "travel"],
+  "shortcuts": [
+    {
+      "name": "Sleep Soundscapes",
+      "short_name": "Sleep",
+      "description": "Open 100% offline Airplane Mode sleep & rain soundscapes",
+      "url": "/?preset=sleep",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Lossless Radio",
+      "short_name": "Radio",
+      "description": "Listen to zero-ad FLAC world radio and chill streams",
+      "url": "/?preset=chill",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Download Studio",
+      "short_name": "Download",
+      "description": "Install PWA or download Windows 11 Native Studio",
+      "url": "/download",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",

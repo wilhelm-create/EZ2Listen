@@ -540,6 +540,8 @@ export const EN_DICTIONARY: SiteDictionary = {
     hostCta:
       'Manage an accommodation? Offer free ad-free audio & a smart digital guidebook to your guests →',
     openSourceLabel: 'Open Source (Apache-2.0)',
+    socialHeadingAria: 'Official EZ2Listen social channels',
+    analyticsPreferences: 'Analytics Preferences',
     footerNavAria: 'Footer navigation',
     navRadio: 'Radio',
     navInstall: 'Install',
@@ -681,6 +683,85 @@ export const EN_DICTIONARY: SiteDictionary = {
     taxIdLabel: 'Tax ID (CUI)',
     tradeRegisterLabel: 'Trade Register (Reg. Com.)',
     contactEmailLabel: 'Contact Email',
+    analyticsHeading: 'Optional Privacy-First Analytics (Google Consent Mode v2)',
+    analyticsP1:
+      'EZ2Listen operates with zero advertising trackers, zero ad personalization, and zero listener IP or audio stream logging. If GA4 measurement is configured for this deployment, analytics storage defaults strictly to denied until you explicitly opt in.',
+    analyticsP2:
+      'When you opt in, only anonymous aggregate usage signals (such as station category or offline soundscape plays, PWA install prompts, and outbound links) are measured with IP anonymization enabled and Google Signals disabled. You can revoke or change your choice anytime.',
+    analyticsManageCta: 'Manage Analytics Preferences',
+  },
+  consent: {
+    bannerAria: 'Privacy and analytics preferences',
+    title: 'Privacy-first analytics',
+    description:
+      'EZ2Listen runs with zero ads and zero ad-tracking. Allow anonymous aggregate metrics so we know which radio & soundscape features help most?',
+    accept: 'Allow analytics',
+    decline: 'Keep denied',
+    privacyLinkLabel: 'Privacy Policy',
+    closeAria: 'Close analytics preferences',
+    statusGranted: 'Current choice: Anonymous analytics allowed',
+    statusDenied: 'Current choice: Analytics denied',
+  },
+  aeo: {
+    homeSectionAria: 'About EZ2Listen and Frequently Asked Questions',
+    homeBadge: 'KNOWLEDGE & FAQ',
+    homeTitle: 'What is EZ2Listen?',
+    homeSummary:
+      'EZ2Listen is a free, open-source (Apache-2.0) zero-ad world radio player and offline sleep soundscape app by ECHIPA DE TOCILARI S.R.L., sponsored by EZ2Stay. Stream lossless FLAC stations or synthesize 8 procedural 0-MB soundscapes locally in your browser on iOS, Android, macOS, and Windows 11.',
+    homeFaqs: {
+      q1: {
+        question: 'Is EZ2Listen really 100% free and ad-free?',
+        answer:
+          'Yes. EZ2Listen is completely free to use with no credit card, no subscriptions, and zero inserted audio or banner ads. It is open source under the Apache-2.0 license and sponsored by EZ2Stay.',
+      },
+      q2: {
+        question: 'How do the 0-MB offline Airplane Mode sleep soundscapes work?',
+        answer:
+          'All 8 travel and sleep soundscapes — Brown Noise, Pink Noise, Airplane Cabin Mask, Alpine Creek & Breeze, Soft Rain, Ocean Waves, Warm Fireplace, and 40Hz Binaural Focus — are synthesized in real time on your device using the Web Audio API, requiring zero audio downloads and working offline in Airplane Mode.',
+      },
+      q3: {
+        question: 'Which lossless FLAC and ad-free world radio stations are included?',
+        answer:
+          'EZ2Listen curates lossless FLAC and zero-ad public streams including Radio Paradise, Mother Earth Radio, Rondo Classic Klasu Pro, JB Radio-2, SomaFM, FIP, Radio Swiss Jazz/Classic/Pop, KEXP, WQXR, Dublab, NTS, and Nightride, alongside local stations by country.',
+      },
+      q4: {
+        question: 'Can I install EZ2Listen on iPhone, iPad, Android, or macOS?',
+        answer:
+          'Yes. EZ2Listen is an installable Progressive Web App (PWA). On iPhone or iPad, open ez2listen.com in Safari and tap Share then Add to Home Screen. On Android, Chrome, Edge, or macOS, tap Install App for a full-screen standalone player with lock-screen controls.',
+      },
+      q5: {
+        question: 'Does EZ2Listen include a Sleep Timer and Equalizer?',
+        answer:
+          'Yes. You get a built-in 10-band parametric equalizer (32 Hz to 16 kHz) with 10 studio presets and a Sleep Timer (15 to 90 minutes) that smoothly fades audio out before stopping playback.',
+      },
+      q6: {
+        question: 'Can hostels, hotels, and apartments embed EZ2Listen for guests?',
+        answer:
+          'Yes. Hospitality properties can embed the /embed player inside digital guest guidebooks, including a 100% royalty-free lobby-safe mode (preset=lobby-safe) with procedural soundscapes and zero automatic playback.',
+      },
+    },
+    downloadSectionAria: 'EZ2Listen Install & Desktop Studio FAQ',
+    downloadBadge: 'INSTALL GUIDE & FAQ',
+    downloadTitle: 'Choosing between the Web PWA and Windows 11 Native Studio',
+    downloadSummary:
+      'Use the 1-click PWA on iOS, Android, macOS, and Linux for instant browser listening and offline Airplane Mode soundscapes, or install EZ2Listen.exe on Windows 11 for local 127.0.0.1 StreamProxy DSP, 5-minute Live DVR rewind, and OBS Studio export.',
+    downloadFaqs: {
+      q1: {
+        question: 'What extra features does the Windows 11 Native Studio (EZ2Listen.exe) include?',
+        answer:
+          'Windows 11 Native Studio adds Mica glass UI, an always-on-top Mini-Player, a local 127.0.0.1 loopback StreamProxy for CORS-free 10-band EQ on any stream, 5-minute Live DVR rewind, 30-second pre-roll clip recording, Ctrl+Alt+L global hotkeys, and OBS now-playing.txt export.',
+      },
+      q2: {
+        question: 'How can I verify that EZ2Listen.exe is safe and authentic?',
+        answer:
+          'Every Windows 11 NSIS installer and Portable executable is built transparently via reproducible GitHub Actions workflows from the public wilhelm-create/EZ2Listen Apache-2.0 repository and published with SHA256SUMS.txt checksums.',
+      },
+      q3: {
+        question: 'Do I need an app store account to install EZ2Listen on mobile?',
+        answer:
+          'No. EZ2Listen installs directly from your browser as a lightweight PWA on iPhone, iPad, Android, and macOS with zero app-store friction and zero telemetry.',
+      },
+    },
   },
   embed: {
     tapToPlay: 'Tap to play',

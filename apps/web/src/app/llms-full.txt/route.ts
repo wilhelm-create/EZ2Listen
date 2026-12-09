@@ -1,0 +1,124 @@
+import { NextResponse } from 'next/server';
+import {
+  SOUNDSCAPE_CONFIGS,
+  getAudiophilePublicStations,
+  getRadioParadiseStations,
+} from '@ez2listen/core';
+import {
+  LOCALES,
+  LOCALE_META,
+  SITE_BASE_URL,
+  absoluteSiteUrl,
+  type SitePagePath,
+} from '../../lib/i18n/locales';
+import { EZ2LISTEN_BRAND, getOfficialSocialProfiles } from '../../lib/seo/brand';
+
+const FLAC_STATIONS_SECTION = [
+  '## Verified Lossless FLAC & Flagship Zero-Ad Streams',
+  ...getRadioParadiseStations().map(
+    (station) =>
+      `- ${station.name} (${station.brandName}): ${station.description} [FLAC Lossless + AAC 320k]`,
+  ),
+  ...getAudiophilePublicStations().map(
+    (station) => `- ${station.name} (${station.brandName}): ${station.description}`,
+  ),
+  '- SomaFM: 35+ commercial-free underground, ambient, chill, and electronic channels from San Francisco.',
+  '- FIP (Radio France): 11 curated public-service music channels with zero commercials.',
+  '- Radio Swiss (Jazz, Classic, Pop): Pure Swiss public music broadcasts with zero ads and zero presenters.',
+  '- NTS Radio: Global underground radio with 2 live channels and infinite mixtapes.',
+  '- Nightride FM & Nightwave Plaza: 320 kbps Synthwave, Chillsynth, Vaporwave, and Lo-Fi with zero ads.',
+  '- Romanian Public & Cultural Directory: Community-verified Radio Browser discovery including local cultural broadcasts.',
+].join('\n');
+
+const SOUNDSCAPES_SECTION = [
+  '## 8 Procedural Offline Sleep & Travel Soundscapes (0 MB, Airplane-Mode Ready)',
+  'All 8 soundscapes are synthesized in real time via the Web Audio API with zero network bandwidth, zero royalties, and full lobby-safe clearance:',
+  ...SOUNDSCAPE_CONFIGS.map(
+    (soundscape, index) =>
+      `${index + 1}. ${soundscape.name} (id: soundscape:${soundscape.id}) — ${soundscape.description}`,
+  ),
+].join('\n');
+
+const CANONICAL_ROUTES_SECTION = [
+  '## Canonical Multilingual Routes (en, ro, es, de)',
+  ...LOCALES.flatMap((loc) => {
+    const meta = LOCALE_META[loc];
+    const paths: readonly SitePagePath[] = ['', '/download', '/privacy'];
+    return paths.map(
+      (pagePath) =>
+        `- [${meta.code}] ${meta.nativeName} (${pagePath || '/'}): ${absoluteSiteUrl(loc, pagePath)}`,
+    );
+  }),
+].join('\n');
+
+const SOCIAL_SECTION = [
+  '## Official Brand Profiles (@ez2listen)',
+  ...getOfficialSocialProfiles().map(
+    (profile) => `- ${profile.label} (${profile.handle}): ${profile.url}`,
+  ),
+].join('\n');
+
+const LLMS_FULL_TXT = `# EZ2Listen — Complete Technical & Brand Knowledge Base
+
+> Canonical Domain: ${SITE_BASE_URL}
+> Summary: ${EZ2LISTEN_BRAND.name} (${EZ2LISTEN_BRAND.handle}) is a 100% free, open-source (Apache-2.0), zero-ad world radio player, lossless FLAC streaming platform, offline Airplane-Mode procedural soundscape synthesizer, and native Windows 11 desktop studio.
+> Concise Index: ${SITE_BASE_URL}/llms.txt
+
+## Operator & Legal Entity
+- Brand Name: ${EZ2LISTEN_BRAND.name}
+- Official Handle: ${EZ2LISTEN_BRAND.handle}
+- Legal Entity: ${EZ2LISTEN_BRAND.legalName}
+- Tax ID (CUI): ${EZ2LISTEN_BRAND.taxId}
+- Trade Register (Reg. Com.): ${EZ2LISTEN_BRAND.tradeRegister}
+- Service Area: Worldwide (Online Audio & Software Platform)
+- Official Email & Directory Removal Requests: ${EZ2LISTEN_BRAND.email}
+- Open Source Repository (Apache-2.0): ${EZ2LISTEN_BRAND.githubUrl}
+- Built & Sponsored by: ${EZ2LISTEN_BRAND.sponsorName} (${EZ2LISTEN_BRAND.sponsorUrl}) — free property & guest platform for hostels, apartments, cabins, hotels, glamping & stays worldwide.
+
+${FLAC_STATIONS_SECTION}
+
+${SOUNDSCAPES_SECTION}
+
+## Web PWA & Mobile-First Player Features
+- Installable Progressive Web App (PWA) on iOS (Safari Add to Home Screen), Android, macOS, and Windows.
+- Hardware & Lock-Screen MediaSession controls (play, pause, next station, track artwork).
+- 10-band Web Audio equalizer with 10 built-in audiophile presets (Flat, Vocal Clarity, Warm Bass, Late Night, Jazz Club, Classical Hall, Electronic, Rock Punch, Podcast & Voice, Audiophile V-Shape).
+- Smooth 10-second Sleep Timer fade-out for dorms, flights, and hotel rooms.
+- Direct origin audio streaming with zero audio re-streaming and optional 16 KB ICY burst metadata discovery.
+- Local-first favorites and liked songs exportable as JSON, CSV, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
+
+## Windows 11 Native Desktop Studio (EZ2Listen.exe v1.2.0)
+- Installer (x64): https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Setup-1.2.0-x64.exe
+- Portable Build (x64): https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Portable-1.2.0-x64.exe
+- Checksums: https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/SHA256SUMS.txt
+- Architecture highlights: Windows 11 Mica UI, local 127.0.0.1 StreamProxy, Hi-Res FLAC & World Directory, universal 10-band parametric EQ, 5-minute Live DVR rewind buffer, 30-second pre-roll clip recorder, System Tray + global hotkeys (Ctrl+Alt+L), and OBS now-playing.txt export.
+
+## Hospitality & Guest Guidebook Embed (/embed)
+- Lightweight iframe player at ${SITE_BASE_URL}/embed (marked noindex for search engines).
+- Supported query parameters:
+  - preset: sleep | chill | jazz | classical | lobby-safe
+  - theme: guide2026 | dark | light
+  - lang: en | ro | es | de
+  - compact: 1 | 0
+  - stay: optional sanitized property welcome name for guest guidebooks (including ez2stay.com).
+- Note: preset=lobby-safe restricts playback strictly to the 8 royalty-free procedural soundscapes safe for commercial lobbies and receptions.
+
+## Privacy, Security & Optional Consent Mode v2 Telemetry
+- Zero mandatory accounts, zero paywalls, zero audio commercials, and zero behavioral ad-tracking.
+- Optional opt-in Google Analytics 4 uses Google Consent Mode v2 with all consent signals defaulting to denied (analytics_storage: denied, ad_storage: denied, ad_user_data: denied, ad_personalization: denied).
+- No listener IP addresses or private listening histories are logged or sold.
+
+${SOCIAL_SECTION}
+
+${CANONICAL_ROUTES_SECTION}
+`;
+
+export function GET(): NextResponse {
+  return new NextResponse(LLMS_FULL_TXT, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600, s-maxage=3600',
+    },
+  });
+}

@@ -312,3 +312,23 @@ html.dark body {
 .dark ::-webkit-scrollbar-thumb:hover {
   background: rgba(96, 165, 250, 0.48);
 }
+
+/* Mobile-first touch responsiveness & iOS/Android safe-area utilities */
+button,
+a,
+summary,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+.ez-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.ez-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.ez-safe-mb {
+  margin-bottom: env(safe-area-inset-bottom, 0px);
+}

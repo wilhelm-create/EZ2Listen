@@ -1,9 +1,12 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
+import { AeoKnowledgeSection, getAeoFaqItems } from '../../../components/AeoKnowledgeSection';
 import { DownloadPageView } from '../../../components/DownloadPageView';
+import { JsonLdScript } from '../../../components/JsonLdScript';
 import { DEFAULT_LOCALE, isLocale } from '../../../lib/i18n/locales';
 import { buildLocalizedMetadata } from '../../../lib/i18n/metadata';
+import { buildPageJsonLd } from '../../../lib/seo/json-ld';
 
 interface LocalizedDownloadPageProps {
   params: Promise<{ locale: string }>;
@@ -31,5 +34,20 @@ export default async function LocalizedDownloadPage({
     notFound();
   }
 
-  return <DownloadPageView locale={rawLocale} />;
+  const faqItems = getAeoFaqItems(rawLocale, 'download');
+  const jsonLd = buildPageJsonLd({
+    locale: rawLocale,
+    pagePath: '/download',
+    faqItems,
+  });
+
+  return (
+    <>
+      <JsonLdScript id="ez2listen-jsonld-download" data={jsonLd} />
+      <DownloadPageView
+        locale={rawLocale}
+        beforeFooter={<AeoKnowledgeSection locale={rawLocale} variant="download" />}
+      />
+    </>
+  );
 }

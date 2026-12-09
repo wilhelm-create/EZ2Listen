@@ -351,14 +351,14 @@ describe('Localized page & widget rendering across all LOCALES', () => {
 });
 
 describe('sitemap() and LanguageSwitcher i18n routing', () => {
-  it('sitemap() includes default routes, /embed, and all NON_DEFAULT_LOCALES routes with hreflang alternates', () => {
+  it('sitemap() includes default routes and all NON_DEFAULT_LOCALES routes with hreflang alternates, excluding noindex /embed', () => {
     const entries = sitemap();
     const urls = new Set(entries.map((entry) => entry.url));
 
     expect(urls.has(SITE_BASE_URL)).toBe(true);
     expect(urls.has(`${SITE_BASE_URL}/download`)).toBe(true);
     expect(urls.has(`${SITE_BASE_URL}/privacy`)).toBe(true);
-    expect(urls.has(`${SITE_BASE_URL}/embed`)).toBe(true);
+    expect(urls.has(`${SITE_BASE_URL}/embed`)).toBe(false);
 
     for (const loc of NON_DEFAULT_LOCALES) {
       expect(urls.has(`${SITE_BASE_URL}/${loc}`)).toBe(true);

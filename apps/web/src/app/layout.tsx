@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import type { ReactNode } from 'react';
+import { AnalyticsConsentManager } from '../components/AnalyticsConsentManager';
+import { getVerificationMetadata } from '../lib/seo/brand';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -33,13 +35,16 @@ export const metadata: Metadata = {
     title: 'EZ2Listen — Ad-Free World Radio & Sleep Soundscapes',
     description:
       'Minimalist ad-free world radio, lossless FLAC stations, and 100% offline travel & sleep soundscapes — free & open-source.',
+    images: ['/opengraph-image'],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'EZ2Listen — Ad-Free World Radio & Sleep Soundscapes',
     description:
       'Minimalist ad-free world radio and offline travel & sleep soundscapes — free & open-source.',
+    images: ['/twitter-image'],
   },
+  verification: getVerificationMetadata(),
 };
 
 export const viewport: Viewport = {
@@ -50,6 +55,7 @@ export const viewport: Viewport = {
   colorScheme: 'light dark',
   width: 'device-width',
   initialScale: 1,
+  viewportFit: 'cover',
 };
 
 const THEME_INIT_SCRIPT = `
@@ -76,6 +82,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body className="min-h-screen bg-[#f6f8fd] text-slate-900 antialiased dark:bg-[#0b1020] dark:text-slate-100">
         {children}
+        <AnalyticsConsentManager />
         <Script id="ez2listen-sw-register" strategy="afterInteractive">
           {SW_REGISTER_SCRIPT}
         </Script>

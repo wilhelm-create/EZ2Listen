@@ -1,9 +1,11 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
+import { JsonLdScript } from '../../../components/JsonLdScript';
 import { PrivacyPageView } from '../../../components/PrivacyPageView';
 import { DEFAULT_LOCALE, isLocale } from '../../../lib/i18n/locales';
 import { buildLocalizedMetadata } from '../../../lib/i18n/metadata';
+import { buildPageJsonLd } from '../../../lib/seo/json-ld';
 
 interface LocalizedPrivacyPageProps {
   params: Promise<{ locale: string }>;
@@ -31,5 +33,15 @@ export default async function LocalizedPrivacyPage({
     notFound();
   }
 
-  return <PrivacyPageView locale={rawLocale} />;
+  const jsonLd = buildPageJsonLd({
+    locale: rawLocale,
+    pagePath: '/privacy',
+  });
+
+  return (
+    <>
+      <JsonLdScript id="ez2listen-jsonld-privacy" data={jsonLd} />
+      <PrivacyPageView locale={rawLocale} />
+    </>
+  );
 }

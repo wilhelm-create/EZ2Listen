@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Building2, Info, Lock, Mail, Shield } from 'lucide-react';
+import { ArrowLeft, BarChart3, Building2, Info, Lock, Mail, Shield } from 'lucide-react';
 import { ez2stayUrl, publicPath, type Locale } from '../lib/i18n/locales';
 import { getDictionary } from '../lib/i18n/messages';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -118,6 +118,19 @@ export function PrivacyPageView({ locale }: PrivacyPageViewProps): React.ReactEl
                   contact@ez2listen.com
                 </a>
                 {pp.streamsP1Part3}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-900/10 bg-white/70 p-6 dark:border-white/10 dark:bg-slate-900/60">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-white">
+                <BarChart3 className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+                <span>{pp.analyticsHeading}</span>
+              </h2>
+              <p className="mt-2 text-slate-600 dark:text-slate-300">
+                {pp.analyticsP1}
+              </p>
+              <p className="mt-2 text-slate-600 dark:text-slate-300">
+                {pp.analyticsP2}
               </p>
             </div>
 
