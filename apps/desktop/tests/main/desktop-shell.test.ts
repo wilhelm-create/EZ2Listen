@@ -48,9 +48,24 @@ vi.mock('electron', () => ({
       mockState.openedUrls.push(url);
     }),
   },
+  app: {
+    getPath: vi.fn(() => os.tmpdir()),
+    getVersion: vi.fn(() => '1.2.0'),
+    setPath: vi.fn(),
+    disableHardwareAcceleration: vi.fn(),
+    requestSingleInstanceLock: vi.fn(() => false),
+    setAsDefaultProtocolClient: vi.fn(() => true),
+    on: vi.fn(),
+    whenReady: vi.fn(async () => undefined),
+    quit: vi.fn(),
+  },
+  BrowserWindow: {
+    getAllWindows: vi.fn(() => []),
+  },
 }));
 
 import { IPC_CHANNELS } from '../../src/shared/ipc-channels';
+import { extractDeepLinkFromArgv, parseDeepLinkUrl } from '../../src/main/index';
 import { AtomicStore } from '../../src/main/storage/atomic-store';
 import { ShareObsBridge } from '../../src/main/os/share-obs-bridge';
 import { UpdateChecker, compareSemver } from '../../src/main/os/update-checker';
@@ -444,6 +459,48 @@ describe('Desktop Win11 Shell', () => {
       const errRes = await errorChecker.checkForUpdates();
       expect(errRes.status).toBe('error');
       expect(errRes.errorMessage).toBe('Network offline');
+    });
+  });
+
+  describe('parseDeepLinkUrl & extractDeepLinkFromArgv (ez2listen://)', () => {
+    it('parses ez2listen://lobby?stay=<name> into lobbySafeOnly mode with sanitized stay label', () => {
+      const parsed = parseDeepLinkUrl(
+        'ez2listen://lobby?stay=Popcorn%20Hostel%0ABucharest&soundscape=soft-rain',
+      );
+      expect(parsed).toEqual({
+        protocol: 'ez2listen',
+        action: 'lobby',
+        lobbySafeOnly: true,
+        stayLabel: 'Popcorn Hostel Bucharest',
+        stationId: null,
+        soundscapeId: 'soft-rain',
+        rawUrl: 'ez2listen://lobby?stay=Popcorn%20Hostel%0ABucharest&soundscape=soft-rain',
+      });
+
+      const bareLobby = parseDeepLinkUrl('ez2listen://lobby');
+      expect(bareLobby?.action).toBe('lobby');
+      expect(bareLobby?.lobbySafeOnly).toBe(true);
+      expect(bareLobby?.stayLabel).toBeNull();
+    });
+
+    it('parses station deep-links and rejects non-ez2listen or malformed URLs', () => {
+      const stationLink = parseDeepLinkUrl('ez2listen://station?id=radioparadise:main');
+      expect(stationLink?.action).toBe('station');
+      expect(stationLink?.lobbySafeOnly).toBe(false);
+      expect(stationLink?.stationId).toBe('radioparadise:main');
+
+      expect(parseDeepLinkUrl('https://ez2listen.com/lobby?stay=Test')).toBeNull();
+      expect(parseDeepLinkUrl('javascript:alert(1)')).toBeNull();
+      expect(parseDeepLinkUrl('')).toBeNull();
+      expect(parseDeepLinkUrl('not-a-valid-url')).toBeNull();
+
+      const fromArgv = extractDeepLinkFromArgv([
+        'C:\\Program Files\\EZ2Listen\\EZ2Listen.exe',
+        '--allow-file-access-from-files',
+        'ez2listen://lobby?stay=Villa%20Luna',
+      ]);
+      expect(fromArgv?.lobbySafeOnly).toBe(true);
+      expect(fromArgv?.stayLabel).toBe('Villa Luna');
     });
   });
 });

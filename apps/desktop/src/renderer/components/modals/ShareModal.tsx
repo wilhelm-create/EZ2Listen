@@ -1,12 +1,39 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Image as ImageIcon, X } from 'lucide-react';
 import {
   buildShareText,
   buildSocialShareUrls,
   isSafeExternalUrl,
   renderShareCardToCanvas,
+  type NowPlayingTrack,
+  type Station,
 } from '@ez2listen/core';
 import { usePlayerStore } from '../../store/use-player-store';
+
+export function buildDesktopShareDeepLink(
+  station: Station | null,
+  track: NowPlayingTrack | null,
+): string {
+  if (station?.providerId === 'soundscape') {
+    return `https://ez2listen.com/?soundscape=${encodeURIComponent(station.remoteId)}`;
+  }
+  if (station) {
+    return `https://ez2listen.com/?station=${encodeURIComponent(station.slug || station.id)}`;
+  }
+  if (track?.stationId) {
+    if (track.stationId.startsWith('soundscape:')) {
+      return `https://ez2listen.com/?soundscape=${encodeURIComponent(
+        track.stationId.slice('soundscape:'.length),
+      )}`;
+    }
+    return `https://ez2listen.com/?station=${encodeURIComponent(track.stationId)}`;
+  }
+  return 'https://ez2listen.com';
+}
+
+type DesktopShareCardPayload = Parameters<typeof renderShareCardToCanvas>[1] & {
+  shareUrl?: string;
+};
 
 export function ShareModal() {
   const shareModalOpen = usePlayerStore((s) => s.shareModalOpen);
@@ -21,8 +48,19 @@ export function ShareModal() {
 
   const track = sharePayload?.track ?? null;
   const station = sharePayload?.station ?? null;
-  const shareText = buildShareText(track, station);
-  const socialLinks = buildSocialShareUrls(shareText, 'https://ez2listen.com');
+  const shareUrl = useMemo(
+    () => buildDesktopShareDeepLink(station, track),
+    [station, track],
+  );
+  const shareText = useMemo(() => {
+    const base = buildShareText(track, station);
+    if (shareUrl !== 'https://ez2listen.com' && base.endsWith('https://ez2listen.com')) {
+      return `${base.slice(0, -'https://ez2listen.com'.length)}${shareUrl}`;
+    }
+    return base;
+  }, [track, station, shareUrl]);
+  const socialLinks = buildSocialShareUrls(shareText, shareUrl);
+  const artworkSrc = track?.artworkUrl || station?.artworkUrl || '';
 
   useEffect(() => {
     if (!shareModalOpen) return;
@@ -30,13 +68,59 @@ export function ShareModal() {
     if (!canvas) return;
     canvas.width = 1080;
     canvas.height = 1080;
-    try {
-      const dataUrl = renderShareCardToCanvas(canvas, { track, station });
-      setPngDataUrl(dataUrl);
-    } catch {
-      setPngDataUrl('');
+
+    const renderCard = (artworkImage: HTMLImageElement | null) => {
+      try {
+        const payload: DesktopShareCardPayload = {
+          track,
+          station,
+          artworkImage,
+          shareUrl,
+        };
+        const dataUrl = renderShareCardToCanvas(canvas, payload);
+        setPngDataUrl(dataUrl);
+      } catch {
+        if (artworkImage) {
+          try {
+            const fallbackPayload: DesktopShareCardPayload = {
+              track,
+              station,
+              artworkImage: null,
+              shareUrl,
+            };
+            setPngDataUrl(renderShareCardToCanvas(canvas, fallbackPayload));
+            return;
+          } catch {
+            // Fall through to empty
+          }
+        }
+        setPngDataUrl('');
+      }
+    };
+
+    renderCard(null);
+
+    if (!artworkSrc || !isSafeExternalUrl(artworkSrc) || typeof Image === 'undefined') {
+      return;
     }
-  }, [shareModalOpen, track, station]);
+
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (!cancelled) {
+        renderCard(img);
+      }
+    };
+    img.onerror = () => {
+      // Keep fallback card rendered without artwork
+    };
+    img.src = artworkSrc;
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shareModalOpen, track, station, shareUrl, artworkSrc]);
 
   if (!shareModalOpen) return null;
 

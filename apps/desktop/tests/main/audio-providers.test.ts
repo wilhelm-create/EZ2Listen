@@ -19,6 +19,7 @@ import {
   getDefaultRecordingsDir,
   RingBufferRecorder,
 } from '../../src/main/audio/ring-buffer-recorder';
+import { ShareObsBridge } from '../../src/main/os/share-obs-bridge';
 import { StreamProxyServer } from '../../src/main/audio/stream-proxy-server';
 import {
   CustomStreamProvider,
@@ -434,6 +435,67 @@ describe('StreamProxyServer', () => {
       `http://127.0.0.1:${hlsPort}/hls-segment?url=${encodeURIComponent('https://cdn.example.com/hls/clean-2.ts')}`,
     );
     expect(rewritten).not.toContain('ad-1.ts');
+  });
+
+  it('serves Liquid-Glass /obs-overlay HTML and /obs-now-playing JSON powered by ShareObsBridge', async () => {
+    const obsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ez2listen-obs-test-'));
+    serversToClose.push(async () => {
+      fs.rmSync(obsDir, { recursive: true, force: true });
+    });
+
+    const obsBridge = new ShareObsBridge(obsDir);
+    const proxy = new StreamProxyServer({ obsDir: obsBridge.getObsDir() });
+    const port = await proxy.start();
+    serversToClose.push(() => proxy.stop());
+
+    // Idle state before any track is written
+    const idleRes = await fetch(`http://127.0.0.1:${port}/obs-now-playing`);
+    expect(idleRes.status).toBe(200);
+    expect(idleRes.headers.get('access-control-allow-origin')).toBe('*');
+    const idleJson = (await idleRes.json()) as { title: string; status: string };
+    expect(idleJson.title).toBe('');
+    expect(idleJson.status).toBe('idle');
+
+    // Write via ShareObsBridge and verify /obs-now-playing reflects it
+    await obsBridge.writeObsNowPlaying({
+      canonicalKey: 'boards-of-canada::roscoe',
+      title: 'Dayvan Cowboy',
+      artist: 'Boards of Canada',
+      rawStreamTitle: 'Boards of Canada - Dayvan Cowboy',
+      stationId: 'somafm:groovesalad',
+      stationName: 'SomaFM Groove Salad',
+      providerId: 'somafm',
+      artworkUrl: 'https://api.somafm.com/img/groovesalad.jpg',
+      startedAtIso: '2026-12-09T12:00:00.000Z',
+    });
+
+    const liveRes = await fetch(`http://127.0.0.1:${port}/obs-now-playing`);
+    expect(liveRes.status).toBe(200);
+    const liveJson = (await liveRes.json()) as {
+      title: string;
+      artist: string;
+      stationName: string;
+      artworkUrl: string;
+    };
+    expect(liveJson.title).toBe('Dayvan Cowboy');
+    expect(liveJson.artist).toBe('Boards of Canada');
+    expect(liveJson.stationName).toBe('SomaFM Groove Salad');
+    expect(liveJson.artworkUrl).toBe('https://api.somafm.com/img/groovesalad.jpg');
+
+    // Verify Liquid-Glass Browser Source HTML with badge and optional ?badge=0
+    const overlayRes = await fetch(`http://127.0.0.1:${port}/obs-overlay`);
+    expect(overlayRes.status).toBe(200);
+    expect(overlayRes.headers.get('content-type')).toContain('text/html');
+    const overlayHtml = await overlayRes.text();
+    expect(overlayHtml).toContain('/obs-now-playing');
+    expect(overlayHtml).toContain('EZ2Listen');
+    expect(overlayHtml).toContain('Zero-Ad');
+    expect(overlayHtml).toContain('backdrop-filter');
+
+    const noBadgeRes = await fetch(`http://127.0.0.1:${port}/obs-overlay?badge=0&theme=light`);
+    expect(noBadgeRes.status).toBe(200);
+    const noBadgeHtml = await noBadgeRes.text();
+    expect(noBadgeHtml).not.toContain('id="ez-badge"');
   });
 });
 

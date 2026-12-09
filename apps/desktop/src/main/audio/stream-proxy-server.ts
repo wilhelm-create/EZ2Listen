@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as https from 'node:https';
 import type { AddressInfo } from 'node:net';
+import * as path from 'node:path';
 import {
   buildCanonicalTrackKey,
   parseStreamTitle,
@@ -22,6 +23,7 @@ import {
   getDefaultRecordingsDir,
   RingBufferRecorder,
 } from './ring-buffer-recorder';
+import type { ObsNowPlayingPayload } from '../os/share-obs-bridge';
 
 export interface ResolvedOfflineMedia {
   filePath: string;
@@ -46,6 +48,8 @@ export interface StreamProxyServerOptions {
   allowLoopbackHls?: boolean;
   fetchImpl?: typeof fetch;
   resolveOfflineMediaFile?: OfflineMediaResolver;
+  obsDir?: string;
+  getObsNowPlaying?: () => Promise<ObsNowPlayingPayload | null> | ObsNowPlayingPayload | null;
 }
 
 const CORS_HEADERS: Readonly<Record<string, string>> = {
@@ -289,6 +293,8 @@ export class StreamProxyServer extends EventEmitter {
   private readonly allowLoopbackHls: boolean;
   private readonly fetchImpl: typeof fetch;
   private resolveOfflineMediaFile?: OfflineMediaResolver;
+  private readonly obsDir?: string;
+  private readonly getObsNowPlaying?: () => Promise<ObsNowPlayingPayload | null> | ObsNowPlayingPayload | null;
 
   private server: http.Server | null = null;
   private port = 0;
@@ -297,6 +303,7 @@ export class StreamProxyServer extends EventEmitter {
   private activeEndpoint: StreamEndpoint | null = null;
   private activeToken: string | null = null;
   private activeContentType = 'audio/mpeg';
+  private latestTrack: NowPlayingTrack | null = null;
   private activeAbortController: AbortController | null = null;
   private activeCleanupFns = new Set<() => void>();
 
@@ -315,6 +322,8 @@ export class StreamProxyServer extends EventEmitter {
     this.allowLoopbackHls = options.allowLoopbackHls ?? false;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.resolveOfflineMediaFile = options.resolveOfflineMediaFile;
+    this.obsDir = options.obsDir;
+    this.getObsNowPlaying = options.getObsNowPlaying;
 
     this.adShield = new AdShieldEngine({
       mode: options.adShieldMode ?? 'music_bridge',
@@ -451,6 +460,7 @@ export class StreamProxyServer extends EventEmitter {
     this.activeStation = station;
     this.activeEndpoint = endpoint;
     this.activeToken = randomBytes(12).toString('hex');
+    this.latestTrack = null;
 
     if (endpoint.protocol === 'procedural') {
       this.telemetry = {
@@ -509,6 +519,7 @@ export class StreamProxyServer extends EventEmitter {
     this.activeStation = null;
     this.activeEndpoint = null;
     this.activeToken = null;
+    this.latestTrack = null;
     this.adShield.resetStreamState();
     this.telemetry = {
       status: 'idle',
@@ -623,6 +634,12 @@ export class StreamProxyServer extends EventEmitter {
         return;
       case '/dvr':
         this.handleDvrStream(res, requestUrl);
+        return;
+      case '/obs-now-playing':
+        await this.handleObsNowPlaying(req, res);
+        return;
+      case '/obs-overlay':
+        this.handleObsOverlay(req, res, requestUrl);
         return;
       default:
         this.writeCorsJson(res, 404, { error: 'Not Found' });
@@ -829,6 +846,7 @@ export class StreamProxyServer extends EventEmitter {
       providerId: station.providerId,
       startedAtIso: new Date().toISOString(),
     };
+    this.latestTrack = track;
 
     if (!adResult.isAd) {
       this.emit('metadata', track);
@@ -1066,6 +1084,122 @@ export class StreamProxyServer extends EventEmitter {
     this.streamFileRange(req, res, resolved.filePath, 0, totalSize - 1);
   }
 
+  private async readObsBridgePayload(): Promise<ObsNowPlayingPayload | null> {
+    if (this.getObsNowPlaying) {
+      try {
+        const provided = await this.getObsNowPlaying();
+        if (provided) {
+          return provided;
+        }
+      } catch {
+        // Fall through to disk or in-memory metadata
+      }
+    }
+
+    if (this.obsDir) {
+      const jsonPath = path.join(this.obsDir, 'now-playing.json');
+      try {
+        const raw = await fs.promises.readFile(jsonPath, 'utf8');
+        const parsed = JSON.parse(raw) as Partial<ObsNowPlayingPayload>;
+        if (parsed && typeof parsed === 'object') {
+          return {
+            artist: typeof parsed.artist === 'string' ? parsed.artist : '',
+            title: typeof parsed.title === 'string' ? parsed.title : '',
+            album: typeof parsed.album === 'string' ? parsed.album : null,
+            stationId: typeof parsed.stationId === 'string' ? parsed.stationId : null,
+            stationName: typeof parsed.stationName === 'string' ? parsed.stationName : null,
+            artworkUrl: typeof parsed.artworkUrl === 'string' ? parsed.artworkUrl : null,
+            startedAtIso: typeof parsed.startedAtIso === 'string' ? parsed.startedAtIso : null,
+            updatedAtIso:
+              typeof parsed.updatedAtIso === 'string'
+                ? parsed.updatedAtIso
+                : new Date().toISOString(),
+          };
+        }
+      } catch {
+        // File may not exist before first track
+      }
+    }
+
+    return null;
+  }
+
+  private async handleObsNowPlaying(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<void> {
+    const bridgePayload = await this.readObsBridgePayload();
+
+    let payload: ObsNowPlayingPayload;
+    if (bridgePayload && (bridgePayload.title.trim() || bridgePayload.stationName)) {
+      payload = bridgePayload;
+    } else if (this.latestTrack) {
+      payload = {
+        artist: this.latestTrack.artist,
+        title: this.latestTrack.title,
+        album: this.latestTrack.album ?? null,
+        stationId: this.latestTrack.stationId,
+        stationName: this.latestTrack.stationName,
+        artworkUrl: this.latestTrack.artworkUrl ?? this.activeStation?.artworkUrl ?? null,
+        startedAtIso: this.latestTrack.startedAtIso,
+        updatedAtIso: new Date().toISOString(),
+      };
+    } else if (this.activeStation) {
+      payload = {
+        artist: this.activeStation.brandName ?? '',
+        title: this.activeStation.name,
+        album: null,
+        stationId: this.activeStation.id,
+        stationName: this.activeStation.name,
+        artworkUrl: this.activeStation.artworkUrl ?? null,
+        startedAtIso: null,
+        updatedAtIso: new Date().toISOString(),
+      };
+    } else {
+      payload = bridgePayload ?? {
+        artist: '',
+        title: '',
+        album: null,
+        stationId: null,
+        stationName: null,
+        artworkUrl: null,
+        startedAtIso: null,
+        updatedAtIso: new Date().toISOString(),
+      };
+    }
+
+    const body = JSON.stringify({
+      ...payload,
+      status: this.telemetry.status,
+      adShieldActive: this.telemetry.adShieldActive,
+      isLobbySafe: Boolean(this.activeStation?.lobbySafe),
+    });
+
+    res.writeHead(200, {
+      ...CORS_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  }
+
+  private handleObsOverlay(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    requestUrl: URL,
+  ): void {
+    const showBadge = requestUrl.searchParams.get('badge') !== '0';
+    const theme = requestUrl.searchParams.get('theme') === 'light' ? 'light' : 'dark';
+    const html = buildObsOverlayHtml({ showBadge, theme });
+
+    res.writeHead(200, {
+      ...CORS_HEADERS,
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(req.method === 'HEAD' ? undefined : html);
+  }
+
   private streamFileRange(
     req: http.IncomingMessage,
     res: http.ServerResponse,
@@ -1132,4 +1266,200 @@ function parseByteRangeHeader(
     return null;
   }
   return { start, end: Math.min(requestedEnd, totalSize - 1) };
+}
+
+function buildObsOverlayHtml(options: { showBadge: boolean; theme: 'dark' | 'light' }): string {
+  const isLight = options.theme === 'light';
+  const badgeHtml = options.showBadge
+    ? '<div class="ez-badge" id="ez-badge">&#9834; EZ2Listen &middot; Zero-Ad</div>'
+    : '';
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EZ2Listen OBS Now Playing Overlay</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: ${isLight ? '#0f172a' : '#f8fafc'};
+    }
+    .ez-wrap {
+      display: flex;
+      align-items: center;
+      padding: 12px;
+    }
+    .ez-glass-pill {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      max-width: 520px;
+      min-width: 280px;
+      padding: 12px 16px;
+      border-radius: 24px;
+      background: ${isLight ? 'rgba(255, 255, 255, 0.78)' : 'rgba(15, 23, 42, 0.72)'};
+      border: 1px solid ${isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(255, 255, 255, 0.16)'};
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      transition: opacity 280ms ease, transform 280ms ease;
+    }
+    .ez-glass-pill.is-idle {
+      opacity: 0.55;
+    }
+    .ez-art {
+      width: 54px;
+      height: 54px;
+      border-radius: 14px;
+      flex-shrink: 0;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #3b6df6, #818cf8);
+      color: #ffffff;
+      font-size: 24px;
+      font-weight: 700;
+      box-shadow: 0 6px 16px rgba(59, 109, 246, 0.35);
+    }
+    .ez-art img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+    }
+    .ez-meta {
+      min-width: 0;
+      flex: 1;
+    }
+    .ez-station {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: ${isLight ? '#3b6df6' : '#60a5fa'};
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ez-title {
+      margin-top: 2px;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ez-artist {
+      margin-top: 2px;
+      font-size: 13px;
+      font-weight: 500;
+      color: ${isLight ? 'rgba(15, 23, 42, 0.72)' : 'rgba(226, 232, 240, 0.84)'};
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ez-badge {
+      margin-top: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      background: ${isLight ? 'rgba(59, 109, 246, 0.12)' : 'rgba(96, 165, 250, 0.16)'};
+      color: ${isLight ? '#2b5ce6' : '#93c5fd'};
+      border: 1px solid ${isLight ? 'rgba(59, 109, 246, 0.22)' : 'rgba(96, 165, 250, 0.25)'};
+    }
+  </style>
+</head>
+<body>
+  <div class="ez-wrap">
+    <div class="ez-glass-pill is-idle" id="ez-pill">
+      <div class="ez-art" id="ez-art-box">
+        <img id="ez-art-img" alt="" />
+        <span id="ez-art-fallback">&#9834;</span>
+      </div>
+      <div class="ez-meta">
+        <div class="ez-station" id="ez-station">EZ2Listen</div>
+        <div class="ez-title" id="ez-title">Waiting for live stream...</div>
+        <div class="ez-artist" id="ez-artist">Zero-Ad Radio &amp; Soundscapes</div>
+        ${badgeHtml}
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var pill = document.getElementById('ez-pill');
+      var stationEl = document.getElementById('ez-station');
+      var titleEl = document.getElementById('ez-title');
+      var artistEl = document.getElementById('ez-artist');
+      var artImg = document.getElementById('ez-art-img');
+      var artFallback = document.getElementById('ez-art-fallback');
+
+      function isSafeHttpUrl(raw) {
+        if (!raw || typeof raw !== 'string') return false;
+        return /^https?:\\/\\//i.test(raw.trim());
+      }
+
+      function applyPayload(data) {
+        if (!data || typeof data !== 'object') return;
+        var title = typeof data.title === 'string' ? data.title.trim() : '';
+        var artist = typeof data.artist === 'string' ? data.artist.trim() : '';
+        var station = typeof data.stationName === 'string' ? data.stationName.trim() : '';
+
+        if (!title && !station) {
+          pill.classList.add('is-idle');
+          stationEl.textContent = 'EZ2Listen';
+          titleEl.textContent = 'Waiting for live stream...';
+          artistEl.textContent = 'Zero-Ad Radio & Soundscapes';
+          artImg.style.display = 'none';
+          artFallback.style.display = 'inline';
+          return;
+        }
+
+        pill.classList.remove('is-idle');
+        stationEl.textContent = station || 'EZ2Listen Live';
+        titleEl.textContent = title || station || 'Live Stream';
+        artistEl.textContent = artist || (data.isLobbySafe ? 'Procedural Soundscape (PRO-Free)' : 'Zero-Ad Stream');
+
+        if (isSafeHttpUrl(data.artworkUrl)) {
+          if (artImg.getAttribute('src') !== data.artworkUrl) {
+            artImg.setAttribute('src', data.artworkUrl);
+          }
+          artImg.style.display = 'block';
+          artFallback.style.display = 'none';
+        } else {
+          artImg.style.display = 'none';
+          artFallback.style.display = 'inline';
+        }
+      }
+
+      async function poll() {
+        try {
+          var res = await fetch('/obs-now-playing', { cache: 'no-store' });
+          if (res.ok) {
+            var json = await res.json();
+            applyPayload(json);
+          }
+        } catch (_err) {
+          // Keep current overlay state if proxy is momentarily busy
+        }
+      }
+
+      poll();
+      setInterval(poll, 2500);
+    })();
+  </script>
+</body>
+</html>`;
 }

@@ -78,6 +78,55 @@ jobs:
           $lines | Set-Content -Path (Join-Path $distDir "SHA256SUMS.txt") -Encoding utf8NoBOM
           Get-Content -Path (Join-Path $distDir "SHA256SUMS.txt")
 
+      - name: Generate Scoop bucket manifest (ez2listen.json)
+        shell: pwsh
+        run: |
+          $distDir = "apps/desktop/dist"
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          $portable = Get-ChildItem -Path $distDir -Filter "*Portable*.exe" | Select-Object -First 1
+          if (-not $portable) {
+            $portable = Get-ChildItem -Path $distDir -Filter "*.exe" | Select-Object -First 1
+          }
+          if (-not $portable) {
+            Write-Error "No .exe artifact found for Scoop manifest in $distDir"
+            exit 1
+          }
+
+          $hash = (Get-FileHash -Path $portable.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $tag = "${{ github.ref_name }}"
+          $repo = "${{ github.repository }}"
+
+          $manifest = [ordered]@{
+            version      = $version
+            description  = "Zero-ad world radio, 10-band EQ, 5-min live DVR, OBS overlay, and offline procedural soundscapes for Windows 11."
+            homepage     = "https://ez2listen.com"
+            license      = "Apache-2.0"
+            architecture = [ordered]@{
+              "64bit" = [ordered]@{
+                url  = "https://github.com/$repo/releases/download/$tag/$($portable.Name)"
+                hash = $hash
+              }
+            }
+            bin          = @(,@($portable.Name, "ez2listen"))
+            shortcuts    = @(,@($portable.Name, "EZ2Listen"))
+            checkver     = [ordered]@{
+              github = "https://github.com/$repo"
+            }
+            autoupdate   = [ordered]@{
+              architecture = [ordered]@{
+                "64bit" = [ordered]@{
+                  url = "https://github.com/$repo/releases/download/v`$version/EZ2Listen-Portable-`$version-x64.exe"
+                }
+              }
+            }
+          }
+
+          $manifestPath = Join-Path $distDir "ez2listen.json"
+          $manifest | ConvertTo-Json -Depth 6 | Set-Content -Path $manifestPath -Encoding utf8NoBOM
+          Get-Content -Path $manifestPath
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -85,3 +134,13 @@ jobs:
           files: |
             apps/desktop/dist/*.exe
             apps/desktop/dist/SHA256SUMS.txt
+            apps/desktop/dist/ez2listen.json
+
+      - name: Submit Winget manifest PR
+        if: ${{ secrets.WINGET_GITHUB_TOKEN != '' }}
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: EchipaDeTocilari.EZ2Listen
+          version: ${{ env.RELEASE_VERSION }}
+          installers-regex: 'EZ2Listen-Setup-.*-x64\.exe$'
+          token: ${{ secrets.WINGET_GITHUB_TOKEN }}

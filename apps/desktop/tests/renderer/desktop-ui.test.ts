@@ -8,9 +8,18 @@ import { usePlayerStore } from '../../src/renderer/store/use-player-store';
 import { SleepCrossfadeController } from '../../src/renderer/audio/sleep-crossfade';
 import { updateMediaSessionMetadata } from '../../src/renderer/audio/smtc-media-session';
 import { DesktopAppRoot } from '../../src/renderer/components/layout/DesktopShell';
-import { ShareModal } from '../../src/renderer/components/modals/ShareModal';
+import {
+  ShareModal,
+  buildDesktopShareDeepLink,
+} from '../../src/renderer/components/modals/ShareModal';
+import {
+  AmbientFullscreenView,
+  generateClientQrMatrix,
+} from '../../src/renderer/views/AmbientFullscreenView';
+import { SettingsView } from '../../src/renderer/views/SettingsView';
 import { LikedSongsView } from '../../src/renderer/views/LikedSongsView';
 import { WorldDirectoryView } from '../../src/renderer/views/WorldDirectoryView';
+import * as core from '@ez2listen/core';
 
 const SAMPLE_STATION: Station = {
   id: 'radioparadise:main',
@@ -191,6 +200,188 @@ describe('Renderer UI components', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Close Share Modal' }));
     expect(usePlayerStore.getState().shareModalOpen).toBe(false);
+  });
+
+  it('passes station/soundscape deep-link URL and CORS artwork into renderShareCardToCanvas', async () => {
+    const renderSpy = vi
+      .spyOn(core, 'renderShareCardToCanvas')
+      .mockReturnValue('data:image/png;base64,iVBORw0KGgo=');
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+
+    const createdImages: Array<{
+      crossOrigin: string | null;
+      src: string;
+      onload: null | (() => void);
+    }> = [];
+    const OrigImage = globalThis.Image;
+    class MockImage {
+      crossOrigin: string | null = null;
+      private _src = '';
+      onload: null | (() => void) = null;
+      onerror: null | (() => void) = null;
+      constructor() {
+        createdImages.push(this);
+      }
+      get src() {
+        return this._src;
+      }
+      set src(val: string) {
+        this._src = val;
+      }
+    }
+    globalThis.Image = MockImage as unknown as typeof Image;
+
+    try {
+      const stationWithArt: Station = {
+        ...SAMPLE_STATION,
+        slug: 'rp-main',
+        artworkUrl: 'https://img.radioparadise.com/covers/l/123.jpg',
+      };
+      const soundscapeStation: Station = {
+        id: 'soundscape:brown-noise',
+        providerId: 'soundscape',
+        remoteId: 'brown-noise',
+        name: 'Brown Noise',
+        adFreeTier: 'royalty_free_safe',
+        lobbySafe: true,
+        tags: ['sleep'],
+        streams: [{ url: 'procedural://soundscape/brown-noise', protocol: 'procedural', codec: 'WEBAUDIO' }],
+      };
+
+      expect(buildDesktopShareDeepLink(stationWithArt, SAMPLE_TRACK)).toBe(
+        'https://ez2listen.com/?station=rp-main',
+      );
+      expect(buildDesktopShareDeepLink(soundscapeStation, null)).toBe(
+        'https://ez2listen.com/?soundscape=brown-noise',
+      );
+
+      usePlayerStore.getState().openShareModal({
+        track: { ...SAMPLE_TRACK, artworkUrl: 'https://img.radioparadise.com/covers/l/123.jpg' },
+        station: stationWithArt,
+      });
+
+      render(createElement(ShareModal));
+
+      expect(renderSpy).toHaveBeenCalled();
+      const firstPayload = renderSpy.mock.calls[0]?.[1] as {
+        shareUrl?: string;
+        artworkImage?: unknown;
+      };
+      expect(firstPayload.shareUrl).toBe('https://ez2listen.com/?station=rp-main');
+      expect(createdImages[0]?.crossOrigin).toBe('anonymous');
+      expect(createdImages[0]?.src).toBe('https://img.radioparadise.com/covers/l/123.jpg');
+
+      createdImages[0]?.onload?.();
+      await waitFor(() => {
+        const lastCall = renderSpy.mock.calls[renderSpy.mock.calls.length - 1]?.[1] as {
+          artworkImage?: unknown;
+          shareUrl?: string;
+        };
+        expect(lastCall.artworkImage).toBe(createdImages[0]);
+        expect(lastCall.shareUrl).toBe('https://ez2listen.com/?station=rp-main');
+      });
+    } finally {
+      globalThis.Image = OrigImage;
+    }
+  });
+
+  it('renders SettingsView with 1-click OBS Overlay URL + !radio copy button and DMCA-safe lobbySafe guidance', async () => {
+    const copyTextMock = vi.fn().mockResolvedValue(true);
+    Object.defineProperty(window, 'ez2listen', {
+      configurable: true,
+      value: { copyText: copyTextMock },
+    });
+    usePlayerStore.setState({
+      telemetry: {
+        status: 'playing',
+        localProxyUrl: 'http://127.0.0.1:45123/stream?token=abc',
+        dvrBufferedSeconds: 0,
+        isLiveEdge: true,
+        isRecording: false,
+        adShieldActive: false,
+        blockedAdsCount: 0,
+      },
+    });
+
+    try {
+      const { container } = render(createElement(SettingsView));
+      expect(screen.getByText('http://127.0.0.1:45123/obs-overlay')).toBeTruthy();
+      expect(screen.getByText(/DMCA-Safe VOD Tip:/i)).toBeTruthy();
+      expect(container.innerHTML).not.toMatch(
+        /\b(?:bg|text|border|ring|from|to|via)-(?:green|emerald|lime|teal)-\d{2,3}\b/i,
+      );
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /Copy OBS Overlay URL & !radio command/i }),
+      );
+      await waitFor(() => {
+        expect(copyTextMock).toHaveBeenCalledWith(
+          expect.stringContaining('http://127.0.0.1:45123/obs-overlay'),
+        );
+        expect(copyTextMock).toHaveBeenCalledWith(expect.stringContaining('!radio'));
+      });
+    } finally {
+      delete (window as unknown as { ez2listen?: unknown }).ez2listen;
+    }
+  });
+
+  it('supports client-side QR corner pill, Lobby-Safe Only lock, and ez2listen://lobby hydration in AmbientFullscreenView', async () => {
+    const matrix = generateClientQrMatrix('https://ez2listen.com/?preset=lobby-safe&stay=Popcorn');
+    expect(matrix.length).toBeGreaterThanOrEqual(25);
+    expect(matrix[0]?.length).toBe(matrix.length);
+    // Top-left 7x7 finder outer ring checks
+    expect(matrix[0]?.[0]).toBe(true);
+    expect(matrix[0]?.[6]).toBe(true);
+    expect(matrix[6]?.[0]).toBe(true);
+    expect(matrix[1]?.[1]).toBe(false);
+    expect(matrix[3]?.[3]).toBe(true);
+
+    const soundscapeStation: Station = {
+      id: 'soundscape:brown-noise',
+      providerId: 'soundscape',
+      remoteId: 'brown-noise',
+      name: 'Brown Noise',
+      adFreeTier: 'royalty_free_safe',
+      lobbySafe: true,
+      tags: ['sleep'],
+      streams: [{ url: 'procedural://soundscape/brown-noise', protocol: 'procedural', codec: 'WEBAUDIO' }],
+    };
+
+    const playStationSpy = vi.fn(async (station: Station) => {
+      usePlayerStore.setState({ activeStation: station });
+    });
+    usePlayerStore.setState({
+      stations: [SAMPLE_STATION, soundscapeStation],
+      activeStation: SAMPLE_STATION,
+      playStation: playStationSpy,
+    });
+
+    (window as Window & { __EZ2LISTEN_DEEP_LINK__?: unknown }).__EZ2LISTEN_DEEP_LINK__ = {
+      action: 'lobby',
+      lobbySafeOnly: true,
+      stayLabel: 'Popcorn Hostel',
+      soundscapeId: 'brown-noise',
+    };
+
+    try {
+      render(createElement(AmbientFullscreenView));
+
+      expect(screen.getByTestId('lobby-stay-badge').textContent).toContain('Popcorn Hostel');
+      expect(screen.getByTestId('lobby-safe-badge')).toBeTruthy();
+      expect(screen.getByLabelText('ez2listen.com QR Corner Pill')).toBeTruthy();
+
+      await waitFor(() => {
+        expect(playStationSpy).toHaveBeenCalledWith(soundscapeStation);
+      });
+
+      // Toggle QR pill off and back on
+      fireEvent.click(screen.getByRole('button', { name: /Hide ez2listen\.com QR/i }));
+      expect(screen.queryByLabelText('ez2listen.com QR Corner Pill')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /Show ez2listen\.com QR/i }));
+      expect(screen.getByLabelText('ez2listen.com QR Corner Pill')).toBeTruthy();
+    } finally {
+      delete (window as Window & { __EZ2LISTEN_DEEP_LINK__?: unknown }).__EZ2LISTEN_DEEP_LINK__;
+    }
   });
 
   it('renders LikedSongsView with search, 30s preview, export, and share actions', async () => {

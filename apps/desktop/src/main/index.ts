@@ -18,22 +18,133 @@ import { WindowsManager } from './os/windows-manager';
 import { ProviderRegistry } from './providers/registry';
 import { AtomicStore } from './storage/atomic-store';
 
+const isVitest = process.env.VITEST === 'true';
+
+export interface ParsedDeepLink {
+  protocol: 'ez2listen';
+  action: 'lobby' | 'station' | 'soundscape' | 'unknown';
+  lobbySafeOnly: boolean;
+  stayLabel: string | null;
+  stationId: string | null;
+  soundscapeId: string | null;
+  rawUrl: string;
+}
+
+const STAY_CONTROL_CHARS = /[\r\n\t\x00-\x1f\x7f]+/g;
+const SAFE_ID_PATTERN = /^[a-zA-Z0-9:_-]{1,80}$/;
+const SAFE_SOUNDSCAPE_PATTERN = /^[a-z0-9-]{2,40}$/;
+
+function sanitizeStayLabel(raw: string | null): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(STAY_CONTROL_CHARS, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+  return cleaned.slice(0, 80);
+}
+
+/**
+ * Pure parser for `ez2listen://` protocol deep-links (e.g. `ez2listen://lobby?stay=Popcorn%20Hostel`).
+ * Returns `null` when the input is not a valid `ez2listen://` URL.
+ */
+export function parseDeepLinkUrl(rawUrl: string): ParsedDeepLink | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'ez2listen:') {
+    return null;
+  }
+
+  const route = (parsed.hostname || parsed.pathname.replace(/^\/+/, '')).toLowerCase();
+  const stayLabel = sanitizeStayLabel(parsed.searchParams.get('stay'));
+  const rawSoundscape = parsed.searchParams.get('soundscape')?.trim().toLowerCase() ?? '';
+  const soundscapeId = SAFE_SOUNDSCAPE_PATTERN.test(rawSoundscape) ? rawSoundscape : null;
+  const rawId = parsed.searchParams.get('id')?.trim() ?? '';
+  const safeId = SAFE_ID_PATTERN.test(rawId) ? rawId : null;
+
+  if (route === 'lobby') {
+    return {
+      protocol: 'ez2listen',
+      action: 'lobby',
+      lobbySafeOnly: true,
+      stayLabel,
+      stationId: null,
+      soundscapeId,
+      rawUrl: trimmed,
+    };
+  }
+
+  if (route === 'soundscape') {
+    const resolvedSoundscape =
+      soundscapeId ?? (SAFE_SOUNDSCAPE_PATTERN.test(rawId.toLowerCase()) ? rawId.toLowerCase() : null);
+    return {
+      protocol: 'ez2listen',
+      action: 'soundscape',
+      lobbySafeOnly: parsed.searchParams.get('lobbySafe') === '1',
+      stayLabel,
+      stationId: null,
+      soundscapeId: resolvedSoundscape,
+      rawUrl: trimmed,
+    };
+  }
+
+  if (route === 'station') {
+    return {
+      protocol: 'ez2listen',
+      action: 'station',
+      lobbySafeOnly: false,
+      stayLabel,
+      stationId: safeId,
+      soundscapeId: null,
+      rawUrl: trimmed,
+    };
+  }
+
+  return {
+    protocol: 'ez2listen',
+    action: 'unknown',
+    lobbySafeOnly: false,
+    stayLabel,
+    stationId: null,
+    soundscapeId: null,
+    rawUrl: trimmed,
+  };
+}
+
+export function extractDeepLinkFromArgv(argv: readonly string[]): ParsedDeepLink | null {
+  for (const arg of argv) {
+    if (typeof arg === 'string' && arg.trim().toLowerCase().startsWith('ez2listen://')) {
+      const parsed = parseDeepLinkUrl(arg);
+      if (parsed) return parsed;
+    }
+  }
+  return null;
+}
+
 // Support isolated userData directory (e.g. for Playwright E2E) BEFORE app.whenReady()
-const customUserData = process.env.EZ2LISTEN_USER_DATA?.trim();
+const customUserData = !isVitest ? process.env.EZ2LISTEN_USER_DATA?.trim() : undefined;
 if (customUserData) {
   fs.mkdirSync(customUserData, { recursive: true });
   app.setPath('userData', customUserData);
 }
 
-if (process.env.ELECTRON_DISABLE_GPU === '1') {
+if (!isVitest && process.env.ELECTRON_DISABLE_GPU === '1') {
   app.disableHardwareAcceleration();
 }
 
-const hasSingleInstanceLock = customUserData
-  ? true
-  : app.requestSingleInstanceLock();
+const hasSingleInstanceLock = isVitest
+  ? false
+  : customUserData
+    ? true
+    : app.requestSingleInstanceLock();
 
-if (!hasSingleInstanceLock) {
+if (!isVitest && !hasSingleInstanceLock) {
   app.quit();
 }
 
@@ -48,6 +159,51 @@ interface AppRuntime {
 
 let runtime: AppRuntime | null = null;
 let cleanedUp = false;
+let pendingDeepLink: ParsedDeepLink | null = !isVitest ? extractDeepLinkFromArgv(process.argv) : null;
+
+function registerEz2ListenProtocol(): void {
+  if (typeof app?.setAsDefaultProtocolClient !== 'function') {
+    return;
+  }
+  try {
+    if (process.defaultApp && process.argv.length >= 2 && process.argv[1]) {
+      app.setAsDefaultProtocolClient('ez2listen', process.execPath, [
+        path.resolve(process.argv[1]),
+      ]);
+    } else {
+      app.setAsDefaultProtocolClient('ez2listen');
+    }
+  } catch {
+    // Non-fatal in headless/test environments
+  }
+}
+
+function forwardDeepLinkToWindow(win: BrowserWindow, deepLink: ParsedDeepLink): void {
+  if (win.isDestroyed()) return;
+  const serialized = JSON.stringify(deepLink);
+  const script = `window.__EZ2LISTEN_DEEP_LINK__ = ${serialized};
+window.dispatchEvent(new CustomEvent('ez2listen:deep-link', { detail: ${serialized} }));
+if (${deepLink.lobbySafeOnly ? 'true' : 'false'} && !document.querySelector('[data-ambient-fullscreen="true"]')) {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F11', bubbles: true }));
+}`;
+  void win.webContents.executeJavaScript(script, true).catch(() => {});
+}
+
+function handleIncomingDeepLink(deepLink: ParsedDeepLink): void {
+  pendingDeepLink = deepLink;
+  if (!runtime) {
+    return;
+  }
+  if (deepLink.lobbySafeOnly) {
+    runtime.proxy.stopStream();
+  }
+  runtime.windows.showMainWindow();
+  const mainWin = runtime.windows.getMainWindow();
+  if (mainWin && !mainWin.isDestroyed() && !mainWin.webContents.isLoading()) {
+    forwardDeepLinkToWindow(mainWin, deepLink);
+    pendingDeepLink = null;
+  }
+}
 
 function cleanupRuntime(): void {
   if (cleanedUp || !runtime) {
@@ -104,6 +260,7 @@ async function bootstrapDesktopApp(): Promise<void> {
 
   const proxy = new StreamProxyServer({
     recordingsDir,
+    obsDir,
     adShieldMode: initialState.settings.adShieldMode,
     resolveOfflineMediaFile: (packId, fileName) =>
       offlinePackManager.resolveMediaFile(packId, fileName),
@@ -254,7 +411,24 @@ async function bootstrapDesktopApp(): Promise<void> {
     updateIntervalTimer,
   };
 
-  windows.createMainWindow();
+  const mainWin = windows.createMainWindow();
+  const proxyPort = proxy.getPort();
+  mainWin.webContents.on('did-finish-load', () => {
+    if (mainWin.isDestroyed()) return;
+    if (Number.isInteger(proxyPort) && proxyPort > 0) {
+      void mainWin.webContents
+        .executeJavaScript(`window.__EZ2LISTEN_PROXY_PORT__ = ${proxyPort};`, true)
+        .catch(() => {});
+    }
+    if (pendingDeepLink) {
+      const nextDeepLink = pendingDeepLink;
+      pendingDeepLink = null;
+      if (nextDeepLink.lobbySafeOnly) {
+        proxy.stopStream();
+      }
+      forwardDeepLinkToWindow(mainWin, nextDeepLink);
+    }
+  });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -265,23 +439,39 @@ async function bootstrapDesktopApp(): Promise<void> {
   });
 }
 
-if (hasSingleInstanceLock) {
-  app.on('second-instance', () => {
-    runtime?.windows.showMainWindow();
+if (!isVitest) {
+  app.on('open-url', (event, rawUrl) => {
+    event.preventDefault();
+    const parsed = parseDeepLinkUrl(rawUrl);
+    if (parsed) {
+      handleIncomingDeepLink(parsed);
+    }
   });
 
-  void app.whenReady().then(() => {
-    void bootstrapDesktopApp();
+  if (hasSingleInstanceLock) {
+    app.on('second-instance', (_event, argv) => {
+      const parsed = Array.isArray(argv) ? extractDeepLinkFromArgv(argv) : null;
+      if (parsed) {
+        handleIncomingDeepLink(parsed);
+      } else {
+        runtime?.windows.showMainWindow();
+      }
+    });
+
+    void app.whenReady().then(() => {
+      registerEz2ListenProtocol();
+      void bootstrapDesktopApp();
+    });
+  }
+
+  app.on('before-quit', () => {
+    cleanupRuntime();
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      cleanupRuntime();
+      app.quit();
+    }
   });
 }
-
-app.on('before-quit', () => {
-  cleanupRuntime();
-});
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    cleanupRuntime();
-    app.quit();
-  }
-});
