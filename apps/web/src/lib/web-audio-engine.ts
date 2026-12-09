@@ -85,6 +85,133 @@ export function extractSoundscapeId(input: string | undefined): SoundscapeId | n
     : null;
 }
 
+export interface SoundscapeMixLayer {
+  id: SoundscapeId;
+  gain: number; // 1..100
+}
+
+export interface SoundscapeMixPreset {
+  id: string;
+  name: string;
+  description: string;
+  layers: readonly SoundscapeMixLayer[];
+}
+
+export const MAX_SOUNDSCAPE_MIX_LAYERS = 3;
+
+export const BUILTIN_SOUNDSCAPE_MIX_PRESETS: readonly SoundscapeMixPreset[] = [
+  {
+    id: 'hostel-dorm-shield',
+    name: 'Hostel Dorm Shield',
+    description: 'Deep brown noise + balanced pink noise mask for shared dorms',
+    layers: [
+      { id: 'brown-noise', gain: 80 },
+      { id: 'pink-noise', gain: 45 },
+    ],
+  },
+  {
+    id: 'red-eye-flight-cabin',
+    name: 'Red-Eye Flight Cabin',
+    description: 'Pressurized cabin drone + warm low-end brown rumble',
+    layers: [
+      { id: 'cabin-flight', gain: 85 },
+      { id: 'brown-noise', gain: 40 },
+    ],
+  },
+  {
+    id: 'rainy-cabin-fireplace',
+    name: 'Rainy Cabin Fireplace',
+    description: 'Soft forest rain layered with crackling hearth & alpine creek',
+    layers: [
+      { id: 'soft-rain', gain: 75 },
+      { id: 'warm-fireplace', gain: 55 },
+      { id: 'mountain-creek', gain: 25 },
+    ],
+  },
+  {
+    id: '40hz-deep-coding',
+    name: '40Hz Deep Coding',
+    description: 'Gamma 40Hz focus waves softened by silky pink noise',
+    layers: [
+      { id: 'binaural-40hz', gain: 65 },
+      { id: 'pink-noise', gain: 35 },
+    ],
+  },
+] as const;
+
+export function parseSoundscapeMix(raw: string | null | undefined): SoundscapeMixLayer[] {
+  if (!raw || typeof raw !== 'string') return [];
+  const layers: SoundscapeMixLayer[] = [];
+  const seen = new Set<SoundscapeId>();
+
+  for (const token of raw.split(',')) {
+    const trimmed = token.trim();
+    if (!trimmed) continue;
+    const [rawId, rawGain] = trimmed.split(':');
+    const id = extractSoundscapeId(rawId);
+    if (!id || seen.has(id)) continue;
+
+    let gain = 70;
+    if (rawGain !== undefined && rawGain.trim().length > 0) {
+      const parsed = Number.parseInt(rawGain.trim(), 10);
+      if (!Number.isFinite(parsed) || parsed <= 0) continue;
+      gain = Math.min(100, Math.max(1, parsed));
+    }
+
+    seen.add(id);
+    layers.push({ id, gain });
+    if (layers.length >= MAX_SOUNDSCAPE_MIX_LAYERS) break;
+  }
+
+  return layers;
+}
+
+export function serializeSoundscapeMix(layers: readonly SoundscapeMixLayer[]): string {
+  const seen = new Set<SoundscapeId>();
+  const parts: string[] = [];
+  for (const layer of layers) {
+    if (!VALID_SOUNDSCAPE_IDS.has(layer.id) || seen.has(layer.id)) continue;
+    const gain = Math.round(layer.gain);
+    if (!Number.isFinite(gain) || gain <= 0) continue;
+    seen.add(layer.id);
+    parts.push(`${layer.id}:${Math.min(100, Math.max(1, gain))}`);
+    if (parts.length >= MAX_SOUNDSCAPE_MIX_LAYERS) break;
+  }
+  return parts.join(',');
+}
+
+export function buildSoundscapeMixStation(
+  layers: readonly SoundscapeMixLayer[],
+  mixName?: string | null,
+): Station {
+  const serialized = serializeSoundscapeMix(layers);
+  const label = mixName?.trim() || 'Custom Soundscape Mix';
+  return {
+    id: 'soundscape:mix',
+    providerId: 'soundscape',
+    remoteId: serialized || 'mix',
+    slug: 'mix',
+    name: label,
+    brandName: 'EZ2Listen Soundscape Mixer',
+    description: serialized
+      ? `Layered offline Web Audio mix (${serialized})`
+      : '100% offline procedural Web Audio mix (0 MB)',
+    adFreeTier: 'royalty_free_safe',
+    lobbySafe: true,
+    tags: ['mix', 'procedural', 'lobby-safe', ...layers.map((l) => l.id)],
+    accentPrimary: '#6366F1',
+    accentSecondary: '#3B82F6',
+    streams: [
+      {
+        url: `procedural://mix/${serialized}`,
+        protocol: 'procedural',
+        codec: 'WEBAUDIO',
+        label: 'Multi-Layer Procedural Web Audio (0 MB)',
+      },
+    ],
+  };
+}
+
 function getAudioContextConstructor(): typeof AudioContext | null {
   if (typeof window === 'undefined') return null;
   const win = window as WindowWithWebkitAudio;
@@ -108,6 +235,12 @@ export class WebAudioEngine {
 
   private primarySoundscapeGain: GainNode | null = null;
   private primarySoundscape: SoundscapeGenerator | null = null;
+  private mixGenerators: Array<{
+    id: SoundscapeId;
+    generator: SoundscapeGenerator;
+    gainNode: GainNode;
+  }> = [];
+  private activeMixLayers: SoundscapeMixLayer[] = [];
 
   private bridgeSoundscapeGain: GainNode | null = null;
   private bridgeSoundscape: SoundscapeGenerator | null = null;
@@ -521,6 +654,28 @@ export class WebAudioEngine {
       this.primarySoundscape.stop();
       this.primarySoundscape = null;
     }
+    this.stopMixSoundscapes();
+  }
+
+  private stopMixSoundscapes(): void {
+    for (const entry of this.mixGenerators) {
+      try {
+        entry.generator.stop();
+      } catch {
+        // Ignore already-stopped generator
+      }
+      try {
+        entry.gainNode.disconnect();
+      } catch {
+        // Ignore already-disconnected gain node
+      }
+    }
+    this.mixGenerators = [];
+    this.activeMixLayers = [];
+  }
+
+  public getActiveMixLayers(): SoundscapeMixLayer[] {
+    return this.activeMixLayers.map((l) => ({ ...l }));
   }
 
   private clearBridgeTimers(): void {
@@ -592,6 +747,7 @@ export class WebAudioEngine {
     this.activeEndpoint = endpoint;
     this.sleepFadeMultiplier = 1;
     this.sleepFadeCompletedPaused = false;
+    this.stopMixSoundscapes();
 
     this.updateMediaSessionMetadata({
       title: station.name,
@@ -729,6 +885,127 @@ export class WebAudioEngine {
         isBuffering: false,
         errorMessage: err instanceof Error ? err.message : 'Playback blocked or stream unreachable.',
       });
+    }
+  }
+
+  public async playSoundscapeMix(
+    layers: readonly SoundscapeMixLayer[],
+    mixName?: string | null,
+  ): Promise<void> {
+    const serialized = serializeSoundscapeMix(layers);
+    const normalized = parseSoundscapeMix(serialized);
+    if (normalized.length === 0) {
+      this.stop();
+      return;
+    }
+
+    this.cancelSleepFadeOut();
+    this.stopPreview();
+    this.stopBridgeSoundscapeImmediate();
+    this.stopOfflinePlayback();
+    this.stopHtml5Stream();
+    this.stopPrimarySoundscape();
+
+    const station = buildSoundscapeMixStation(normalized, mixName);
+    this.activeStation = station;
+    this.activeEndpoint = station.streams[0] ?? null;
+    this.sleepFadeMultiplier = 1;
+    this.sleepFadeCompletedPaused = false;
+    this.currentMode = 'procedural';
+    this.activeMixLayers = normalized;
+
+    this.updateMediaSessionMetadata({
+      title: station.name,
+      artist: 'EZ2Listen Soundscape Mixer',
+      album: 'Offline Travel & Sleep Soundscapes',
+    });
+
+    const ctx = this.ensureDspGraph();
+    if (ctx && this.primarySoundscapeGain) {
+      if (ctx.state === 'suspended') {
+        try {
+          await ctx.resume();
+        } catch {
+          // Browser autoplay policy may suspend until gesture.
+        }
+      }
+      this.primarySoundscapeGain.gain.cancelScheduledValues(ctx.currentTime);
+      this.primarySoundscapeGain.gain.setValueAtTime(1, ctx.currentTime);
+
+      const startedEntries: Array<{
+        id: SoundscapeId;
+        generator: SoundscapeGenerator;
+        gainNode: GainNode;
+      }> = [];
+      for (const layer of normalized) {
+        const layerGain = ctx.createGain();
+        layerGain.gain.setValueAtTime(clamp(layer.gain / 100, 0, 1), ctx.currentTime);
+        layerGain.connect(this.primarySoundscapeGain);
+        const generator = new SoundscapeGenerator();
+        generator.start(layer.id, ctx, layerGain);
+        startedEntries.push({ id: layer.id, generator, gainNode: layerGain });
+      }
+      this.mixGenerators = startedEntries;
+    }
+
+    this.applyOutputVolumes();
+    this.updateState({
+      status: 'playing',
+      isPlaying: true,
+      isBuffering: false,
+      dspActive: true,
+      adShieldActive: false,
+      adShieldReason: undefined,
+      activeStationId: station.id,
+      activeStreamUrl: station.streams[0]?.url ?? null,
+      currentTimeSec: 0,
+      durationSec: 0,
+      errorMessage: undefined,
+    });
+  }
+
+  public updateSoundscapeMixLayerVolumes(layers: readonly SoundscapeMixLayer[]): void {
+    const normalized = parseSoundscapeMix(serializeSoundscapeMix(layers));
+    this.activeMixLayers = normalized;
+    if (!this.audioCtx || this.mixGenerators.length === 0) return;
+
+    const volById = new Map<SoundscapeId, number>(
+      normalized.map((layer) => [layer.id, clamp(layer.gain / 100, 0, 1)]),
+    );
+    const now = this.audioCtx.currentTime;
+    for (const entry of this.mixGenerators) {
+      const nextVol = volById.get(entry.id) ?? 0;
+      entry.gainNode.gain.setTargetAtTime(nextVol, now, 0.03);
+    }
+  }
+
+  public async runOfflineAudioSelfCheck(): Promise<{
+    audioContextOk: boolean;
+    proceduralOk: boolean;
+  }> {
+    const ctx = this.ensureDspGraph();
+    if (!ctx) {
+      return { audioContextOk: false, proceduralOk: false };
+    }
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Ignore suspend in headless / policy environments
+      }
+    }
+    try {
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+      silentGain.connect(ctx.destination);
+      const probe = new SoundscapeGenerator();
+      probe.start('brown-noise', ctx, silentGain);
+      const running = probe.isRunning();
+      probe.stop();
+      silentGain.disconnect();
+      return { audioContextOk: true, proceduralOk: running };
+    } catch {
+      return { audioContextOk: true, proceduralOk: false };
     }
   }
 
@@ -929,8 +1206,12 @@ export class WebAudioEngine {
     if (this.currentMode === 'procedural') {
       if (this.audioCtx && this.audioCtx.state === 'suspended') {
         await this.audioCtx.resume();
-      } else if (!this.primarySoundscape) {
-        await this.playStation(this.activeStation);
+      } else if (!this.primarySoundscape && this.mixGenerators.length === 0) {
+        if (this.activeMixLayers.length > 0) {
+          await this.playSoundscapeMix(this.activeMixLayers, this.activeStation?.name);
+        } else {
+          await this.playStation(this.activeStation);
+        }
         return;
       }
       this.updateState({

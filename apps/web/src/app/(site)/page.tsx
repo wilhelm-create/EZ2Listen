@@ -3,17 +3,33 @@ import type { Metadata } from 'next';
 import { AeoKnowledgeSection, getAeoFaqItems } from '../../components/AeoKnowledgeSection';
 import { JsonLdScript } from '../../components/JsonLdScript';
 import { WebPlayerShell } from '../../components/WebPlayerShell';
+import { getCategoryById, type CategoryId } from '../../lib/categories';
 import { loadHomePageData } from '../../lib/home-page-data';
 import { I18nProvider } from '../../lib/i18n/context';
 import { DEFAULT_LOCALE } from '../../lib/i18n/locales';
 import { buildLocalizedMetadata } from '../../lib/i18n/metadata';
 import { buildPageJsonLd } from '../../lib/seo/json-ld';
-import { parseWelcomePreset, sanitizeStayName } from '../../lib/stay-params';
+import { sanitizeStayName } from '../../lib/stay-params';
+import {
+  parseCountryParam,
+  parseExtendedWelcomePreset,
+  parseInstallFlag,
+  parseSoundscapeParam,
+  sanitizeAffiliateParam,
+} from '../../lib/web-store';
 
 interface HomePageProps {
   searchParams: Promise<{
     stay?: string;
     preset?: string;
+    station?: string;
+    mix?: string;
+    cat?: string;
+    country?: string;
+    soundscape?: string;
+    install?: string;
+    amb?: string;
+    hostRef?: string;
   }>;
 }
 
@@ -26,7 +42,24 @@ export default async function HomePage({
 }: HomePageProps): Promise<React.ReactElement> {
   const [params, homeData] = await Promise.all([searchParams, loadHomePageData()]);
   const initialStayName = sanitizeStayName(params.stay);
-  const initialPreset = parseWelcomePreset(params.preset);
+  const initialPreset = parseExtendedWelcomePreset(params.preset);
+  const isLobbySafe = initialPreset === 'lobby-safe';
+  const initialCategory =
+    !isLobbySafe && params.cat
+      ? getCategoryById(params.cat.trim() as CategoryId)?.id ?? null
+      : null;
+  const initialCountryParam = !isLobbySafe ? parseCountryParam(params.country) : null;
+  const initialSoundscapeParam = parseSoundscapeParam(params.soundscape);
+  const initialStationParam = params.station?.trim() || null;
+  const initialMixParam = params.mix?.trim() || null;
+  const initialInstallOpen = parseInstallFlag(params.install);
+  const initialAmbassadorCode = sanitizeAffiliateParam(params.amb);
+  const initialHostRef = sanitizeAffiliateParam(params.hostRef);
+
+  const safeStations = isLobbySafe
+    ? homeData.initialStations.filter((s) => s.lobbySafe === true)
+    : homeData.initialStations;
+  const safeLocalStations = isLobbySafe ? [] : homeData.initialLocalStations;
   const faqItems = getAeoFaqItems(DEFAULT_LOCALE, 'home');
   const jsonLd = buildPageJsonLd({
     locale: DEFAULT_LOCALE,
@@ -38,11 +71,21 @@ export default async function HomePage({
     <I18nProvider locale={DEFAULT_LOCALE}>
       <JsonLdScript id="ez2listen-jsonld-home" data={jsonLd} />
       <WebPlayerShell
-        initialStations={homeData.initialStations}
+        initialStations={safeStations}
         initialStayName={initialStayName}
         initialPreset={initialPreset}
-        initialDetectedCountryCode={homeData.initialDetectedCountryCode}
-        initialLocalStations={homeData.initialLocalStations}
+        initialDetectedCountryCode={
+          isLobbySafe ? null : initialCountryParam ?? homeData.initialDetectedCountryCode
+        }
+        initialLocalStations={safeLocalStations}
+        initialStationParam={initialStationParam}
+        initialMixParam={initialMixParam}
+        initialCategoryId={initialCategory}
+        initialCountryParam={initialCountryParam}
+        initialSoundscapeParam={initialSoundscapeParam}
+        initialInstallOpen={initialInstallOpen}
+        initialAmbassadorCode={initialAmbassadorCode}
+        initialHostRef={initialHostRef}
         beforeFooter={<AeoKnowledgeSection locale={DEFAULT_LOCALE} variant="home" />}
       />
     </I18nProvider>

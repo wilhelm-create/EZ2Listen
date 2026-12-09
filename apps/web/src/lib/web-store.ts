@@ -19,7 +19,11 @@ import {
   type ProviderId,
   type Station,
 } from '@ez2listen/core';
-import { getWebAudioEngine } from './web-audio-engine';
+import {
+  getWebAudioEngine,
+  type SoundscapeMixLayer,
+  type SoundscapeMixPreset,
+} from './web-audio-engine';
 import {
   deleteOfflinePack as deleteOfflinePackFromStorage,
   downloadArchivePackToIndexedDb,
@@ -35,6 +39,187 @@ import {
   type CloudSyncProfile,
 } from './cloud-sync-schema';
 import { normalizeCountryCode } from './countries';
+import { sanitizeStayName, type WelcomePreset } from './stay-params';
+import type { SoundscapeId } from '@ez2listen/core';
+
+export type ExtendedWelcomePreset = WelcomePreset | 'lobby-safe';
+
+export interface SleepSessionCompleted {
+  completedAtMs: number;
+  stayName: string | null;
+  dismissed: boolean;
+}
+
+const VALID_EXTENDED_PRESETS: ReadonlySet<ExtendedWelcomePreset> = new Set([
+  'sleep',
+  'chill',
+  'jazz',
+  'classical',
+  'lobby-safe',
+]);
+
+const VALID_SOUNDSCAPE_SET: ReadonlySet<SoundscapeId> = new Set([
+  'brown-noise',
+  'pink-noise',
+  'cabin-flight',
+  'mountain-creek',
+  'soft-rain',
+  'ocean-waves',
+  'warm-fireplace',
+  'binaural-40hz',
+]);
+
+const AFFILIATE_CODE_REGEX = /^[A-Za-z0-9_-]{2,32}$/;
+
+export function sanitizeAffiliateParam(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return AFFILIATE_CODE_REGEX.test(trimmed) ? trimmed : null;
+}
+
+export function parseExtendedWelcomePreset(
+  raw: string | null | undefined,
+): ExtendedWelcomePreset | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const normalized = raw.trim().toLowerCase() as ExtendedWelcomePreset;
+  return VALID_EXTENDED_PRESETS.has(normalized) ? normalized : null;
+}
+
+export function parseSoundscapeParam(raw: string | null | undefined): SoundscapeId | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toLowerCase();
+  const stripped = trimmed.startsWith('soundscape:')
+    ? trimmed.slice('soundscape:'.length)
+    : trimmed;
+  return VALID_SOUNDSCAPE_SET.has(stripped as SoundscapeId) ? (stripped as SoundscapeId) : null;
+}
+
+export function parseCountryParam(raw: string | null | undefined): string | null {
+  return normalizeCountryCode(raw);
+}
+
+export const MAX_SOUNDSCAPE_MIX_LAYERS = 3;
+
+export const BUILTIN_SOUNDSCAPE_MIX_PRESETS: readonly SoundscapeMixPreset[] = [
+  {
+    id: 'hostel-dorm-shield',
+    name: 'Hostel Dorm Shield',
+    description: 'Deep brown noise + balanced pink noise mask for shared dorms',
+    layers: [
+      { id: 'brown-noise', gain: 80 },
+      { id: 'pink-noise', gain: 45 },
+    ],
+  },
+  {
+    id: 'red-eye-flight-cabin',
+    name: 'Red-Eye Flight Cabin',
+    description: 'Pressurized cabin drone + warm low-end brown rumble',
+    layers: [
+      { id: 'cabin-flight', gain: 85 },
+      { id: 'brown-noise', gain: 40 },
+    ],
+  },
+  {
+    id: 'rainy-cabin-fireplace',
+    name: 'Rainy Cabin Fireplace',
+    description: 'Soft forest rain layered with crackling hearth & alpine creek',
+    layers: [
+      { id: 'soft-rain', gain: 75 },
+      { id: 'warm-fireplace', gain: 55 },
+      { id: 'mountain-creek', gain: 25 },
+    ],
+  },
+  {
+    id: '40hz-deep-coding',
+    name: '40Hz Deep Coding',
+    description: 'Gamma 40Hz focus waves softened by silky pink noise',
+    layers: [
+      { id: 'binaural-40hz', gain: 65 },
+      { id: 'pink-noise', gain: 35 },
+    ],
+  },
+] as const;
+
+export function parseSoundscapeMix(raw: string | null | undefined): SoundscapeMixLayer[] {
+  if (!raw || typeof raw !== 'string') return [];
+  const layers: SoundscapeMixLayer[] = [];
+  const seen = new Set<SoundscapeId>();
+
+  for (const token of raw.split(',')) {
+    const trimmed = token.trim();
+    if (!trimmed) continue;
+    const [rawId, rawGain] = trimmed.split(':');
+    const cleanId = rawId?.trim().replace(/^soundscape:/, '').replace(/^procedural:\/\/soundscape\//, '') ?? '';
+    if (!VALID_SOUNDSCAPE_SET.has(cleanId as SoundscapeId)) continue;
+    const id = cleanId as SoundscapeId;
+    if (seen.has(id)) continue;
+
+    let gain = 70;
+    if (rawGain !== undefined && rawGain.trim().length > 0) {
+      const parsed = Number.parseInt(rawGain.trim(), 10);
+      if (!Number.isFinite(parsed) || parsed <= 0) continue;
+      gain = Math.min(100, Math.max(1, parsed));
+    }
+
+    seen.add(id);
+    layers.push({ id, gain });
+    if (layers.length >= MAX_SOUNDSCAPE_MIX_LAYERS) break;
+  }
+
+  return layers;
+}
+
+export function serializeSoundscapeMix(layers: readonly SoundscapeMixLayer[]): string {
+  const seen = new Set<SoundscapeId>();
+  const parts: string[] = [];
+  for (const layer of layers) {
+    if (!VALID_SOUNDSCAPE_SET.has(layer.id) || seen.has(layer.id)) continue;
+    const gain = Math.round(layer.gain);
+    if (!Number.isFinite(gain) || gain <= 0) continue;
+    seen.add(layer.id);
+    parts.push(`${layer.id}:${Math.min(100, Math.max(1, gain))}`);
+    if (parts.length >= MAX_SOUNDSCAPE_MIX_LAYERS) break;
+  }
+  return parts.join(',');
+}
+
+export function buildSoundscapeMixStation(
+  layers: readonly SoundscapeMixLayer[],
+  mixName?: string | null,
+): Station {
+  const serialized = serializeSoundscapeMix(layers);
+  const label = mixName?.trim() || 'Custom Soundscape Mix';
+  return {
+    id: 'soundscape:mix',
+    providerId: 'soundscape',
+    remoteId: serialized || 'mix',
+    slug: 'mix',
+    name: label,
+    brandName: 'EZ2Listen Soundscape Mixer',
+    description: serialized
+      ? `Layered offline Web Audio mix (${serialized})`
+      : '100% offline procedural Web Audio mix (0 MB)',
+    adFreeTier: 'royalty_free_safe',
+    lobbySafe: true,
+    tags: ['mix', 'procedural', 'lobby-safe', ...layers.map((l) => l.id)],
+    accentPrimary: '#6366F1',
+    accentSecondary: '#3B82F6',
+    streams: [
+      {
+        url: `procedural://mix/${serialized}`,
+        protocol: 'procedural',
+        codec: 'WEBAUDIO',
+        label: 'Multi-Layer Procedural Web Audio (0 MB)',
+      },
+    ],
+  };
+}
+
+export function parseInstallFlag(raw: string | null | undefined): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === '1' || normalized === 'true' || normalized === 'yes';
+}
 
 export interface LoadStationsParams {
   provider?: ProviderId;
@@ -83,6 +268,13 @@ export interface WebPlayerState {
   offlineShuffle: boolean;
   offlineRepeatMode: 'all' | 'one' | 'off';
   offlineStorageBytes: number;
+  activeMixLayers: SoundscapeMixLayer[];
+  activeMixName: string | null;
+  lobbySafeLocked: boolean;
+  ambassadorCode: string | null;
+  hostRefCode: string | null;
+  lastStayName: string | null;
+  sleepSessionCompleted: SleepSessionCompleted | null;
 
   setStations: (stations: Station[]) => void;
   markStationOffline: (stationId: string) => void;
@@ -116,6 +308,18 @@ export interface WebPlayerState {
   cycleOfflineRepeatMode: () => void;
   exportSyncProfile: () => CloudSyncProfile;
   applySyncedProfile: (profile: CloudSyncProfile) => void;
+  setLobbySafeLocked: (locked: boolean) => void;
+  setAmbassadorCode: (code: string | null) => void;
+  setHostRefCode: (code: string | null) => void;
+  setLastStayName: (stayName: string | null) => void;
+  dismissSleepSessionCompleted: () => void;
+  recordSleepSessionCompleted: (stayName?: string | null) => void;
+  playSoundscapeMix: (
+    layers: readonly SoundscapeMixLayer[],
+    name?: string | null,
+  ) => Promise<void>;
+  updateMixLayerVolumes: (layers: readonly SoundscapeMixLayer[]) => void;
+  stopSoundscapeMix: () => void;
 }
 
 const STORAGE_KEY = 'ez2listen-web-v1';
@@ -348,6 +552,13 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         offlineShuffle: false,
         offlineRepeatMode: 'all',
         offlineStorageBytes: 0,
+        activeMixLayers: [],
+        activeMixName: null,
+        lobbySafeLocked: false,
+        ambassadorCode: null,
+        hostRefCode: null,
+        lastStayName: null,
+        sleepSessionCompleted: null,
 
         setStations: (stations: Station[]) => {
           set({ stations });
@@ -364,11 +575,16 @@ export const useWebPlayerStore = create<WebPlayerState>()(
 
         loadStations: async (params?: LoadStationsParams): Promise<Station[]> => {
           set({ loadingStations: true });
+          const effectiveLobbySafe = get().lobbySafeLocked || params?.preset === 'lobby-safe';
           const strictAdFree = params?.strictAdFree ?? get().strictAdFreeOnly;
           const query = new URLSearchParams();
-          if (params?.provider) query.set('provider', params.provider);
-          if (params?.preset) query.set('preset', params.preset);
-          if (params?.country) query.set('country', params.country);
+          if (params?.provider && !effectiveLobbySafe) query.set('provider', params.provider);
+          if (effectiveLobbySafe) {
+            query.set('preset', 'lobby-safe');
+          } else if (params?.preset) {
+            query.set('preset', params.preset);
+          }
+          if (params?.country && !effectiveLobbySafe) query.set('country', params.country);
           if (params?.q) query.set('q', params.q);
           query.set('strictAdFree', strictAdFree ? '1' : '0');
 
@@ -380,26 +596,30 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             const data = (await response.json()) as { stations?: Station[] };
             const loaded = Array.isArray(data.stations) ? data.stations : [];
             const hiddenSet = new Set(get().hiddenOfflineIds);
-            const visible = loaded.filter((s) => !hiddenSet.has(s.id));
+            const visible = loaded.filter(
+              (s) => !hiddenSet.has(s.id) && (!effectiveLobbySafe || s.lobbySafe === true),
+            );
             set({ stations: visible, loadingStations: false });
             return visible;
           } catch {
             const isOffline =
               typeof navigator !== 'undefined' && navigator.onLine === false;
             const fallback = isOffline ? getSoundscapeStations() : buildFallbackStations();
-            const filtered =
-              params?.preset === 'lobby-safe'
-                ? fallback.filter((s) => s.lobbySafe === true)
-                : fallback;
+            const filtered = effectiveLobbySafe
+              ? fallback.filter((s) => s.lobbySafe === true)
+              : fallback;
             set({ stations: filtered, loadingStations: false });
             return filtered;
           }
         },
 
         playStation: async (station: Station): Promise<void> => {
+          const state = get();
+          if (state.lobbySafeLocked && station.lobbySafe !== true) {
+            return;
+          }
           ensureEngineBinding();
           const engine = getWebAudioEngine();
-          const state = get();
           engine.setVolume(state.volume);
           engine.setMuted(state.muted);
           const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
@@ -414,6 +634,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             activeOfflineTrackIndex: 0,
             offlineCurrentTimeSec: 0,
             offlineDurationSec: 0,
+            activeMixLayers: [],
+            activeMixName: null,
           });
 
           try {
@@ -447,7 +669,10 @@ export const useWebPlayerStore = create<WebPlayerState>()(
 
         playAdjacentStation: async (direction: -1 | 1): Promise<void> => {
           const state = get();
-          const list = state.stations.length > 0 ? state.stations : getSoundscapeStations();
+          const rawList = state.stations.length > 0 ? state.stations : getSoundscapeStations();
+          const list = state.lobbySafeLocked
+            ? rawList.filter((s) => s.lobbySafe === true)
+            : rawList;
           if (list.length === 0) return;
 
           const currentIdx = state.activeStation
@@ -478,10 +703,17 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             return;
           }
           if (state.activeStation) {
+            if (state.activeMixLayers.length > 0 && state.activeStation.id === 'soundscape:mix') {
+              await get().playSoundscapeMix(state.activeMixLayers, state.activeMixName);
+              return;
+            }
             await engine.resume();
             return;
           }
-          const firstStation = state.stations[0];
+          const firstStation = state.lobbySafeLocked
+            ? state.stations.find((s) => s.lobbySafe === true) ??
+              getSoundscapeStations().find((s) => s.lobbySafe === true)
+            : state.stations[0];
           if (firstStation) {
             await get().playStation(firstStation);
           }
@@ -691,7 +923,17 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             getWebAudioEngine().startSleepFadeOut(fadeLead);
             sleepClearHandle = setTimeout(() => {
               sleepClearHandle = null;
-              set({ sleepTimerMinutes: null, sleepTimerEndsAt: null, sleepEndsAtMs: null });
+              const currentStayName = get().lastStayName;
+              set({
+                sleepTimerMinutes: null,
+                sleepTimerEndsAt: null,
+                sleepEndsAtMs: null,
+                sleepSessionCompleted: {
+                  completedAtMs: Date.now(),
+                  stayName: currentStayName,
+                  dismissed: false,
+                },
+              });
             }, fadeLead);
           }, waitMs);
         },
@@ -1070,6 +1312,114 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             eqBands,
           });
         },
+
+        setLobbySafeLocked: (locked: boolean): void => {
+          set((prev) => {
+            if (locked && prev.activeStation && prev.activeStation.lobbySafe !== true) {
+              getWebAudioEngine().stop();
+              return {
+                lobbySafeLocked: true,
+                activeStation: null,
+                nowPlaying: null,
+                isPlaying: false,
+                isBuffering: false,
+                stations: prev.stations.filter((s) => s.lobbySafe === true),
+              };
+            }
+            return {
+              lobbySafeLocked: locked,
+              ...(locked
+                ? { stations: prev.stations.filter((s) => s.lobbySafe === true) }
+                : {}),
+            };
+          });
+        },
+
+        setAmbassadorCode: (code: string | null): void => {
+          const sanitized = code === null ? null : sanitizeAffiliateParam(code);
+          set({ ambassadorCode: sanitized });
+        },
+
+        setHostRefCode: (code: string | null): void => {
+          const sanitized = code === null ? null : sanitizeAffiliateParam(code);
+          set({ hostRefCode: sanitized });
+        },
+
+        setLastStayName: (stayName: string | null): void => {
+          set({ lastStayName: sanitizeStayName(stayName) });
+        },
+
+        dismissSleepSessionCompleted: (): void => {
+          set((prev) => ({
+            sleepSessionCompleted: prev.sleepSessionCompleted
+              ? { ...prev.sleepSessionCompleted, dismissed: true }
+              : null,
+          }));
+        },
+
+        recordSleepSessionCompleted: (stayName?: string | null): void => {
+          const resolvedStay =
+            stayName !== undefined ? sanitizeStayName(stayName) : get().lastStayName;
+          set({
+            sleepSessionCompleted: {
+              completedAtMs: Date.now(),
+              stayName: resolvedStay,
+              dismissed: false,
+            },
+          });
+        },
+
+        playSoundscapeMix: async (
+          layers: readonly SoundscapeMixLayer[],
+          name?: string | null,
+        ): Promise<void> => {
+          const serialized = serializeSoundscapeMix(layers);
+          const normalized = parseSoundscapeMix(serialized);
+          if (normalized.length === 0) return;
+
+          ensureEngineBinding();
+          const engine = getWebAudioEngine();
+          const state = get();
+          engine.setVolume(state.volume);
+          engine.setMuted(state.muted);
+          const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
+          engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
+
+          const mixStation = buildSoundscapeMixStation(normalized, name);
+          clearNowPlayingPoll();
+          set({
+            activeStation: mixStation,
+            nowPlaying: null,
+            adShieldActive: false,
+            adShieldReason: undefined,
+            activeOfflinePackId: null,
+            activeOfflineTrackIndex: 0,
+            offlineCurrentTimeSec: 0,
+            offlineDurationSec: 0,
+            activeMixLayers: normalized,
+            activeMixName: mixStation.name,
+          });
+          await engine.playSoundscapeMix?.(normalized, mixStation.name);
+        },
+
+        updateMixLayerVolumes: (layers: readonly SoundscapeMixLayer[]): void => {
+          const serialized = serializeSoundscapeMix(layers);
+          const normalized = parseSoundscapeMix(serialized);
+          set({ activeMixLayers: normalized });
+          getWebAudioEngine().updateSoundscapeMixLayerVolumes?.(normalized);
+        },
+
+        stopSoundscapeMix: (): void => {
+          getWebAudioEngine().stop();
+          set({
+            activeStation: null,
+            activeMixLayers: [],
+            activeMixName: null,
+            isPlaying: false,
+            isBuffering: false,
+            dspActive: false,
+          });
+        },
       };
     },
     {
@@ -1093,6 +1443,12 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         preferredCountryCode: state.preferredCountryCode,
         offlineShuffle: state.offlineShuffle,
         offlineRepeatMode: state.offlineRepeatMode,
+        ambassadorCode: state.ambassadorCode,
+        hostRefCode: state.hostRefCode,
+        lastStayName: state.lastStayName,
+        sleepSessionCompleted: state.sleepSessionCompleted,
+        activeMixLayers: state.activeMixLayers,
+        activeMixName: state.activeMixName,
       }),
     },
   ),

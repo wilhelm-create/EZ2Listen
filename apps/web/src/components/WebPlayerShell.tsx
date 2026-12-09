@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { ArtistDiscoveryMatch, EqBandGain, Station } from '@ez2listen/core';
-import { BUILTIN_EQ_PRESETS, formatOfflineDuration } from '@ez2listen/core';
+import type { ArtistDiscoveryMatch, EqBandGain, SoundscapeId, Station } from '@ez2listen/core';
+import { BUILTIN_EQ_PRESETS, formatOfflineDuration, getSoundscapeStations } from '@ez2listen/core';
 import {
   Clock,
+  Gift,
   Heart,
+  Layers,
   Pause,
   Pin,
   Plane,
@@ -15,6 +17,7 @@ import {
   Repeat1,
   Search,
   Share2,
+  ShieldCheck,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -27,7 +30,18 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useWebPlayerStore } from '../lib/web-store';
+import {
+  parseCountryParam,
+  parseExtendedWelcomePreset,
+  parseInstallFlag,
+  parseSoundscapeMix,
+  parseSoundscapeParam,
+  sanitizeAffiliateParam,
+  serializeSoundscapeMix,
+  useWebPlayerStore,
+  type ExtendedWelcomePreset,
+} from '../lib/web-store';
+import type { SoundscapeMixLayer } from '../lib/web-audio-engine';
 import { useOfflinePacksCopy } from '../lib/offline-packs-copy';
 import { useGoogleDriveSync } from '../lib/use-google-drive-sync';
 import { getCategoryById, type CategoryId } from '../lib/categories';
@@ -39,17 +53,15 @@ import {
   detectCountryFromBrowserSignals,
   normalizeCountryCode,
 } from '../lib/countries';
-import {
-  parseWelcomePreset,
-  sanitizeStayName,
-  type WelcomePreset,
-} from '../lib/stay-params';
+import { sanitizeStayName } from '../lib/stay-params';
 import { StationBrowser } from './StationBrowser';
 import { LikedSongsDrawer } from './LikedSongsDrawer';
 import { TravelPacksDrawer } from './TravelPacksDrawer';
 import { WebShareModal } from './WebShareModal';
 import { InstallAppModal, useInstallPwa } from './InstallAppModal';
 import { AccountSyncModal } from './AccountSyncModal';
+import { HostReferralModal } from './HostReferralModal';
+import { MixBuilderModal } from './MixBuilderModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -57,9 +69,17 @@ import { LanguageSwitcher } from './LanguageSwitcher';
 export interface WebPlayerShellProps {
   initialStations: Station[];
   initialStayName?: string | null;
-  initialPreset?: WelcomePreset | null;
+  initialPreset?: ExtendedWelcomePreset | null;
   initialDetectedCountryCode?: string | null;
   initialLocalStations?: Station[];
+  initialStationParam?: string | null;
+  initialMixParam?: string | null;
+  initialCategoryId?: CategoryId | null;
+  initialCountryParam?: string | null;
+  initialSoundscapeParam?: SoundscapeId | null;
+  initialInstallOpen?: boolean;
+  initialAmbassadorCode?: string | null;
+  initialHostRef?: string | null;
   beforeFooter?: React.ReactNode;
 }
 
@@ -85,9 +105,10 @@ function formatRemainingSleep(endsAtMs: number | null, nowMs: number): string | 
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-function presetToCategory(preset: WelcomePreset | null | undefined): CategoryId | null {
+function presetToCategory(preset: ExtendedWelcomePreset | null | undefined): CategoryId | null {
   switch (preset) {
     case 'sleep':
+    case 'lobby-safe':
       return 'sleep-rain';
     case 'chill':
       return 'chill-lofi';
@@ -106,9 +127,18 @@ export function WebPlayerShell({
   initialPreset = null,
   initialDetectedCountryCode = null,
   initialLocalStations = [],
+  initialStationParam = null,
+  initialMixParam = null,
+  initialCategoryId = null,
+  initialCountryParam = null,
+  initialSoundscapeParam = null,
+  initialInstallOpen = false,
+  initialAmbassadorCode = null,
+  initialHostRef = null,
   beforeFooter,
 }: WebPlayerShellProps): React.ReactElement {
-  const { dict } = useI18n();
+  const { locale, dict } = useI18n();
+  const isRo = locale === 'ro';
   const offlineCopy = useOfflinePacksCopy();
   const {
     stations: storeStations,
@@ -119,6 +149,7 @@ export function WebPlayerShell({
     isPlaying,
     isBuffering,
     dspActive,
+    blockedAdsCount,
     likedSongs,
     pinnedStationIds,
     favoriteStations,
@@ -139,6 +170,11 @@ export function WebPlayerShell({
     offlineShuffle,
     offlineRepeatMode,
     offlineStorageBytes,
+    activeMixLayers,
+    activeMixName,
+    lobbySafeLocked,
+    ambassadorCode,
+    sleepSessionCompleted,
     loadStations,
     playStation,
     playAdjacentStation,
@@ -163,20 +199,44 @@ export function WebPlayerShell({
     seekOfflineTrack,
     toggleOfflineShuffle,
     cycleOfflineRepeatMode,
+    setLobbySafeLocked,
+    setAmbassadorCode,
+    setHostRefCode,
+    setLastStayName,
+    dismissSleepSessionCompleted,
+    playSoundscapeMix,
+    updateMixLayerVolumes,
+    stopSoundscapeMix,
   } = useWebPlayerStore();
 
+  const [activePreset, setActivePreset] = useState<ExtendedWelcomePreset | null>(initialPreset);
+  const isLobbySafeLocked = lobbySafeLocked || activePreset === 'lobby-safe';
+
   const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryId | null>(() =>
-    presetToCategory(initialPreset),
+    initialPreset === 'lobby-safe'
+      ? 'sleep-rain'
+      : initialCategoryId ?? presetToCategory(initialPreset),
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [stayName, setStayName] = useState<string | null>(sanitizeStayName(initialStayName));
   const [likedDrawerOpen, setLikedDrawerOpen] = useState(false);
   const [travelDrawerOpen, setTravelDrawerOpen] = useState(false);
   const [eqDrawerOpen, setEqDrawerOpen] = useState(false);
+  const [mixModalOpen, setMixModalOpen] = useState(false);
+  const [referralModalOpen, setReferralModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
-  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(initialInstallOpen);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
+
+  const [pendingDeepLinkMix, setPendingDeepLinkMix] = useState<SoundscapeMixLayer[] | null>(() => {
+    const parsed = parseSoundscapeMix(initialMixParam);
+    return parsed.length > 0 ? parsed : null;
+  });
+  const [pendingDeepLinkStation, setPendingDeepLinkStation] = useState<string | null>(() => {
+    if (initialSoundscapeParam) return `soundscape:${initialSoundscapeParam}`;
+    return initialStationParam?.trim() || null;
+  });
 
   const {
     configured: googleConfigured,
@@ -234,24 +294,126 @@ export function WebPlayerShell({
         : initialStations.length > 0
           ? initialStations
           : storeStations;
-    if (hiddenOfflineIds.length === 0) return raw;
     const hiddenSet = new Set(hiddenOfflineIds);
-    return raw.filter((s) => !hiddenSet.has(s.id));
-  }, [storeStations, initialStations, hiddenOfflineIds]);
+    return raw.filter((s) => {
+      if (hiddenSet.has(s.id)) return false;
+      if (isLobbySafeLocked && s.lobbySafe !== true) return false;
+      return true;
+    });
+  }, [storeStations, initialStations, hiddenOfflineIds, isLobbySafeLocked]);
 
-  // Sync `?stay=` and `?preset=` from browser URL on mount
+  const deepLinkStationMatch = useMemo(() => {
+    if (!pendingDeepLinkStation) return null;
+    const targetLower = pendingDeepLinkStation.trim().toLowerCase();
+    const candidates =
+      stations.length > 0
+        ? stations
+        : getSoundscapeStations();
+    const matched =
+      candidates.find(
+        (s) =>
+          s.id.toLowerCase() === targetLower ||
+          (s.slug && s.slug.toLowerCase() === targetLower) ||
+          s.remoteId.toLowerCase() === targetLower,
+      ) ?? null;
+    if (matched && isLobbySafeLocked && matched.lobbySafe !== true) {
+      return null;
+    }
+    return matched;
+  }, [pendingDeepLinkStation, stations, isLobbySafeLocked]);
+
+  // Sync URL deep-links (`?stay=`, `?preset=`, `?station=`, `?mix=`, `?cat=`, `?country=`, `?soundscape=`, `?install=`, `?amb=`, `?hostRef=`) on mount
   useEffect(() => {
+    if (initialPreset === 'lobby-safe') {
+      setLobbySafeLocked(true);
+    }
+    if (initialStayName) {
+      setLastStayName(initialStayName);
+    }
+    if (initialAmbassadorCode) {
+      setAmbassadorCode(initialAmbassadorCode);
+    }
+    if (initialHostRef) {
+      setHostRefCode(initialHostRef);
+    }
+    if (initialCountryParam && initialPreset !== 'lobby-safe') {
+      setPreferredCountryCode(initialCountryParam);
+    }
+
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
+
     const stayFromUrl = sanitizeStayName(params.get('stay'));
     if (stayFromUrl) {
       setStayName(stayFromUrl);
+      setLastStayName(stayFromUrl);
     }
-    const presetFromUrl = parseWelcomePreset(params.get('preset'));
-    if (presetFromUrl && !initialPreset) {
-      setSelectedCategoryId(presetToCategory(presetFromUrl));
+
+    const presetFromUrl = parseExtendedWelcomePreset(params.get('preset'));
+    if (presetFromUrl) {
+      setActivePreset(presetFromUrl);
+      if (presetFromUrl === 'lobby-safe') {
+        setLobbySafeLocked(true);
+        setSelectedCategoryId('sleep-rain');
+      } else if (!initialPreset && !initialCategoryId) {
+        setSelectedCategoryId(presetToCategory(presetFromUrl));
+      }
     }
-  }, [initialPreset]);
+
+    if (presetFromUrl !== 'lobby-safe' && initialPreset !== 'lobby-safe') {
+      const catParam = params.get('cat')?.trim();
+      if (catParam) {
+        const matchedCat = getCategoryById(catParam as CategoryId);
+        if (matchedCat) {
+          setSelectedCategoryId(matchedCat.id);
+        }
+      }
+
+      const countryFromUrl = parseCountryParam(params.get('country'));
+      if (countryFromUrl) {
+        setPreferredCountryCode(countryFromUrl);
+      }
+    }
+
+    const mixFromUrl = parseSoundscapeMix(params.get('mix'));
+    if (mixFromUrl.length > 0) {
+      setPendingDeepLinkMix(mixFromUrl);
+    }
+
+    const soundscapeFromUrl = parseSoundscapeParam(params.get('soundscape'));
+    const stationFromUrl = params.get('station')?.trim();
+    if (soundscapeFromUrl) {
+      setPendingDeepLinkStation(`soundscape:${soundscapeFromUrl}`);
+    } else if (stationFromUrl) {
+      setPendingDeepLinkStation(stationFromUrl);
+    }
+
+    if (parseInstallFlag(params.get('install'))) {
+      setInstallModalOpen(true);
+    }
+
+    const ambFromUrl = sanitizeAffiliateParam(params.get('amb'));
+    if (ambFromUrl) {
+      setAmbassadorCode(ambFromUrl);
+    }
+
+    const hostRefFromUrl = sanitizeAffiliateParam(params.get('hostRef'));
+    if (hostRefFromUrl) {
+      setHostRefCode(hostRefFromUrl);
+    }
+  }, [
+    initialPreset,
+    initialStayName,
+    initialCategoryId,
+    initialCountryParam,
+    initialAmbassadorCode,
+    initialHostRef,
+    setLobbySafeLocked,
+    setLastStayName,
+    setAmbassadorCode,
+    setHostRefCode,
+    setPreferredCountryCode,
+  ]);
 
   // Track Airplane Mode / Offline status
   useEffect(() => {
@@ -269,8 +431,8 @@ export function WebPlayerShell({
   }, []);
 
   useEffect(() => {
-    void loadStations();
-  }, [loadStations]);
+    void loadStations(isLobbySafeLocked ? { preset: 'lobby-safe' } : undefined);
+  }, [loadStations, isLobbySafeLocked]);
 
   useEffect(() => {
     void initOfflinePacks();
@@ -316,8 +478,14 @@ export function WebPlayerShell({
     };
   }, [normalizedInitialCountry]);
 
-  // Fetch & cache local radio stations for the active country
+  // Fetch & cache local radio stations for the active country (disabled in lobby-safe lock)
   useEffect(() => {
+    if (isLobbySafeLocked) {
+      setLocalCountryStations([]);
+      setLoadingLocalCountry(false);
+      return;
+    }
+
     const cached = localCountryCacheRef.current.get(activeCountryCode);
     if (cached) {
       setLocalCountryStations(cached);
@@ -366,17 +534,18 @@ export function WebPlayerShell({
     return () => {
       controller.abort();
     };
-  }, [activeCountryCode, isOffline]);
+  }, [activeCountryCode, isOffline, isLobbySafeLocked]);
 
   const visibleLocalStations = useMemo(() => {
+    if (isLobbySafeLocked) return [];
     if (hiddenOfflineIds.length === 0) return localCountryStations;
     const hiddenSet = new Set(hiddenOfflineIds);
     return localCountryStations.filter((s) => !hiddenSet.has(s.id));
-  }, [localCountryStations, hiddenOfflineIds]);
+  }, [localCountryStations, hiddenOfflineIds, isLobbySafeLocked]);
 
-  // Live genre tag & search discovery via /api/stations
+  // Live genre tag & search discovery via /api/stations (disabled in lobby-safe lock)
   useEffect(() => {
-    if (isOffline) {
+    if (isOffline || isLobbySafeLocked) {
       setRemoteStations([]);
       setArtistMatch(null);
       setLoadingRemote(false);
@@ -457,7 +626,7 @@ export function WebPlayerShell({
       window.clearTimeout(timerId);
       controller.abort();
     };
-  }, [selectedCategoryId, searchQuery, isOffline]);
+  }, [selectedCategoryId, searchQuery, isOffline, isLobbySafeLocked]);
 
   useEffect(() => {
     if (!activeStation || !isPlaying) return;
@@ -595,6 +764,16 @@ export function WebPlayerShell({
 
             <button
               type="button"
+              onClick={() => setMixModalOpen(true)}
+              aria-label={isRo ? 'Deschide mixerul multi-strat' : 'Open soundscape mixer'}
+              className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+            >
+              <Layers className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="hidden sm:inline">{isRo ? 'Mixer' : 'Mix'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setEqDrawerOpen(true)}
               aria-label={dict.player.openEqualizerAria}
               className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full p-2 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
@@ -715,11 +894,120 @@ export function WebPlayerShell({
           ) : null}
         </div>
 
+        {/* Strict Lobby-Safe Commercial Reception Lock Banner */}
+        {isLobbySafeLocked ? (
+          <div
+            role="status"
+            className="apple-glass mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#3b6df6]/30 px-4 py-3 text-xs text-slate-800 dark:border-sky-400/30 dark:text-slate-100"
+          >
+            <div className="flex items-center gap-2.5">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+              <p>
+                <strong className="font-semibold">
+                  {isRo
+                    ? 'Mod Lobby-Safe Activ (100% Fără Taxe UCMR-ADA):'
+                    : 'Lobby-Safe Lock Active (100% Royalty-Free):'}
+                </strong>{' '}
+                {isRo
+                  ? 'Redarea este blocată strict pe cele 8 peisaje sonore procedurale fără drepturi de autor.'
+                  : 'Playback is strictly locked to the 8 royalty-free procedural soundscapes with zero PRO risk.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMixModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6] px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#2b5ce6]"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>{isRo ? 'Mixer Lobby-Safe' : 'Open Mix Builder'}</span>
+            </button>
+          </div>
+        ) : null}
+
+        {/* Deep-Link Ready-to-Play Card (?mix= or ?station= or ?soundscape=) */}
+        {pendingDeepLinkMix && pendingDeepLinkMix.length > 0 ? (
+          <div
+            role="region"
+            aria-label="Shared soundscape mix"
+            className="apple-glass mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-slate-800 dark:text-slate-100"
+          >
+            <div className="flex items-center gap-2.5">
+              <Layers className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+              <div>
+                <p className="font-semibold">
+                  {isRo ? 'Mix Ambiental Gata de Redare (0 MB Offline)' : 'Shared Soundscape Mix Ready (0 MB Offline)'}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {serializeSoundscapeMix(pendingDeepLinkMix)}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void playSoundscapeMix(pendingDeepLinkMix, 'Shared Soundscape Mix');
+                  setPendingDeepLinkMix(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2b5ce6]"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>{isRo ? 'Redă Mixul' : 'Tap to Play Mix'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingDeepLinkMix(null)}
+                aria-label="Dismiss mix card"
+                className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        ) : deepLinkStationMatch ? (
+          <div
+            role="region"
+            aria-label="Shared station"
+            className="apple-glass mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-slate-800 dark:text-slate-100"
+          >
+            <div className="flex items-center gap-2.5">
+              <Radio className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+              <p>
+                <strong className="font-semibold">
+                  {getStationDisplayName(deepLinkStationMatch, dict)}
+                </strong>{' '}
+                — {deepLinkStationMatch.description ?? deepLinkStationMatch.brandName ?? 'Zero-Ad Radio'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void playStation(deepLinkStationMatch);
+                  setPendingDeepLinkStation(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2b5ce6]"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                <span>{dict.common.play}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingDeepLinkStation(null)}
+                aria-label="Dismiss shared station"
+                className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         {/* Discreet Pastel Glass ?stay=<property> Welcome Pill */}
         {stayName ? (
           <div
             role="status"
-            className="apple-glass mb-6 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-slate-700 dark:text-slate-200 sm:text-sm"
+            className="apple-glass mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-slate-700 dark:text-slate-200 sm:text-sm"
           >
             <div className="flex items-center gap-2.5">
               <Sparkles className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
@@ -729,14 +1017,61 @@ export function WebPlayerShell({
                 {dict.player.stayWelcomeSuffix}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setStayName(null)}
-              aria-label={dict.player.dismissWelcomeAria}
-              className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-2">
+              {!isLobbySafeLocked ? (
+                <button
+                  type="button"
+                  onClick={() => setInstallModalOpen(true)}
+                  className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-[#2563eb] transition hover:bg-white dark:text-sky-300"
+                >
+                  <Plane className="h-3 w-3" />
+                  <span>{isRo ? 'Salvează pentru zbor (Offline)' : 'Save for Flight (Offline)'}</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setStayName(null)}
+                aria-label={dict.player.dismissWelcomeAria}
+                className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Local-Only Morning-After-Sleep-Timer Dismissible Card */}
+        {sleepSessionCompleted && !sleepSessionCompleted.dismissed && !isLobbySafeLocked ? (
+          <div
+            role="region"
+            aria-label={isRo ? 'Rezumat sesiune somn' : 'Morning sleep session recap'}
+            className="apple-glass mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#3b6df6]/25 px-4 py-3 text-xs text-slate-700 dark:border-sky-400/25 dark:text-slate-200"
+          >
+            <div className="flex items-center gap-2.5">
+              <Gift className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+              <p>
+                {isRo
+                  ? 'Ai dormit liniștit cu Sleep Timer? Recomandă EZ2Stay următoarei cazări și câștigă 10% comision recurent pentru bugetul tău de călătorie.'
+                  : 'Slept well with the Sleep Timer? Recommend EZ2Stay to your next host and earn 10% recurring commission for your Travel Fund.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setReferralModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6] px-3.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#2b5ce6]"
+              >
+                <span>{isRo ? 'Arată Gazdei (10%)' : 'Show the Host (10%)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={dismissSleepSessionCompleted}
+                aria-label={isRo ? 'Ascunde notificarea' : 'Dismiss sleep recap'}
+                className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         ) : null}
 
@@ -777,7 +1112,9 @@ export function WebPlayerShell({
       {beforeFooter}
 
       {/* Whisper-Minimal Apple Brand & Open-Source Footer */}
-      <SiteBrandFooter />
+      <SiteBrandFooter
+        onOpenHostReferral={isLobbySafeLocked ? undefined : () => setReferralModalOpen(true)}
+      />
 
       {/* Floating Apple Liquid-Glass Capsule Player Dock */}
       <footer
@@ -1212,6 +1549,10 @@ export function WebPlayerShell({
         onClose={() => setShareModalOpen(false)}
         track={nowPlaying}
         station={activeStation}
+        activeMixLayers={activeMixLayers}
+        blockedAdsCount={blockedAdsCount}
+        ambassadorCode={ambassadorCode}
+        lobbySafeLocked={isLobbySafeLocked}
       />
 
       <InstallAppModal
@@ -1221,6 +1562,32 @@ export function WebPlayerShell({
         isIos={isIos}
         installedJustNow={installedJustNow}
         onTriggerNativeInstall={triggerNativeInstall}
+        stayName={stayName}
+      />
+
+      <MixBuilderModal
+        open={mixModalOpen}
+        onClose={() => setMixModalOpen(false)}
+        activeMixLayers={activeMixLayers}
+        activeMixName={activeMixName}
+        isPlayingMix={activeStation?.id === 'soundscape:mix' && isPlaying}
+        lobbySafeLocked={isLobbySafeLocked}
+        onPlayMix={playSoundscapeMix}
+        onUpdateLayerVolumes={updateMixLayerVolumes}
+        onStopMix={stopSoundscapeMix}
+        onOpenShareModal={() => setShareModalOpen(true)}
+      />
+
+      <HostReferralModal
+        open={referralModalOpen}
+        onClose={() => setReferralModalOpen(false)}
+        ambassadorCode={ambassadorCode}
+        onSaveAmbassadorCode={setAmbassadorCode}
+        stayName={stayName}
+        activeStationId={activeStation?.id ?? null}
+        isPlaying={isPlaying}
+        onPlayDemoSoundscape={playStation}
+        onTogglePlayPause={togglePlayPause}
       />
 
       <AccountSyncModal

@@ -1,9 +1,55 @@
+import React, { type ReactNode } from 'react';
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
-import type { ReactNode } from 'react';
 import { AnalyticsConsentManager } from '../components/AnalyticsConsentManager';
+import { JsonLdScript } from '../components/JsonLdScript';
 import { getVerificationMetadata } from '../lib/seo/brand';
 import './globals.css';
+
+const GLOBAL_JSON_LD: Record<string, unknown> = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'SoftwareApplication',
+      '@id': 'https://ez2listen.com/#global-software',
+      name: 'EZ2Listen',
+      applicationCategory: 'MultimediaApplication',
+      operatingSystem: 'Web, iOS, Android, macOS, Windows 11',
+      isAccessibleForFree: true,
+      url: 'https://ez2listen.com',
+      downloadUrl: 'https://ez2listen.com/download',
+      license: 'https://www.apache.org/licenses/LICENSE-2.0',
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+        availability: 'https://schema.org/InStock',
+      },
+    },
+    {
+      '@type': 'FAQPage',
+      '@id': 'https://ez2listen.com/#global-faq',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Does EZ2Listen work offline on flights and in Airplane Mode?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. EZ2Listen includes 8 procedural Web Audio sleep and travel soundscapes plus a 3-layer mixer (?mix=) that synthesize audio locally at 0 MB bandwidth.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Can hospitality receptions play EZ2Listen without PRO music licensing fees?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. Launch https://ez2listen.com/?preset=lobby-safe or /embed?preset=lobby-safe to lock playback strictly to the 8 royalty-free procedural soundscapes.',
+          },
+        },
+      ],
+    },
+  ],
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://ez2listen.com'),
@@ -79,6 +125,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <JsonLdScript id="ez2listen-global-jsonld" data={GLOBAL_JSON_LD} />
       </head>
       <body className="min-h-screen bg-[#f6f8fd] text-slate-900 antialiased dark:bg-[#0b1020] dark:text-slate-100">
         {children}

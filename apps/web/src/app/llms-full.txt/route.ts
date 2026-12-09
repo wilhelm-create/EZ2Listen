@@ -88,10 +88,20 @@ ${SOUNDSCAPES_SECTION}
 - Local-first favorites and liked songs exportable as JSON, CSV, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
 
 ## Windows 11 Native Desktop Studio (EZ2Listen.exe v1.2.0)
+- Winget Package: winget install EchipaDeTocilari.EZ2Listen
 - Installer (x64): https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Setup-1.2.0-x64.exe
 - Portable Build (x64): https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Portable-1.2.0-x64.exe
 - Checksums: https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/SHA256SUMS.txt
-- Architecture highlights: Windows 11 Mica UI, local 127.0.0.1 StreamProxy, Hi-Res FLAC & World Directory, universal 10-band parametric EQ, 5-minute Live DVR rewind buffer, 30-second pre-roll clip recorder, System Tray + global hotkeys (Ctrl+Alt+L), and OBS now-playing.txt export.
+- Protocol Deep-Link for Reception PCs: ez2listen://lobby?stay=<property>
+- Architecture highlights: Windows 11 Mica UI, local 127.0.0.1 StreamProxy, Hi-Res FLAC & World Directory, universal 10-band parametric EQ, 5-minute Live DVR rewind buffer, 30-second pre-roll clip recorder, System Tray + global hotkeys (Ctrl+Alt+L), localhost OBS Browser Source overlay (/obs-overlay), and now-playing.txt export.
+
+## Canonical Deep-Links & Programmatic SEO Guides
+- Direct Station Deep-Link: ${SITE_BASE_URL}/?station=radioparadise:main (supports slug or station ID)
+- Multi-Layer Soundscape Mix Deep-Link (up to 3 procedural layers): ${SITE_BASE_URL}/?mix=brown-noise:80,soft-rain:45
+- Built-in Offline Mix Recipes: Hostel Dorm Shield (brown-noise:80,pink-noise:45), Red-Eye Flight Cabin (cabin-flight:85,brown-noise:40), Rainy Cabin Fireplace (soft-rain:75,warm-fireplace:55,mountain-creek:25), 40Hz Deep Coding (binaural-40hz:65,pink-noise:35)
+- Locked Commercial Lobby-Safe Mode: ${SITE_BASE_URL}/?preset=lobby-safe and ${SITE_BASE_URL}/embed?preset=lobby-safe
+- Pre-Flight PWA Install Trigger: ${SITE_BASE_URL}/?install=1
+- Programmatic Guides: /lobby-music-no-fees, /obs-stream-radio, /airplane-mode-sleep-sounds, /radio/[country], /genre/[slug], /soundscapes/[slug]
 
 ## Hospitality & Guest Guidebook Embed (/embed)
 - Lightweight iframe player at ${SITE_BASE_URL}/embed (marked noindex for search engines).

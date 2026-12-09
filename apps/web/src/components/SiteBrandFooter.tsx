@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Code2, ExternalLink, SlidersHorizontal } from 'lucide-react';
+import { Code2, ExternalLink, Gift, SlidersHorizontal } from 'lucide-react';
 import { openConsentPreferences } from '../lib/analytics/consent';
 import { isAnalyticsConfigured, trackEvent } from '../lib/analytics/ga4';
 import { useI18n } from '../lib/i18n/context';
@@ -12,6 +12,7 @@ import { getOfficialSocialProfiles, type SocialProfileLink } from '../lib/seo/br
 
 export interface SiteBrandFooterProps {
   locale?: Locale;
+  onOpenHostReferral?: () => void;
 }
 
 function SocialPlatformIcon({ id }: { id: SocialProfileLink['id'] }): React.ReactElement {
@@ -60,6 +61,7 @@ function SocialPlatformIcon({ id }: { id: SocialProfileLink['id'] }): React.Reac
 
 export function SiteBrandFooter({
   locale: localeProp,
+  onOpenHostReferral,
 }: SiteBrandFooterProps = {}): React.ReactElement {
   const { locale: contextLocale } = useI18n();
   const activeLocale = localeProp ?? contextLocale;
@@ -110,6 +112,22 @@ export function SiteBrandFooter({
                 {dict.footer.hostCta}
               </a>
             </p>
+            {onOpenHostReferral ? (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <button
+                  type="button"
+                  onClick={onOpenHostReferral}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 font-medium text-[#3b6df6] transition hover:text-[#2b5ce6] dark:text-sky-400 dark:hover:text-sky-300"
+                >
+                  <Gift className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {activeLocale === 'ro'
+                      ? 'Călătorești? Recomandă EZ2Stay următoarei cazări pentru 10% comision →'
+                      : 'Traveling? Recommend EZ2Stay to your next host for 10% commission →'}
+                  </span>
+                </button>
+              </p>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">

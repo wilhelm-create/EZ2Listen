@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Check, Download, Monitor, Share, Smartphone, Sparkles, WifiOff, X } from 'lucide-react';
+import { Check, Download, Monitor, Plane, Share, ShieldCheck, Smartphone, Sparkles, WifiOff, X } from 'lucide-react';
 import { useI18n } from '../lib/i18n/context';
 import { publicPath } from '../lib/i18n/locales';
+import { getWebAudioEngine } from '../lib/web-audio-engine';
 
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -105,6 +106,7 @@ export interface InstallAppModalProps {
   isIos: boolean;
   installedJustNow: boolean;
   onTriggerNativeInstall: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
+  stayName?: string | null;
 }
 
 export function InstallAppModal({
@@ -114,9 +116,37 @@ export function InstallAppModal({
   isIos,
   installedJustNow,
   onTriggerNativeInstall,
+  stayName = null,
 }: InstallAppModalProps): React.ReactElement | null {
   const { locale, dict } = useI18n();
+  const isRo = locale === 'ro';
   const [installing, setInstalling] = useState(false);
+  const [offlineCheckState, setOfflineCheckState] = useState<
+    'idle' | 'checking' | 'ready' | 'partial'
+  >('idle');
+  const [swReady, setSwReady] = useState(false);
+  const [audioReady, setAudioReady] = useState(false);
+
+  const handleRunOfflineSelfCheck = async (): Promise<void> => {
+    setOfflineCheckState('checking');
+    const hasSwController =
+      typeof navigator !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      Boolean(navigator.serviceWorker.controller);
+
+    const startTime = Date.now();
+    const audioResult = await getWebAudioEngine().runOfflineAudioSelfCheck();
+    const elapsed = Date.now() - startTime;
+    if (elapsed < 250 && typeof window !== 'undefined') {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 250 - elapsed));
+    }
+
+    setSwReady(hasSwController);
+    setAudioReady(audioResult.audioContextOk && audioResult.proceduralOk);
+    setOfflineCheckState(
+      audioResult.audioContextOk && audioResult.proceduralOk && hasSwController ? 'ready' : 'partial',
+    );
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -178,6 +208,71 @@ export function InstallAppModal({
         <p className="mt-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
           {dict.installModal.description}
         </p>
+
+        {stayName ? (
+          <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6]/10 px-3 py-1 text-[11px] font-medium text-[#2563eb] dark:bg-sky-400/15 dark:text-sky-300">
+            <Sparkles className="h-3 w-3" />
+            <span>
+              {isRo ? `Descoperit la ${stayName}` : `Discovered at ${stayName}`}
+            </span>
+          </div>
+        ) : null}
+
+        {/* Pre-Flight Airplane Mode Offline Readiness Self-Check */}
+        <div className="mt-4 rounded-2xl border border-slate-900/10 bg-white/75 p-3.5 dark:border-white/10 dark:bg-slate-900/65">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Plane className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                {isRo
+                  ? 'Test Pre-Zbor „Mod Avion” (0 MB Offline)'
+                  : 'Pre-Flight “Airplane Mode” Offline Self-Check'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void handleRunOfflineSelfCheck();
+              }}
+              disabled={offlineCheckState === 'checking'}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6] px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#2b5ce6] disabled:opacity-60"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>
+                {offlineCheckState === 'checking'
+                  ? isRo
+                    ? 'Se verifică...'
+                    : 'Testing...'
+                  : isRo
+                    ? 'Verifică pregătirea offline'
+                    : 'Run 1s Offline Check'}
+              </span>
+            </button>
+          </div>
+
+          {offlineCheckState === 'ready' || offlineCheckState === 'partial' ? (
+            <div className="mt-2.5 flex flex-wrap gap-2 text-[11px]">
+              <span className="rounded-full bg-[#3b6df6]/12 px-2.5 py-0.5 font-semibold text-[#2563eb] dark:bg-sky-400/15 dark:text-sky-300">
+                {audioReady
+                  ? isRo
+                    ? '✓ Web Audio Procedural OK (0 MB)'
+                    : '✓ Procedural Web Audio Ready (0 MB)'
+                  : isRo
+                    ? 'Apasă Play o dată pentru activare audio'
+                    : 'Tap Play once to unlock AudioContext'}
+              </span>
+              <span className="rounded-full bg-slate-900/5 px-2.5 py-0.5 font-medium text-slate-700 dark:bg-white/10 dark:text-slate-200">
+                {swReady
+                  ? isRo
+                    ? '✓ Service Worker activ offline'
+                    : '✓ Service Worker Controller Active'
+                  : isRo
+                    ? 'Reîncarcă o dată pentru cache Service Worker'
+                    : 'Reload once to activate Service Worker cache'}
+              </span>
+            </div>
+          ) : null}
+        </div>
 
         {installedJustNow ? (
           <div className="mt-4 flex items-center gap-2 rounded-2xl border border-[#3b6df6]/25 bg-blue-50/80 px-4 py-3 text-xs font-medium text-slate-800 dark:border-sky-400/25 dark:bg-sky-950/40 dark:text-slate-100">
