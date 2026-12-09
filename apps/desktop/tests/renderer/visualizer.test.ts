@@ -183,10 +183,73 @@ describe('MusicVisualizerCanvas', () => {
     expect(frameInput?.palette?.primary).toBe('#8B5CF6');
     expect(frameInput?.palette?.secondary).toBe('#38BDF8');
   });
+
+  it('invokes onActiveMixSceneChange only when engine.getActiveMixScene() changes', () => {
+    const mockCtx = createMockCanvas2dContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx);
+    vi.spyOn(getDesktopAudioEngine(), 'getFrequencyData').mockReturnValue(new Uint8Array(64));
+
+    let currentScene: 'kaleidoscope' | 'synthwave' | 'fireflies' = 'kaleidoscope';
+    vi.spyOn(MusicVisualizerEngine.prototype, 'getActiveMixScene').mockImplementation(
+      () => currentScene,
+    );
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    const onActiveMixSceneChange = vi.fn();
+
+    render(
+      createElement(MusicVisualizerCanvas, {
+        isPlaying: true,
+        mode: 'mix',
+        onActiveMixSceneChange,
+      }),
+    );
+
+    // Frame 1: initial scene emitted once
+    act(() => {
+      rafCallbacks[0]?.(16.67);
+    });
+    expect(onActiveMixSceneChange).toHaveBeenCalledTimes(1);
+    expect(onActiveMixSceneChange).toHaveBeenLastCalledWith('kaleidoscope');
+
+    // Frame 2: same scene -> no duplicate callback / no extra React re-render
+    act(() => {
+      rafCallbacks[1]?.(33.34);
+    });
+    expect(onActiveMixSceneChange).toHaveBeenCalledTimes(1);
+
+    // Frame 3: scene advances to synthwave -> callback fires
+    currentScene = 'synthwave';
+    act(() => {
+      rafCallbacks[2]?.(50.0);
+    });
+    expect(onActiveMixSceneChange).toHaveBeenCalledTimes(2);
+    expect(onActiveMixSceneChange).toHaveBeenLastCalledWith('synthwave');
+
+    // Frame 4: still synthwave -> stays at 2 calls
+    act(() => {
+      rafCallbacks[3]?.(66.67);
+    });
+    expect(onActiveMixSceneChange).toHaveBeenCalledTimes(2);
+
+    // Frame 5: advances to fireflies -> callback fires
+    currentScene = 'fireflies';
+    act(() => {
+      rafCallbacks[4]?.(83.34);
+    });
+    expect(onActiveMixSceneChange).toHaveBeenCalledTimes(3);
+    expect(onActiveMixSceneChange).toHaveBeenLastCalledWith('fireflies');
+  });
 });
 
 describe('AmbientFullscreenView visualizer upgrade', () => {
-  it('defaults to mix mode, switches visualizer modes and intensity, and updates canvas attributes', () => {
+  it('defaults to mix mode, renders all 10 modes with icons, switches modes & intensity, and persists in localStorage', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 
     const { container } = render(createElement(AmbientFullscreenView));
@@ -196,23 +259,43 @@ describe('AmbientFullscreenView visualizer upgrade', () => {
     expect(canvas?.getAttribute('data-visualizer-mode')).toBe('mix');
     expect(canvas?.getAttribute('data-visualizer-intensity')).toBe('1');
 
-    // All 5 modes from VISUALIZER_MODES are rendered in the toolbar
+    // All 10 modes from VISUALIZER_MODES are rendered in the toolbar with icons
+    const expectedIds = [
+      'mix',
+      'kaleidoscope',
+      'aurora',
+      'prism',
+      'nebula',
+      'synthwave',
+      'fluid',
+      'wave',
+      'vortex',
+      'fireflies',
+    ] as const;
+    expect(VISUALIZER_MODES).toHaveLength(10);
+    expect(VISUALIZER_MODES.map((m) => m.id)).toEqual(expectedIds);
+
     for (const modeMeta of VISUALIZER_MODES) {
       const btn = container.querySelector(`button[data-mode-id="${modeMeta.id}"]`);
       expect(btn).toBeTruthy();
+      expect(btn?.querySelector('svg')).toBeTruthy();
     }
 
-    // Switch to Kaleidoscope
-    const kaleidoscopeBtn = container.querySelector('button[data-mode-id="kaleidoscope"]') as HTMLButtonElement;
-    fireEvent.click(kaleidoscopeBtn);
-    expect(kaleidoscopeBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(canvas?.getAttribute('data-visualizer-mode')).toBe('kaleidoscope');
+    // Active Auto Mix scene badge is shown while in mix mode
+    const mixBadge = screen.getByTestId('active-mix-scene-badge');
+    expect(mixBadge.textContent).toContain('Auto Mix ·');
 
-    // Switch to Nebula
-    const nebulaBtn = container.querySelector('button[data-mode-id="nebula"]') as HTMLButtonElement;
-    fireEvent.click(nebulaBtn);
-    expect(nebulaBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(canvas?.getAttribute('data-visualizer-mode')).toBe('nebula');
+    // Switch through existing & new modes by clicking
+    for (const targetId of ['kaleidoscope', 'synthwave', 'fluid', 'wave', 'vortex', 'fireflies'] as const) {
+      const btn = container.querySelector(`button[data-mode-id="${targetId}"]`) as HTMLButtonElement;
+      fireEvent.click(btn);
+      expect(btn.getAttribute('aria-pressed')).toBe('true');
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe(targetId);
+      expect(window.localStorage.getItem('ez2listen.desktop.visualizer.mode')).toBe(targetId);
+    }
+
+    // Active Auto Mix scene badge is hidden when a fixed scene is selected
+    expect(screen.queryByTestId('active-mix-scene-badge')).toBeNull();
 
     // Switch intensity to Vivid (1.35) and Calm (0.65)
     const vividBtn = container.querySelector('button[data-intensity-id="vivid"]') as HTMLButtonElement;
@@ -224,6 +307,39 @@ describe('AmbientFullscreenView visualizer upgrade', () => {
     fireEvent.click(calmBtn);
     expect(calmBtn.getAttribute('aria-pressed')).toBe('true');
     expect(canvas?.getAttribute('data-visualizer-intensity')).toBe('0.65');
+  });
+
+  it('restores any of the 10 persisted modes from localStorage and updates Auto Mix active scene label', () => {
+    window.localStorage.setItem('ez2listen.desktop.visualizer.mode', 'vortex');
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+
+    const { container, unmount } = render(createElement(AmbientFullscreenView));
+    const canvas = container.querySelector('canvas[data-visualizer-canvas="true"]');
+    expect(canvas?.getAttribute('data-visualizer-mode')).toBe('vortex');
+    unmount();
+
+    // Now test Auto Mix live scene label updates from engine.getActiveMixScene()
+    window.localStorage.setItem('ez2listen.desktop.visualizer.mode', 'mix');
+    const mockCtx = createMockCanvas2dContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx);
+    vi.spyOn(getDesktopAudioEngine(), 'getFrequencyData').mockReturnValue(new Uint8Array(64));
+    vi.spyOn(MusicVisualizerEngine.prototype, 'getActiveMixScene').mockReturnValue('synthwave');
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    render(createElement(AmbientFullscreenView));
+    act(() => {
+      rafCallbacks[0]?.(16.67);
+    });
+
+    const mixBadge = screen.getByTestId('active-mix-scene-badge');
+    const synthwaveName = VISUALIZER_MODES.find((m) => m.id === 'synthwave')?.name ?? 'Synthwave';
+    expect(mixBadge.textContent).toContain(`Auto Mix · ${synthwaveName}`);
   });
 
   it('toggles Pure Visuals (Zen) mode to hide station card & QR panel, and auto-hides toolbar on idle', () => {
@@ -264,7 +380,7 @@ describe('AmbientFullscreenView visualizer upgrade', () => {
     expect(screen.getByLabelText('ez2listen.com QR Corner Pill')).toBeTruthy();
   });
 
-  it('supports keyboard shortcuts: M cycles mode, H toggles Pure Visuals, F toggles native fullscreen', () => {
+  it('supports keyboard shortcuts: 1-9 & 0 select modes 1..10, M / Shift+M cycle mode, H toggles Pure Visuals, F toggles native fullscreen', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 
     const toggleFsMock = vi.fn().mockResolvedValue(undefined);
@@ -281,13 +397,37 @@ describe('AmbientFullscreenView visualizer upgrade', () => {
 
       expect(canvas?.getAttribute('data-visualizer-mode')).toBe('mix');
 
-      // M cycles from mix -> kaleidoscope
+      // M cycles forward: mix -> kaleidoscope -> aurora
       fireEvent.keyDown(window, { key: 'm' });
       expect(canvas?.getAttribute('data-visualizer-mode')).toBe('kaleidoscope');
-
-      // M cycles from kaleidoscope -> aurora
       fireEvent.keyDown(window, { key: 'M' });
       expect(canvas?.getAttribute('data-visualizer-mode')).toBe('aurora');
+
+      // Shift+M cycles backward: aurora -> kaleidoscope -> mix -> fireflies (wraps around)
+      fireEvent.keyDown(window, { key: 'M', shiftKey: true });
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('kaleidoscope');
+      fireEvent.keyDown(window, { key: 'm', shiftKey: true });
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('mix');
+      fireEvent.keyDown(window, { key: 'M', shiftKey: true });
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('fireflies');
+
+      // M from fireflies wraps forward back to mix
+      fireEvent.keyDown(window, { key: 'm' });
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('mix');
+
+      // Direct number shortcuts 6-9 and 0 select the 5 new modes
+      fireEvent.keyDown(window, { key: '6' });
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('synthwave');
+      fireEvent.keyDown(window, { key: '7' });
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('fluid');
+      fireEvent.keyDown(window, { key: '8' });
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('wave');
+      fireEvent.keyDown(window, { key: '9' });
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('vortex');
+      fireEvent.keyDown(window, { key: '0' });
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('fireflies');
+      fireEvent.keyDown(window, { key: '1' });
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('mix');
 
       // H toggles Pure Visuals Zen mode
       expect(screen.getByTestId('ambient-station-overlay')).toBeTruthy();

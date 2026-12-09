@@ -1,4 +1,14 @@
-export type VisualizerModeId = 'mix' | 'kaleidoscope' | 'aurora' | 'prism' | 'nebula';
+export type VisualizerModeId =
+  | 'mix'
+  | 'kaleidoscope'
+  | 'aurora'
+  | 'prism'
+  | 'nebula'
+  | 'synthwave'
+  | 'fluid'
+  | 'wave'
+  | 'vortex'
+  | 'fireflies';
 
 export type VisualizerSceneId = Exclude<VisualizerModeId, 'mix'>;
 
@@ -39,6 +49,36 @@ export const VISUALIZER_MODES: readonly VisualizerModeMeta[] = [
     name: 'Harmonic Nebula',
     shortLabel: 'Nebula',
     description: 'Orbiting luminous particles and energy filaments pulsing around a harmonic core.',
+  },
+  {
+    id: 'synthwave',
+    name: 'Synthwave Horizon',
+    shortLabel: 'Synthwave',
+    description: 'Sliced retro sunset over FFT-reactive neon mountains and an infinite laser grid.',
+  },
+  {
+    id: 'fluid',
+    name: 'Liquid Plasma',
+    shortLabel: 'Plasma',
+    description: 'Iridescent lava-lamp metaballs, organic silk contours, and glossy chromatic sheen.',
+  },
+  {
+    id: 'wave',
+    name: 'Harmonic Waves',
+    shortLabel: 'Waves',
+    description: 'Layered 3D silk waveforms driven by spectral bands with a mirrored water reflection.',
+  },
+  {
+    id: 'vortex',
+    name: 'Hyperspace Vortex',
+    shortLabel: 'Vortex',
+    description: 'Twisted logarithmic spiral wormhole with warp-speed star streaks and beat rings.',
+  },
+  {
+    id: 'fireflies',
+    name: 'Bioluminescent Fireflies',
+    shortLabel: 'Fireflies',
+    description: 'Nocturnal fireflies drifting through a breathing lotus halo with treble ripple rings.',
   },
 ] as const;
 
@@ -112,6 +152,63 @@ interface ShockwaveRing {
   hueSlot: 0 | 1 | 2;
 }
 
+interface SynthStar {
+  x: number;
+  y: number;
+  size: number;
+  twinkleSpeed: number;
+  phase: number;
+  hueSlot: 0 | 1 | 2;
+}
+
+interface FluidBlob {
+  baseX: number;
+  baseY: number;
+  orbitRx: number;
+  orbitRy: number;
+  freqX: number;
+  freqY: number;
+  radiusScale: number;
+  phase: number;
+  wobblePhase: number;
+  hueSlot: 0 | 1 | 2;
+  bandIndex: number;
+}
+
+interface VortexStar {
+  angle: number;
+  z: number;
+  speed: number;
+  lengthScale: number;
+  hueSlot: 0 | 1 | 2;
+  bandIndex: number;
+}
+
+interface FireflyEntity {
+  x: number;
+  y: number;
+  trailX: Float32Array;
+  trailY: Float32Array;
+  phase: number;
+  speed: number;
+  size: number;
+  hueSlot: 0 | 1 | 2;
+  warmTint: boolean;
+  bandIndex: number;
+  glowFreq: number;
+}
+
+interface FireflyRipple {
+  active: boolean;
+  x: number;
+  y: number;
+  age: number;
+  duration: number;
+  maxRadius: number;
+  strength: number;
+  hueSlot: 0 | 1 | 2;
+}
+
 interface SceneRenderContext {
   ctx: CanvasRenderingContext2D;
   width: number;
@@ -129,6 +226,7 @@ interface SceneRenderContext {
   hueDrift: number;
   timeSec: number;
   phaseSec: number;
+  effectiveDt: number;
   alpha: number;
 }
 
@@ -142,9 +240,25 @@ const SPECTRUM_BANDS = 48;
 const NEBULA_PARTICLE_COUNT = 88;
 const BOKEH_ORB_COUNT = 18;
 const SHOCKWAVE_POOL_SIZE = 8;
+const SYNTH_STAR_COUNT = 56;
+const FLUID_BLOB_COUNT = 12;
+const VORTEX_STAR_COUNT = 90;
+const FIREFLY_COUNT = 75;
+const FIREFLY_TRAIL_LENGTH = 5;
+const FIREFLY_RIPPLE_POOL_SIZE = 14;
 const LIVE_FFT_SIGNAL_THRESHOLD = 3;
 
-const MIX_SCENES: readonly VisualizerSceneId[] = ['kaleidoscope', 'aurora', 'prism', 'nebula'];
+export const MIX_SCENE_ORDER: readonly VisualizerSceneId[] = [
+  'kaleidoscope',
+  'aurora',
+  'prism',
+  'nebula',
+  'synthwave',
+  'fluid',
+  'wave',
+  'vortex',
+  'fireflies',
+] as const;
 const MIX_SCENE_DURATION_SEC = 18;
 const MIX_CROSSFADE_DURATION_SEC = 3.5;
 
@@ -589,8 +703,16 @@ export class MusicVisualizerEngine {
   private particles: NebulaParticle[] = [];
   private bokehOrbs: BokehOrb[] = [];
   private shockwaves: ShockwaveRing[] = [];
+  private synthStars: SynthStar[] = [];
+  private fluidBlobs: FluidBlob[] = [];
+  private vortexStars: VortexStar[] = [];
+  private fireflies: FireflyEntity[] = [];
+  private fireflyRipples: FireflyRipple[] = [];
   private shockwaveCooldown = 0;
   private shockwaveHueToggle: 0 | 1 | 2 = 0;
+  private synthGridScroll = 0;
+  private fireflyRippleCooldown = 0;
+  private fireflyRippleCursor = 0;
 
   private hasRenderedFrame = false;
   private lastWidth = 0;
@@ -652,6 +774,98 @@ export class MusicVisualizerEngine {
         hueSlot: (i % 3) as 0 | 1 | 2,
       });
     }
+
+    this.synthStars = [];
+    for (let i = 0; i < SYNTH_STAR_COUNT; i += 1) {
+      const r1 = pseudoRandom(i * 4.13 + 31.7);
+      const r2 = pseudoRandom(i * 6.79 + 41.3);
+      const r3 = pseudoRandom(i * 9.41 + 53.9);
+      this.synthStars.push({
+        x: 0.02 + r1 * 0.96,
+        y: 0.02 + Math.pow(r2, 1.15) * 0.48,
+        size: 0.8 + r3 * 1.9,
+        twinkleSpeed: 1.4 + r1 * 2.8,
+        phase: r2 * TAU,
+        hueSlot: (i % 3) as 0 | 1 | 2,
+      });
+    }
+
+    this.fluidBlobs = [];
+    for (let i = 0; i < FLUID_BLOB_COUNT; i += 1) {
+      const r1 = pseudoRandom(i * 15.31 + 61.1);
+      const r2 = pseudoRandom(i * 19.87 + 71.9);
+      const r3 = pseudoRandom(i * 23.43 + 83.3);
+      const r4 = pseudoRandom(i * 29.17 + 97.7);
+      this.fluidBlobs.push({
+        baseX: 0.14 + r1 * 0.72,
+        baseY: 0.16 + r2 * 0.68,
+        orbitRx: 0.08 + r3 * 0.16,
+        orbitRy: 0.07 + r4 * 0.15,
+        freqX: (i % 2 === 0 ? 1 : -1) * (0.24 + r1 * 0.28),
+        freqY: (i % 3 === 0 ? -1 : 1) * (0.21 + r2 * 0.26),
+        radiusScale: 0.12 + r3 * 0.11,
+        phase: r4 * TAU,
+        wobblePhase: r1 * TAU,
+        hueSlot: (i % 3) as 0 | 1 | 2,
+        bandIndex: (i * 4) % SPECTRUM_BANDS,
+      });
+    }
+
+    this.vortexStars = [];
+    for (let i = 0; i < VORTEX_STAR_COUNT; i += 1) {
+      const r1 = pseudoRandom(i * 8.23 + 101.3);
+      const r2 = pseudoRandom(i * 12.67 + 113.7);
+      const r3 = pseudoRandom(i * 16.91 + 127.1);
+      this.vortexStars.push({
+        angle: r1 * TAU,
+        z: 0.04 + r2 * 0.96,
+        speed: 0.34 + r3 * 0.62,
+        lengthScale: 0.75 + r1 * 0.85,
+        hueSlot: (i % 3) as 0 | 1 | 2,
+        bandIndex: i % SPECTRUM_BANDS,
+      });
+    }
+
+    this.fireflies = [];
+    for (let i = 0; i < FIREFLY_COUNT; i += 1) {
+      const r1 = pseudoRandom(i * 10.37 + 139.5);
+      const r2 = pseudoRandom(i * 14.83 + 149.9);
+      const r3 = pseudoRandom(i * 18.29 + 163.3);
+      const r4 = pseudoRandom(i * 22.51 + 173.7);
+      const x = 0.04 + r1 * 0.92;
+      const y = 0.06 + r2 * 0.88;
+      const trailX = new Float32Array(FIREFLY_TRAIL_LENGTH);
+      const trailY = new Float32Array(FIREFLY_TRAIL_LENGTH);
+      trailX.fill(x);
+      trailY.fill(y);
+      this.fireflies.push({
+        x,
+        y,
+        trailX,
+        trailY,
+        phase: r3 * TAU,
+        speed: 0.022 + r4 * 0.036,
+        size: 1.6 + r3 * 2.8,
+        hueSlot: (i % 3) as 0 | 1 | 2,
+        warmTint: i % 3 === 0,
+        bandIndex: (i * 2) % SPECTRUM_BANDS,
+        glowFreq: 1.1 + r4 * 2.1,
+      });
+    }
+
+    this.fireflyRipples = [];
+    for (let i = 0; i < FIREFLY_RIPPLE_POOL_SIZE; i += 1) {
+      this.fireflyRipples.push({
+        active: false,
+        x: 0.5,
+        y: 0.5,
+        age: 0,
+        duration: 1.4,
+        maxRadius: 0.1,
+        strength: 0,
+        hueSlot: (i % 3) as 0 | 1 | 2,
+      });
+    }
   }
 
   reset(): void {
@@ -662,6 +876,9 @@ export class MusicVisualizerEngine {
     this.spectrum.fill(0);
     this.shockwaveCooldown = 0;
     this.shockwaveHueToggle = 0;
+    this.synthGridScroll = 0;
+    this.fireflyRippleCooldown = 0;
+    this.fireflyRippleCursor = 0;
     this.hasRenderedFrame = false;
     this.lastWidth = 0;
     this.lastHeight = 0;
@@ -673,8 +890,8 @@ export class MusicVisualizerEngine {
   }
 
   getActiveMixScene(): VisualizerSceneId {
-    const cycleIndex = Math.floor(this.mixElapsedSec / MIX_SCENE_DURATION_SEC) % MIX_SCENES.length;
-    return MIX_SCENES[cycleIndex >= 0 ? cycleIndex : 0];
+    const cycleIndex = Math.floor(this.mixElapsedSec / MIX_SCENE_DURATION_SEC) % MIX_SCENE_ORDER.length;
+    return MIX_SCENE_ORDER[cycleIndex >= 0 ? cycleIndex : 0];
   }
 
   private getResolvedPalette(palette?: VisualizerPalette): ResolvedPalette {
@@ -814,17 +1031,7 @@ export class MusicVisualizerEngine {
       ctx.fillStyle = OBSIDIAN_BG_HEX;
       ctx.fillRect(0, 0, width, height);
     } else {
-      const trailClearAlpha = reducedMotion
-        ? 0.42
-        : input.mode === 'kaleidoscope'
-          ? 0.34
-          : input.mode === 'aurora'
-            ? 0.32
-            : input.mode === 'prism'
-              ? 0.28
-              : input.mode === 'nebula'
-                ? 0.24
-                : 0.32;
+      const trailClearAlpha = this.getTrailClearAlpha(input.mode, reducedMotion);
       ctx.fillStyle = `rgba(${OBSIDIAN_BG_RGB}, ${trailClearAlpha})`;
       ctx.fillRect(0, 0, width, height);
     }
@@ -868,14 +1075,15 @@ export class MusicVisualizerEngine {
       hueDrift,
       timeSec: this.timeSec,
       phaseSec: this.phaseSec,
+      effectiveDt,
     };
 
     // 2. Render active scene (or crossfaded Auto Mix scenes)
     if (input.mode === 'mix') {
-      const totalCycle = MIX_SCENE_DURATION_SEC * MIX_SCENES.length;
+      const totalCycle = MIX_SCENE_DURATION_SEC * MIX_SCENE_ORDER.length;
       const wrapped = ((this.mixElapsedSec % totalCycle) + totalCycle) % totalCycle;
-      const sceneIdx = Math.floor(wrapped / MIX_SCENE_DURATION_SEC) % MIX_SCENES.length;
-      const nextIdx = (sceneIdx + 1) % MIX_SCENES.length;
+      const sceneIdx = Math.floor(wrapped / MIX_SCENE_DURATION_SEC) % MIX_SCENE_ORDER.length;
+      const nextIdx = (sceneIdx + 1) % MIX_SCENE_ORDER.length;
       const sceneLocalSec = wrapped - sceneIdx * MIX_SCENE_DURATION_SEC;
 
       const fadeStart = MIX_SCENE_DURATION_SEC - MIX_CROSSFADE_DURATION_SEC;
@@ -884,20 +1092,20 @@ export class MusicVisualizerEngine {
         const currAlpha = 1 - blend;
         const nextAlpha = blend;
         if (currAlpha > 0.01) {
-          this.renderSceneById(MIX_SCENES[sceneIdx], { ...baseSceneCtx, alpha: currAlpha });
+          this.renderSceneById(MIX_SCENE_ORDER[sceneIdx], { ...baseSceneCtx, alpha: currAlpha });
         }
         if (nextAlpha > 0.01) {
-          this.renderSceneById(MIX_SCENES[nextIdx], { ...baseSceneCtx, alpha: nextAlpha });
+          this.renderSceneById(MIX_SCENE_ORDER[nextIdx], { ...baseSceneCtx, alpha: nextAlpha });
         }
       } else {
-        this.renderSceneById(MIX_SCENES[sceneIdx], { ...baseSceneCtx, alpha: 1 });
+        this.renderSceneById(MIX_SCENE_ORDER[sceneIdx], { ...baseSceneCtx, alpha: 1 });
       }
 
       // Subtle crystalline kaleidoscope shimmer accent on strong beats when another scene leads
       if (
         !reducedMotion &&
         effectiveBeat > 0.34 &&
-        MIX_SCENES[sceneIdx] !== 'kaleidoscope'
+        MIX_SCENE_ORDER[sceneIdx] !== 'kaleidoscope'
       ) {
         const shimmerAlpha = clamp01((effectiveBeat - 0.3) * 0.36 * intensity);
         if (shimmerAlpha > 0.02) {
@@ -909,6 +1117,33 @@ export class MusicVisualizerEngine {
     }
 
     return this.getMetrics();
+  }
+
+  private getTrailClearAlpha(mode: VisualizerModeId, reducedMotion: boolean): number {
+    if (reducedMotion) return 0.42;
+    switch (mode) {
+      case 'kaleidoscope':
+        return 0.34;
+      case 'aurora':
+        return 0.32;
+      case 'prism':
+        return 0.28;
+      case 'nebula':
+        return 0.24;
+      case 'synthwave':
+        return 0.38;
+      case 'fluid':
+        return 0.26;
+      case 'wave':
+        return 0.28;
+      case 'vortex':
+        return 0.22;
+      case 'fireflies':
+        return 0.2;
+      case 'mix':
+      default:
+        return 0.3;
+    }
   }
 
   private renderSceneById(scene: VisualizerSceneId, rc: SceneRenderContext): void {
@@ -924,6 +1159,21 @@ export class MusicVisualizerEngine {
         break;
       case 'nebula':
         this.renderNebulaScene(rc);
+        break;
+      case 'synthwave':
+        this.renderSynthwaveScene(rc);
+        break;
+      case 'fluid':
+        this.renderFluidScene(rc);
+        break;
+      case 'wave':
+        this.renderWaveScene(rc);
+        break;
+      case 'vortex':
+        this.renderVortexScene(rc);
+        break;
+      case 'fireflies':
+        this.renderFirefliesScene(rc);
         break;
     }
   }
@@ -1741,6 +1991,1444 @@ export class MusicVisualizerEngine {
       ctx.strokeStyle = hsla(ringColor, (0.36 + metrics.treble * 0.26) * alphaGain, hueDrift + ring * 16, 18);
       ctx.stroke();
       ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Mode 5: Synthwave Horizon — twilight starry sky, sliced retro sunset sun,
+   * twin FFT-reactive neon mountain silhouettes, and an infinite perspective laser grid
+   */
+  private renderSynthwaveScene(rc: SceneRenderContext): void {
+    const {
+      ctx,
+      width,
+      height,
+      cx,
+      minDim,
+      metrics,
+      effectiveBeat,
+      intensity,
+      palette,
+      hueDrift,
+      timeSec,
+      phaseSec,
+      effectiveDt,
+      alpha,
+    } = rc;
+
+    const alphaGain = 0.68 + intensity * 0.24;
+    const horizonY = height * 0.54;
+    const sunR = minDim * (0.21 + metrics.bass * 0.036 * intensity + effectiveBeat * 0.022 * intensity);
+    const sunCy = horizonY - sunR * 0.08;
+
+    // Advance perspective grid scroll (surges cleanly on bass & beat)
+    const gridSpeed = 0.48 + metrics.bass * 1.35 * intensity + effectiveBeat * 0.85 * intensity;
+    this.synthGridScroll = (this.synthGridScroll + effectiveDt * gridSpeed) % 1;
+
+    ctx.save();
+    ctx.globalAlpha = clamp01(alpha);
+
+    // 1. Deep twilight indigo/magenta sky wash above the horizon ('source-over' + 'screen' haze)
+    ctx.globalCompositeOperation = 'source-over';
+    const skyGrad = createSafeLinearGradient(
+      ctx,
+      0,
+      0,
+      0,
+      horizonY,
+      [
+        [0, hsla(palette.primary, 0.22 * alphaGain, hueDrift - 8, -38, 6)],
+        [0.52, hsla(palette.primary, 0.26 * alphaGain, hueDrift + 12, -26, 10)],
+        [0.86, hsla(palette.tertiary, (0.28 + metrics.energy * 0.1) * alphaGain, hueDrift + 6, -14, 12)],
+        [1, hsla(palette.tertiary, (0.36 + effectiveBeat * 0.12) * alphaGain, hueDrift - 10, -4, 14)],
+      ],
+      hsla(palette.primary, 0.24 * alphaGain, hueDrift, -26),
+    );
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, width, horizonY);
+
+    // Subtle atmospheric horizon glow haze behind the sun ('screen')
+    ctx.globalCompositeOperation = 'screen';
+    const hazeR = Math.max(width * 0.52, sunR * 2.5);
+    const hazeGrad = createSafeRadialGradient(
+      ctx,
+      cx,
+      horizonY,
+      sunR * 0.2,
+      cx,
+      horizonY,
+      hazeR,
+      [
+        [0, hsla(palette.tertiary, (0.3 + metrics.bass * 0.14 + effectiveBeat * 0.1) * alphaGain, hueDrift + 8, 8, 12)],
+        [0.42, hsla(palette.primary, (0.16 + metrics.mid * 0.08) * alphaGain, hueDrift - 10, -4, 8)],
+        [1, hsla(palette.primary, 0, hueDrift)],
+      ],
+      hsla(palette.tertiary, 0.18 * alphaGain, hueDrift),
+    );
+    ctx.fillStyle = hazeGrad;
+    ctx.fillRect(0, 0, width, horizonY + height * 0.08);
+
+    // 2. Twinkling high-altitude stars above the horizon
+    for (let i = 0; i < this.synthStars.length; i += 1) {
+      const star = this.synthStars[i];
+      const sx = star.x * width;
+      const sy = star.y * height;
+      const twinkle = 0.42 + 0.58 * Math.sin(timeSec * star.twinkleSpeed + star.phase);
+      const starBright = clamp01(twinkle * (0.65 + metrics.treble * 0.55));
+      const color = pickPaletteSlot(palette, star.hueSlot);
+      const sr = star.size * (0.75 + starBright * 0.65);
+
+      ctx.globalCompositeOperation = 'screen';
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr * 1.45, 0, TAU);
+      ctx.fillStyle = hsla(color, starBright * 0.48 * alphaGain, hueDrift + i * 3, 24);
+      ctx.fill();
+
+      // Crisp 1px starlight sparkle cross on brighter high-altitude stars ('lighter' stroke only)
+      if (starBright > 0.62 && i % 2 === 0) {
+        const arm = sr * (2.4 + metrics.treble * 1.6);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath();
+        ctx.moveTo(sx - arm, sy);
+        ctx.lineTo(sx + arm, sy);
+        ctx.moveTo(sx, sy - arm);
+        ctx.lineTo(sx, sy + arm);
+        ctx.lineWidth = 0.75;
+        ctx.strokeStyle = hsla(color, starBright * 0.46 * alphaGain, hueDrift + 12, 28);
+        ctx.stroke();
+      }
+    }
+
+    // 3. Large glowing sliced retro sunset sun centered on the horizon (~54% height)
+    // Outer solar corona ('screen')
+    ctx.globalCompositeOperation = 'screen';
+    const coronaGrad = createSafeRadialGradient(
+      ctx,
+      cx,
+      sunCy,
+      sunR * 0.72,
+      cx,
+      sunCy,
+      sunR * 1.95,
+      [
+        [0, hsla(palette.tertiary, (0.34 + metrics.bass * 0.16) * alphaGain, hueDrift - 18, 12, 12)],
+        [0.48, hsla(palette.tertiary, (0.14 + effectiveBeat * 0.08) * alphaGain, hueDrift + 4, 2, 10)],
+        [1, hsla(palette.primary, 0, hueDrift)],
+      ],
+      hsla(palette.tertiary, 0.2 * alphaGain, hueDrift),
+    );
+    ctx.beginPath();
+    ctx.arc(cx, sunCy, sunR * 1.95, 0, TAU);
+    ctx.fillStyle = coronaGrad;
+    ctx.fill();
+
+    // Rich vertical retro-sunset gradient (warm amber-gold top -> neon rose-magenta bottom)
+    const sunGrad = createSafeLinearGradient(
+      ctx,
+      cx,
+      sunCy - sunR,
+      cx,
+      horizonY,
+      [
+        [0, `hsla(${Math.round(wrapHue(42 + hueDrift * 0.35))}, 96%, 68%, ${(0.92 * alphaGain).toFixed(3)})`],
+        [0.38, hsla(palette.tertiary, 0.88 * alphaGain, hueDrift - 16, 10, 14)],
+        [0.74, hsla(palette.tertiary, 0.84 * alphaGain, hueDrift + 8, -2, 14)],
+        [1, hsla(palette.primary, 0.8 * alphaGain, hueDrift + 18, -8, 12)],
+      ],
+      hsla(palette.tertiary, 0.82 * alphaGain, hueDrift),
+    );
+
+    // Draw top solid dome of sun (above scanline split) via exact circular arc
+    const splitStartY = sunCy + sunR * 0.04;
+    const domeCos = clamp((splitStartY - sunCy) / Math.max(1, sunR), -1, 1);
+    const domeAngle = Math.asin(domeCos);
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.beginPath();
+    ctx.arc(cx, sunCy, sunR, Math.PI - domeAngle, TAU + domeAngle, false);
+    ctx.closePath();
+    ctx.fillStyle = sunGrad;
+    ctx.fill();
+
+    // Draw 7 crisp horizontal scanline slices between splitStartY and horizonY using exact chord geometry
+    const sliceCount = 7;
+    const slicedSpan = Math.max(1, horizonY - splitStartY);
+    const shimmerShift = Math.sin(phaseSec * 1.4) * 0.015;
+    for (let s = 0; s < sliceCount; s += 1) {
+      const t0 = s / sliceCount;
+      const t1 = (s + 1) / sliceCount;
+      // Progressive scanline gap widens smoothly toward the horizon
+      const gapFraction = clamp(0.16 + t0 * 0.42 + shimmerShift, 0.14, 0.64);
+      const yTop = splitStartY + t0 * slicedSpan;
+      const yBot = Math.min(horizonY, splitStartY + (t0 + (t1 - t0) * (1 - gapFraction)) * slicedSpan);
+      if (yBot <= yTop + 0.5) continue;
+
+      const dyTop = yTop - sunCy;
+      const dyBot = yBot - sunCy;
+      if (Math.abs(dyTop) >= sunR) continue;
+      const halfTop = Math.sqrt(Math.max(0, sunR * sunR - dyTop * dyTop));
+      const halfBot = Math.abs(dyBot) >= sunR ? 0 : Math.sqrt(Math.max(0, sunR * sunR - dyBot * dyBot));
+
+      ctx.beginPath();
+      ctx.moveTo(cx - halfTop, yTop);
+      ctx.lineTo(cx + halfTop, yTop);
+      ctx.lineTo(cx + halfBot, yBot);
+      ctx.lineTo(cx - halfBot, yBot);
+      ctx.closePath();
+      ctx.fillStyle = sunGrad;
+      ctx.fill();
+    }
+
+    // Crisp luminous rim on the upper sun arc ('lighter' thin stroke)
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.beginPath();
+    ctx.arc(cx, sunCy, sunR, Math.PI - domeAngle, TAU + domeAngle, false);
+    ctx.lineWidth = 1.2 + effectiveBeat * 0.8;
+    ctx.strokeStyle = hsla(palette.tertiary, (0.36 + metrics.treble * 0.22) * alphaGain, hueDrift - 14, 22);
+    ctx.stroke();
+
+    // 4. Twin layered FFT-reactive mountain silhouettes rising along the horizon
+    const drawMountainLayer = (
+      segments: number,
+      maxPeakHeight: number,
+      seedOffset: number,
+      bandOffset: number,
+      fillColor: string,
+      ridgeColor: HslColor,
+      ridgeHueShift: number,
+      ridgeWidth: number,
+    ): void => {
+      const ptsX: number[] = [];
+      const ptsY: number[] = [];
+
+      for (let i = 0; i <= segments; i += 1) {
+        const u = i / segments;
+        const x = u * width;
+        // Central valley dips near cx so the retro sun shines dramatically between twin ranges
+        const distFromCenter = Math.abs(u - 0.5) * 2; // 0 at center, 1 at edges
+        const valleyEnvelope = 0.12 + 0.88 * Math.pow(distFromCenter, 1.35);
+        const ridgeNoise =
+          0.42 +
+          0.32 * Math.sin(u * 13.7 + seedOffset) +
+          0.26 * Math.abs(Math.cos(u * 27.3 - seedOffset * 1.6));
+        const binIdx = (bandOffset + Math.floor(distFromCenter * 22)) % SPECTRUM_BANDS;
+        const binEnergy = this.spectrum[binIdx];
+        const peakH =
+          maxPeakHeight *
+          valleyEnvelope *
+          (ridgeNoise * 0.68 + binEnergy * (0.65 * intensity) + effectiveBeat * 0.14);
+
+        ptsX.push(x);
+        ptsY.push(horizonY - Math.max(2, peakH));
+      }
+
+      // Silhouette body ('source-over' deep obsidian contrast)
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.beginPath();
+      ctx.moveTo(0, horizonY + 1);
+      for (let i = 0; i <= segments; i += 1) {
+        ctx.lineTo(ptsX[i], ptsY[i]);
+      }
+      ctx.lineTo(width, horizonY + 1);
+      ctx.closePath();
+      ctx.fillStyle = fillColor;
+      ctx.fill();
+
+      // Neon ridge highlight ('lighter' crisp 1-2px stroke)
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.beginPath();
+      ctx.moveTo(ptsX[0], ptsY[0]);
+      for (let i = 1; i <= segments; i += 1) {
+        ctx.lineTo(ptsX[i], ptsY[i]);
+      }
+      ctx.lineWidth = ridgeWidth;
+      ctx.strokeStyle = hsla(ridgeColor, (0.44 + metrics.mid * 0.28 + effectiveBeat * 0.18) * alphaGain, ridgeHueShift, 18);
+      ctx.stroke();
+    };
+
+    // Far mountain range (softer indigo twilight ridge)
+    drawMountainLayer(
+      28,
+      height * 0.22,
+      1.7,
+      14,
+      hsla(palette.primary, 0.72, hueDrift - 6, -42, -10),
+      palette.primary,
+      hueDrift + 12,
+      1.0 + metrics.mid * 0.6,
+    );
+
+    // Near mountain range (crisp obsidian peaks with bright neon cyan/magenta ridge)
+    drawMountainLayer(
+      34,
+      height * 0.17,
+      4.3,
+      2,
+      `rgba(${OBSIDIAN_BG_RGB}, 0.94)`,
+      palette.secondary,
+      hueDrift - 8,
+      1.35 + effectiveBeat * 0.85,
+    );
+
+    // 5. Infinite perspective laser grid below the horizon
+    const groundH = Math.max(1, height - horizonY);
+    ctx.globalCompositeOperation = 'source-over';
+    const groundGrad = createSafeLinearGradient(
+      ctx,
+      0,
+      horizonY,
+      0,
+      height,
+      [
+        [0, hsla(palette.primary, 0.24 * alphaGain, hueDrift + 8, -36, 8)],
+        [0.24, `rgba(${OBSIDIAN_BG_RGB}, 0.92)`],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0.98)`],
+      ],
+      `rgba(${OBSIDIAN_BG_RGB}, 0.94)`,
+    );
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, horizonY, width, groundH);
+
+    // Central sunset reflection glow on the grid floor ('screen')
+    ctx.globalCompositeOperation = 'screen';
+    const floorGlow = createSafeRadialGradient(
+      ctx,
+      cx,
+      horizonY,
+      0,
+      cx,
+      horizonY + groundH * 0.25,
+      Math.max(width * 0.36, sunR * 1.8),
+      [
+        [0, hsla(palette.tertiary, (0.24 + metrics.bass * 0.12) * alphaGain, hueDrift - 8, 6, 12)],
+        [0.5, hsla(palette.secondary, (0.1 + metrics.mid * 0.08) * alphaGain, hueDrift + 10, -4)],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+      ],
+      hsla(palette.tertiary, 0.12 * alphaGain, hueDrift),
+    );
+    ctx.fillStyle = floorGlow;
+    ctx.fillRect(0, horizonY, width, groundH);
+
+    // Perspective vertical laser rails radiating from vanishing point (cx, horizonY)
+    const railHalfCount = 8;
+    const gridSway = Math.sin(phaseSec * 0.35) * width * 0.025 * (0.4 + metrics.mid * 0.6);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = -railHalfCount; i <= railHalfCount; i += 1) {
+      const spread = i / railHalfCount;
+      const topX = cx + spread * width * 0.06 + gridSway * 0.2;
+      const botX = cx + spread * width * 1.48 + gridSway;
+      const edgeFade = 1 - Math.abs(spread) * 0.38;
+
+      ctx.beginPath();
+      ctx.moveTo(topX, horizonY);
+      ctx.lineTo(botX, height);
+      ctx.lineWidth = (0.85 + (1 - Math.abs(spread) * 0.45) * 0.85) * (1 + effectiveBeat * 0.25);
+      ctx.strokeStyle = hsla(
+        i === 0 ? palette.tertiary : palette.secondary,
+        (0.24 + metrics.energy * 0.24 + effectiveBeat * 0.14) * edgeFade * alphaGain,
+        hueDrift + i * 3,
+        14,
+      );
+      ctx.stroke();
+    }
+
+    // Scrolling horizontal perspective depth lines rushing toward the viewer
+    const horizLines = 14;
+    for (let i = 0; i < horizLines; i += 1) {
+      const z = (i + this.synthGridScroll) / horizLines;
+      const p = Math.pow(z, 2.35);
+      const y = horizonY + p * groundH;
+      const depthAlpha = smoothstep(0.02, 0.22, z) * (0.22 + p * 0.48 + effectiveBeat * 0.18);
+      const color = i % 3 === 0 ? palette.tertiary : palette.secondary;
+
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.lineWidth = 0.7 + p * 1.45 + effectiveBeat * 0.35;
+      ctx.strokeStyle = hsla(color, depthAlpha * alphaGain, hueDrift - z * 14, 16);
+      ctx.stroke();
+    }
+
+    // Crisp neon horizon laser line
+    ctx.beginPath();
+    ctx.moveTo(0, horizonY);
+    ctx.lineTo(width, horizonY);
+    ctx.lineWidth = 1.6 + effectiveBeat * 1.1;
+    ctx.strokeStyle = hsla(palette.tertiary, (0.58 + metrics.bass * 0.25) * alphaGain, hueDrift, 22);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /**
+   * Mode 6: Liquid Plasma / Liquid Ink — iridescent metaball blobs, deformed harmonic
+   * organic Bezier contours, flowing caustic ribbons, and glossy glass sheen rings
+   */
+  private renderFluidScene(rc: SceneRenderContext): void {
+    const {
+      ctx,
+      width,
+      height,
+      cx,
+      cy,
+      minDim,
+      maxDim,
+      metrics,
+      effectiveBeat,
+      intensity,
+      palette,
+      hueDrift,
+      timeSec,
+      phaseSec,
+      alpha,
+    } = rc;
+
+    const alphaGain = 0.68 + intensity * 0.24;
+    const chromaShift = hueDrift + metrics.mid * 24 - metrics.treble * 16;
+
+    ctx.save();
+    ctx.globalAlpha = clamp01(alpha);
+
+    // 1. Subtle iridescent dual-pole liquid backdrop ('screen')
+    ctx.globalCompositeOperation = 'screen';
+    const washX = cx + Math.cos(phaseSec * 0.28) * width * 0.18;
+    const washY = cy + Math.sin(phaseSec * 0.22) * height * 0.16;
+    const washGrad = createSafeRadialGradient(
+      ctx,
+      washX,
+      washY,
+      0,
+      washX,
+      washY,
+      maxDim * 0.62,
+      [
+        [0, hsla(palette.primary, (0.1 + metrics.mid * 0.08) * alphaGain, chromaShift, -6, 10)],
+        [0.52, hsla(palette.secondary, (0.06 + metrics.treble * 0.06) * alphaGain, chromaShift + 22, -12, 8)],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+      ],
+      hsla(palette.primary, 0.08 * alphaGain, chromaShift),
+    );
+    ctx.fillStyle = washGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    // 2. Flowing liquid-silk caustic ribbons weaving across the viewport (3 organic streams)
+    const ribbonCount = 3;
+    const ribbonSegs = 20;
+    for (let r = 0; r < ribbonCount; r += 1) {
+      const color = pickPaletteSlot(palette, (r % 3) as 0 | 1 | 2);
+      const baseY = height * (0.26 + r * 0.24);
+      const thickness = minDim * (0.065 + metrics.bass * 0.04 * intensity);
+      const rx: number[] = [];
+      const ryTop: number[] = [];
+      const ryBot: number[] = [];
+
+      for (let s = 0; s <= ribbonSegs; s += 1) {
+        const u = s / ribbonSegs;
+        const x = -width * 0.05 + u * width * 1.1;
+        const binVal = this.spectrum[(r * 12 + s * 2) % SPECTRUM_BANDS];
+        const swell =
+          Math.sin(u * 4.4 + phaseSec * (0.55 + r * 0.18) + r * 2.1) * height * (0.08 + metrics.mid * 0.06) +
+          Math.cos(u * 7.8 - phaseSec * 0.8 + r) * height * (0.03 + metrics.treble * 0.03);
+        const yCenter = baseY + swell;
+        const localHalf = thickness * (0.55 + 0.45 * Math.sin(u * Math.PI + r) + binVal * 0.42);
+        rx.push(x);
+        ryTop.push(yCenter - localHalf);
+        ryBot.push(yCenter + localHalf);
+      }
+
+      ctx.globalCompositeOperation = 'screen';
+      ctx.beginPath();
+      ctx.moveTo(rx[0], ryTop[0]);
+      for (let s = 1; s < ribbonSegs; s += 1) {
+        const mx = (rx[s] + rx[s + 1]) * 0.5;
+        const my = (ryTop[s] + ryTop[s + 1]) * 0.5;
+        ctx.quadraticCurveTo(rx[s], ryTop[s], mx, my);
+      }
+      ctx.lineTo(rx[ribbonSegs], ryTop[ribbonSegs]);
+      ctx.lineTo(rx[ribbonSegs], ryBot[ribbonSegs]);
+      for (let s = ribbonSegs - 1; s >= 1; s -= 1) {
+        const mx = (rx[s] + rx[s - 1]) * 0.5;
+        const my = (ryBot[s] + ryBot[s - 1]) * 0.5;
+        ctx.quadraticCurveTo(rx[s], ryBot[s], mx, my);
+      }
+      ctx.lineTo(rx[0], ryBot[0]);
+      ctx.closePath();
+
+      const ribGrad = createSafeLinearGradient(
+        ctx,
+        0,
+        baseY - thickness * 1.6,
+        0,
+        baseY + thickness * 1.6,
+        [
+          [0, hsla(color, 0, chromaShift + r * 18)],
+          [0.5, hsla(color, (0.1 + metrics.energy * 0.07) * alphaGain, chromaShift + r * 18, -4, 12)],
+          [1, hsla(color, 0, chromaShift + r * 18)],
+        ],
+        hsla(color, 0.09 * alphaGain, chromaShift),
+      );
+      ctx.fillStyle = ribGrad;
+      ctx.fill();
+    }
+
+    // 3. Twelve iridescent liquid-ink metaball blobs with deformed harmonic organic Bezier contours
+    const pulseScale = 1 + metrics.bass * 0.24 * intensity + effectiveBeat * 0.16 * intensity;
+    const lobeCount = 8;
+
+    for (let i = 0; i < this.fluidBlobs.length; i += 1) {
+      const blob = this.fluidBlobs[i];
+      const binVal = this.spectrum[blob.bandIndex];
+      const bx =
+        (blob.baseX +
+          Math.sin(phaseSec * blob.freqX + blob.phase) * blob.orbitRx +
+          Math.cos(timeSec * 0.31 + blob.wobblePhase) * 0.04) *
+        width;
+      const by =
+        (blob.baseY +
+          Math.cos(phaseSec * blob.freqY + blob.phase * 1.2) * blob.orbitRy +
+          Math.sin(timeSec * 0.27 - blob.wobblePhase) * 0.04) *
+        height;
+
+      const baseR = minDim * blob.radiusScale * pulseScale * (0.86 + binVal * 0.32 * intensity);
+      const colorA = pickPaletteSlot(palette, blob.hueSlot);
+      const colorB = pickPaletteSlot(palette, ((blob.hueSlot + 1) % 3) as 0 | 1 | 2);
+      const blobHue = chromaShift + i * 11;
+
+      // 3a. Soft multi-stop iridescent metaball aura ('screen' — zero white blowout)
+      ctx.globalCompositeOperation = 'screen';
+      const auraGrad = createSafeRadialGradient(
+        ctx,
+        bx - baseR * 0.18,
+        by - baseR * 0.18,
+        baseR * 0.08,
+        bx,
+        by,
+        baseR * 1.55,
+        [
+          [0, hsla(colorA, (0.24 + metrics.mid * 0.12) * alphaGain, blobHue + 14, 10, 12)],
+          [0.42, hsla(colorB, (0.16 + binVal * 0.1) * alphaGain, blobHue - 10, -2, 10)],
+          [0.78, hsla(colorA, (0.07 + metrics.bass * 0.05) * alphaGain, blobHue, -14, 6)],
+          [1, hsla(colorA, 0, blobHue)],
+        ],
+        hsla(colorA, 0.14 * alphaGain, blobHue),
+      );
+      ctx.beginPath();
+      ctx.arc(bx, by, baseR * 1.55, 0, TAU);
+      ctx.fillStyle = auraGrad;
+      ctx.fill();
+
+      // 3b. Deformed harmonic organic Bezier contour (liquid-ink body)
+      const ptsX: number[] = [];
+      const ptsY: number[] = [];
+      for (let k = 0; k < lobeCount; k += 1) {
+        const ang = (k / lobeCount) * TAU + phaseSec * (i % 2 === 0 ? 0.22 : -0.19);
+        const harmonic =
+          1 +
+          0.14 * Math.sin(ang * 3 + phaseSec * 1.55 + blob.wobblePhase) +
+          0.09 * Math.cos(ang * 5 - phaseSec * 1.15 + blob.phase) +
+          binVal * 0.12 * Math.sin(ang * 2 - timeSec * 2.1);
+        const rr = baseR * 0.88 * harmonic;
+        ptsX.push(bx + Math.cos(ang) * rr);
+        ptsY.push(by + Math.sin(ang) * rr);
+      }
+
+      ctx.beginPath();
+      const startMx = (ptsX[lobeCount - 1] + ptsX[0]) * 0.5;
+      const startMy = (ptsY[lobeCount - 1] + ptsY[0]) * 0.5;
+      ctx.moveTo(startMx, startMy);
+      for (let k = 0; k < lobeCount; k += 1) {
+        const next = (k + 1) % lobeCount;
+        const mx = (ptsX[k] + ptsX[next]) * 0.5;
+        const my = (ptsY[k] + ptsY[next]) * 0.5;
+        ctx.quadraticCurveTo(ptsX[k], ptsY[k], mx, my);
+      }
+      ctx.closePath();
+
+      // Alternating 'source-over' deep ink and 'screen' luminous silk creates rich liquid depth
+      ctx.globalCompositeOperation = i % 3 === 0 ? 'source-over' : 'screen';
+      const inkGrad = createSafeRadialGradient(
+        ctx,
+        bx - baseR * 0.26,
+        by - baseR * 0.24,
+        baseR * 0.05,
+        bx,
+        by,
+        baseR * 1.08,
+        [
+          [0, hsla(colorB, (0.3 + effectiveBeat * 0.12) * alphaGain, blobHue + 18, 12, 12)],
+          [0.58, hsla(colorA, (0.2 + metrics.energy * 0.1) * alphaGain, blobHue - 6, -6, 10)],
+          [1, hsla(colorA, 0.06 * alphaGain, blobHue - 18, -16)],
+        ],
+        hsla(colorA, 0.2 * alphaGain, blobHue),
+      );
+      ctx.fillStyle = inkGrad;
+      ctx.fill();
+
+      // Iridescent glass membrane edge ('lighter' thin 1px stroke)
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineWidth = 0.9 + metrics.treble * 0.75 + effectiveBeat * 0.45;
+      ctx.strokeStyle = hsla(colorB, (0.24 + metrics.treble * 0.24) * alphaGain, blobHue + 22, 20);
+      ctx.stroke();
+
+      // 3c. Translucent glass sheen highlight arc inside larger blobs
+      if (i % 2 === 0) {
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(-0.6 + Math.sin(phaseSec * 0.4 + blob.phase) * 0.25);
+        ctx.beginPath();
+        ctx.arc(0, 0, baseR * 0.58, -Math.PI * 0.78, -Math.PI * 0.28);
+        ctx.lineWidth = 1.15 + metrics.treble * 0.7;
+        ctx.strokeStyle = hsla(colorB, (0.28 + metrics.treble * 0.22) * alphaGain, blobHue + 28, 28);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 4. Beat-triggered organic fluid ripples expanding outward ('lighter' thin strokes)
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < this.shockwaves.length; i += 1) {
+      const wave = this.shockwaves[i];
+      if (!wave.active) continue;
+      const progress = clamp01(wave.age / wave.duration);
+      const eased = 1 - Math.pow(1 - progress, 2.3);
+      const ringR = minDim * (0.08 + eased * 0.62);
+      const ringAlpha = (1 - progress) * wave.strength * 0.44 * alphaGain;
+      const color = pickPaletteSlot(palette, wave.hueSlot);
+
+      const segs = 28;
+      ctx.beginPath();
+      for (let s = 0; s <= segs; s += 1) {
+        const ang = (s / segs) * TAU;
+        const wobble = 1 + 0.055 * Math.sin(ang * 4 + phaseSec * 2.2 + i) * (1 - progress * 0.5);
+        const px = cx + Math.cos(ang) * ringR * wobble;
+        const py = cy + Math.sin(ang) * ringR * wobble * 0.88;
+        if (s === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.lineWidth = 1.6 * (1 - progress) + 0.65;
+      ctx.strokeStyle = hsla(color, ringAlpha, chromaShift + 16, 22);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Mode 7: Harmonic Waves / Oscilloscope — 7 layered 3D-feel silk waveforms & spectral ribbons
+   * driven by real FFT bin slices (sub-bass -> treble), soft water-mirror reflection underneath,
+   * and glowing frequency nodes dancing on wave peaks
+   */
+  private renderWaveScene(rc: SceneRenderContext): void {
+    const {
+      ctx,
+      width,
+      height,
+      cx,
+      minDim,
+      metrics,
+      effectiveBeat,
+      intensity,
+      palette,
+      hueDrift,
+      timeSec,
+      phaseSec,
+      alpha,
+    } = rc;
+
+    const alphaGain = 0.68 + intensity * 0.24;
+    const waterlineY = height * 0.48;
+    const strandCount = 7;
+    const segments = 44;
+
+    ctx.save();
+    ctx.globalAlpha = clamp01(alpha);
+
+    // 1. Subtle deep water-basin ambient glow around waterline ('screen')
+    ctx.globalCompositeOperation = 'screen';
+    const centerAura = createSafeRadialGradient(
+      ctx,
+      cx,
+      waterlineY,
+      0,
+      cx,
+      waterlineY,
+      width * 0.54,
+      [
+        [0, hsla(palette.primary, (0.12 + metrics.energy * 0.08) * alphaGain, hueDrift, -6, 10)],
+        [0.5, hsla(palette.secondary, (0.06 + metrics.mid * 0.05) * alphaGain, hueDrift + 12, -14)],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+      ],
+      hsla(palette.primary, 0.08 * alphaGain, hueDrift),
+    );
+    ctx.fillStyle = centerAura;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle dark water-mirror depth sheen below waterline ('source-over')
+    ctx.globalCompositeOperation = 'source-over';
+    const waterBg = createSafeLinearGradient(
+      ctx,
+      0,
+      waterlineY,
+      0,
+      height,
+      [
+        [0, hsla(palette.primary, 0.08 * alphaGain, hueDrift, -34)],
+        [0.35, `rgba(${OBSIDIAN_BG_RGB}, 0.36)`],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0.72)`],
+      ],
+      `rgba(${OBSIDIAN_BG_RGB}, 0.45)`,
+    );
+    ctx.fillStyle = waterBg;
+    ctx.fillRect(0, waterlineY, width, height - waterlineY);
+
+    // 2. Seven layered 3D-feel harmonic waveforms (sub-bass -> bass -> mid -> treble)
+    for (let strand = 0; strand < strandCount; strand += 1) {
+      const depth = strand / (strandCount - 1); // 0 = farthest back (sub-bass), 1 = foreground (treble)
+      const sliceStart = Math.floor(depth * (SPECTRUM_BANDS - 8));
+      const sliceLen = 8;
+      const strandBaseY = waterlineY - (1 - depth) * height * 0.055;
+      const colorA = pickPaletteSlot(palette, (strand % 3) as 0 | 1 | 2);
+      const colorB = pickPaletteSlot(palette, ((strand + 1) % 3) as 0 | 1 | 2);
+      const strandHue = hueDrift + strand * 11 - 18;
+
+      const bandScale =
+        strand <= 1
+          ? 0.65 + metrics.bass * 0.95
+          : strand <= 4
+            ? 0.58 + metrics.mid * 0.95
+            : 0.52 + metrics.treble * 1.05;
+      const maxAmp = height * (0.165 - depth * 0.032) * (0.68 + intensity * 0.34);
+
+      const xs: number[] = [];
+      const ys: number[] = [];
+      const refYs: number[] = [];
+
+      for (let s = 0; s <= segments; s += 1) {
+        const u = s / segments;
+        const x = u * width;
+        // Plucked-string edge envelope so strands taper smoothly at viewport sides
+        const windowEnv = Math.pow(Math.sin(u * Math.PI), 0.76);
+
+        let disp: number;
+        if (metrics.isLiveFft) {
+          // Real FFT bin slice sampling mirrored symmetrically around center for sculptural balance
+          const symU = 1 - Math.abs(u * 2 - 1);
+          const fIdx = sliceStart + symU * (sliceLen - 1);
+          const idx0 = clamp(Math.floor(fIdx), 0, SPECTRUM_BANDS - 1);
+          const idx1 = clamp(idx0 + 1, 0, SPECTRUM_BANDS - 1);
+          const frac = fIdx - Math.floor(fIdx);
+          const binVal = this.spectrum[idx0] * (1 - frac) + this.spectrum[idx1] * frac;
+
+          const carrier =
+            Math.sin(u * (5.2 + strand * 1.35) + phaseSec * (1.2 + strand * 0.34) + strand * 0.9) * 0.58 +
+            Math.cos(u * (9.4 + strand * 1.9) - phaseSec * (1.55 + strand * 0.25)) * 0.42;
+          disp = (binVal * (0.68 + carrier * 0.42) + effectiveBeat * 0.14 * (1 - depth * 0.5)) * maxAmp * windowEnv;
+        } else {
+          // Organic multi-harmonic wave synthesis in fallback / idle mode
+          const h1 = Math.sin(u * (4.8 + strand * 1.25) + phaseSec * (1.05 + strand * 0.28) + strand * 1.15);
+          const h2 = Math.sin(u * (8.6 + strand * 1.7) - phaseSec * (1.42 + strand * 0.22) + strand * 0.5) * 0.52;
+          const h3 = Math.cos(u * (13.4 + strand * 2.1) + phaseSec * 0.88 - strand) * 0.26;
+          const composite = (0.34 + 0.66 * Math.abs(h1 + h2 + h3) * 0.62) * bandScale;
+          disp = composite * maxAmp * windowEnv;
+        }
+
+        const y = strandBaseY - disp;
+        // Soft water-mirror reflection with gentle shimmering horizontal ripple
+        const mirrorRipple = Math.sin(u * 22 + timeSec * 2.6 + strand * 1.3) * (1.8 + metrics.treble * 2.2);
+        const refY = waterlineY + (waterlineY - y) * (0.48 + depth * 0.14) + mirrorRipple;
+
+        xs.push(x);
+        ys.push(y);
+        refYs.push(refY);
+      }
+
+      // 2a. Translucent silk waveform ribbon fill ('screen' — zero white blowout)
+      const ribbonGrad = createSafeLinearGradient(
+        ctx,
+        0,
+        strandBaseY - maxAmp,
+        0,
+        waterlineY,
+        [
+          [0, hsla(colorA, (0.16 + depth * 0.12) * alphaGain, strandHue, 6, 12)],
+          [0.62, hsla(colorB, (0.09 + depth * 0.06) * alphaGain, strandHue - 12, -6, 8)],
+          [1, hsla(colorB, 0, strandHue)],
+        ],
+        hsla(colorA, 0.1 * alphaGain, strandHue),
+      );
+
+      ctx.globalCompositeOperation = 'screen';
+      ctx.beginPath();
+      ctx.moveTo(xs[0], waterlineY);
+      ctx.lineTo(xs[0], ys[0]);
+      for (let s = 1; s < segments; s += 1) {
+        const mx = (xs[s] + xs[s + 1]) * 0.5;
+        const my = (ys[s] + ys[s + 1]) * 0.5;
+        ctx.quadraticCurveTo(xs[s], ys[s], mx, my);
+      }
+      ctx.lineTo(xs[segments], ys[segments]);
+      ctx.lineTo(xs[segments], waterlineY);
+      ctx.closePath();
+      ctx.fillStyle = ribbonGrad;
+      ctx.fill();
+
+      // 2b. Soft water-mirror reflection fill below waterline ('screen', lower alpha for dreamy depth)
+      const reflectGrad = createSafeLinearGradient(
+        ctx,
+        0,
+        waterlineY,
+        0,
+        waterlineY + maxAmp * 0.72,
+        [
+          [0, hsla(colorB, (0.1 + depth * 0.06) * alphaGain, strandHue - 8, -4, 8)],
+          [0.65, hsla(colorA, (0.045 + depth * 0.03) * alphaGain, strandHue, -14)],
+          [1, hsla(colorA, 0, strandHue)],
+        ],
+        hsla(colorB, 0.06 * alphaGain, strandHue),
+      );
+      ctx.beginPath();
+      ctx.moveTo(xs[0], waterlineY);
+      for (let s = 1; s < segments; s += 1) {
+        const mx = (xs[s] + xs[s + 1]) * 0.5;
+        const my = (refYs[s] + refYs[s + 1]) * 0.5;
+        ctx.quadraticCurveTo(xs[s], refYs[s], mx, my);
+      }
+      ctx.lineTo(xs[segments], refYs[segments]);
+      ctx.lineTo(xs[segments], waterlineY);
+      ctx.closePath();
+      ctx.fillStyle = reflectGrad;
+      ctx.fill();
+
+      // Soft mirrored wave crest shimmer line ('screen' stroke)
+      ctx.beginPath();
+      ctx.moveTo(xs[0], refYs[0]);
+      for (let s = 1; s < segments; s += 1) {
+        const mx = (xs[s] + xs[s + 1]) * 0.5;
+        const my = (refYs[s] + refYs[s + 1]) * 0.5;
+        ctx.quadraticCurveTo(xs[s], refYs[s], mx, my);
+      }
+      ctx.lineTo(xs[segments], refYs[segments]);
+      ctx.lineWidth = 0.9 + depth * 0.7;
+      ctx.strokeStyle = hsla(colorB, (0.18 + depth * 0.14) * alphaGain, strandHue - 10, 6);
+      ctx.stroke();
+
+      // 2c. Crisp luminous oscilloscope waveform strand core ('lighter' thin stroke)
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.beginPath();
+      ctx.moveTo(xs[0], ys[0]);
+      for (let s = 1; s < segments; s += 1) {
+        const mx = (xs[s] + xs[s + 1]) * 0.5;
+        const my = (ys[s] + ys[s + 1]) * 0.5;
+        ctx.quadraticCurveTo(xs[s], ys[s], mx, my);
+      }
+      ctx.lineTo(xs[segments], ys[segments]);
+      ctx.lineWidth = 1.05 + depth * 1.15 + effectiveBeat * 0.45;
+      ctx.strokeStyle = hsla(colorA, (0.28 + depth * 0.34 + metrics.energy * 0.16) * alphaGain, strandHue, 18);
+      ctx.stroke();
+
+      // 2d. Glowing frequency nodes dancing on prominent local wave peaks (up to 3 per strand)
+      let nodesPlaced = 0;
+      for (let s = 4; s < segments - 4 && nodesPlaced < 3; s += 2) {
+        if (ys[s] < ys[s - 1] && ys[s] <= ys[s + 1] && waterlineY - ys[s] > maxAmp * 0.24) {
+          const nx = xs[s];
+          const ny = ys[s];
+          const rNy = refYs[s];
+          const nodeR = minDim * (0.009 + depth * 0.006 + metrics.treble * 0.005);
+
+          // Soft halo glow in 'screen'
+          ctx.globalCompositeOperation = 'screen';
+          const nodeGrad = createSafeRadialGradient(
+            ctx,
+            nx,
+            ny,
+            0,
+            nx,
+            ny,
+            nodeR * 3.4,
+            [
+              [0, hsla(colorA, (0.62 + effectiveBeat * 0.2) * alphaGain, strandHue + 10, 24)],
+              [0.45, hsla(colorB, 0.24 * alphaGain, strandHue, 6)],
+              [1, hsla(colorB, 0, strandHue)],
+            ],
+            hsla(colorA, 0.4 * alphaGain, strandHue),
+          );
+          ctx.beginPath();
+          ctx.arc(nx, ny, nodeR * 3.4, 0, TAU);
+          ctx.fillStyle = nodeGrad;
+          ctx.fill();
+
+          // Soft mirrored peak reflection glow in 'screen'
+          ctx.beginPath();
+          ctx.arc(nx, rNy, nodeR * 2.2, 0, TAU);
+          ctx.fillStyle = hsla(colorB, 0.14 * alphaGain, strandHue, 8);
+          ctx.fill();
+
+          // Crisp luminous node ring in 'lighter' stroke
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.beginPath();
+          ctx.arc(nx, ny, nodeR * 0.85, 0, TAU);
+          ctx.lineWidth = 1.1;
+          ctx.strokeStyle = hsla(colorA, (0.56 + metrics.treble * 0.28) * alphaGain, strandHue + 14, 26);
+          ctx.stroke();
+
+          nodesPlaced += 1;
+        }
+      }
+    }
+
+    // 3. Delicate liquid-glass waterline horizon shimmer
+    ctx.globalCompositeOperation = 'screen';
+    const lineGrad = createSafeLinearGradient(
+      ctx,
+      0,
+      waterlineY,
+      width,
+      waterlineY,
+      [
+        [0, hsla(palette.primary, 0, hueDrift)],
+        [0.2, hsla(palette.secondary, (0.28 + metrics.mid * 0.2) * alphaGain, hueDrift, 12)],
+        [0.5, hsla(palette.tertiary, (0.38 + effectiveBeat * 0.22) * alphaGain, hueDrift + 8, 18)],
+        [0.8, hsla(palette.secondary, (0.28 + metrics.mid * 0.2) * alphaGain, hueDrift, 12)],
+        [1, hsla(palette.primary, 0, hueDrift)],
+      ],
+      hsla(palette.secondary, 0.26 * alphaGain, hueDrift),
+    );
+    ctx.beginPath();
+    ctx.moveTo(0, waterlineY);
+    ctx.lineTo(width, waterlineY);
+    ctx.lineWidth = 1.2 + effectiveBeat * 0.6;
+    ctx.strokeStyle = lineGrad;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /**
+   * Mode 8: Hyperspace Vortex — 7 twisted logarithmic spiral galaxy arms rotating around a
+   * dark obsidian core, 90 warp-speed radial star streaks, and beat-triggered chromatic warp rings
+   */
+  private renderVortexScene(rc: SceneRenderContext): void {
+    const {
+      ctx,
+      cx,
+      cy,
+      minDim,
+      maxDim,
+      metrics,
+      effectiveBeat,
+      intensity,
+      palette,
+      hueDrift,
+      phaseSec,
+      effectiveDt,
+      alpha,
+    } = rc;
+
+    const alphaGain = 0.68 + intensity * 0.24;
+    const vpX = cx + Math.sin(phaseSec * 0.41) * minDim * 0.036;
+    const vpY = cy + Math.cos(phaseSec * 0.33) * minDim * 0.03;
+    const coreR = minDim * (0.078 + metrics.bass * 0.022 * intensity + effectiveBeat * 0.016);
+    const maxArmR = maxDim * 0.76;
+
+    ctx.save();
+    ctx.translate(vpX, vpY);
+    ctx.globalAlpha = clamp01(alpha);
+
+    // 1. Deep spiral galaxy nebula backdrop glow ('screen')
+    ctx.globalCompositeOperation = 'screen';
+    const nebulaGrad = createSafeRadialGradient(
+      ctx,
+      0,
+      0,
+      coreR * 0.8,
+      0,
+      0,
+      maxArmR * 0.85,
+      [
+        [0, hsla(palette.primary, (0.18 + metrics.energy * 0.1) * alphaGain, hueDrift, -4, 10)],
+        [0.45, hsla(palette.secondary, (0.1 + metrics.mid * 0.08) * alphaGain, hueDrift + 14, -10, 8)],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+      ],
+      hsla(palette.primary, 0.1 * alphaGain, hueDrift),
+    );
+    ctx.beginPath();
+    ctx.arc(0, 0, maxArmR * 0.85, 0, TAU);
+    ctx.fillStyle = nebulaGrad;
+    ctx.fill();
+
+    // 2. Seven twisted luminous logarithmic spiral arms
+    const armCount = 7;
+    const armSteps = 22;
+    const armSpin = phaseSec * (0.46 + metrics.energy * 0.34);
+    const twistAmount = 2.65 + metrics.mid * 0.85 + effectiveBeat * 0.22;
+
+    for (let a = 0; a < armCount; a += 1) {
+      const baseAngle = (a / armCount) * TAU + armSpin;
+      const color = pickPaletteSlot(palette, (a % 3) as 0 | 1 | 2);
+      const armHue = hueDrift + a * 12;
+
+      const spineX: number[] = [];
+      const spineY: number[] = [];
+      const outerX: number[] = [];
+      const outerY: number[] = [];
+      const innerX: number[] = [];
+      const innerY: number[] = [];
+
+      for (let s = 0; s <= armSteps; s += 1) {
+        const u = s / armSteps;
+        // Logarithmic radial growth from event horizon outward
+        const r = coreR * 0.92 * Math.pow(maxArmR / Math.max(1, coreR * 0.92), u);
+        const binVal = this.spectrum[(a * 6 + s) % SPECTRUM_BANDS];
+        const theta = baseAngle + u * twistAmount + Math.sin(phaseSec * 0.9 + u * 4 + a) * 0.08;
+        const halfSpread = (0.04 + u * 0.16 + binVal * 0.055 * intensity) * (1 - u * 0.25);
+
+        spineX.push(Math.cos(theta) * r);
+        spineY.push(Math.sin(theta) * r);
+        outerX.push(Math.cos(theta + halfSpread) * r);
+        outerY.push(Math.sin(theta + halfSpread) * r);
+        innerX.push(Math.cos(theta - halfSpread) * r);
+        innerY.push(Math.sin(theta - halfSpread) * r);
+      }
+
+      // Tapered luminous spiral arm plasma ribbon ('screen' fill — never white-blown)
+      const armGrad = createSafeRadialGradient(
+        ctx,
+        0,
+        0,
+        coreR,
+        0,
+        0,
+        maxArmR,
+        [
+          [0, hsla(color, (0.06 + metrics.bass * 0.06) * alphaGain, armHue, -6, 10)],
+          [0.36, hsla(color, (0.14 + metrics.mid * 0.1) * alphaGain, armHue + 10, 0, 12)],
+          [0.75, hsla(color, (0.08 + metrics.treble * 0.06) * alphaGain, armHue - 8, -8)],
+          [1, hsla(color, 0, armHue)],
+        ],
+        hsla(color, 0.1 * alphaGain, armHue),
+      );
+
+      ctx.globalCompositeOperation = 'screen';
+      ctx.beginPath();
+      ctx.moveTo(outerX[0], outerY[0]);
+      for (let s = 1; s <= armSteps; s += 1) {
+        ctx.lineTo(outerX[s], outerY[s]);
+      }
+      for (let s = armSteps; s >= 0; s -= 1) {
+        ctx.lineTo(innerX[s], innerY[s]);
+      }
+      ctx.closePath();
+      ctx.fillStyle = armGrad;
+      ctx.fill();
+
+      // Crisp twisted spiral filament core ('lighter' thin stroke)
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.beginPath();
+      ctx.moveTo(spineX[0], spineY[0]);
+      for (let s = 1; s < armSteps; s += 1) {
+        const mx = (spineX[s] + spineX[s + 1]) * 0.5;
+        const my = (spineY[s] + spineY[s + 1]) * 0.5;
+        ctx.quadraticCurveTo(spineX[s], spineY[s], mx, my);
+      }
+      ctx.lineTo(spineX[armSteps], spineY[armSteps]);
+      ctx.lineWidth = 0.95 + metrics.treble * 0.9 + effectiveBeat * 0.55;
+      ctx.strokeStyle = hsla(color, (0.24 + metrics.energy * 0.24 + effectiveBeat * 0.14) * alphaGain, armHue + 14, 18);
+      ctx.stroke();
+    }
+
+    // 3. Ninety warp-speed radial star streaks accelerating outward on bass/energy
+    const warpAccel = 0.42 + metrics.bass * 1.25 * intensity + metrics.energy * 0.65 * intensity + effectiveBeat * 0.9 * intensity;
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (let i = 0; i < this.vortexStars.length; i += 1) {
+      const star = this.vortexStars[i];
+      star.z -= effectiveDt * star.speed * warpAccel;
+      if (star.z <= 0.03) {
+        star.z = 0.98 - (0.03 - star.z) * 0.5;
+        if (star.z < 0.2) star.z = 0.96;
+        star.angle = (star.angle + 0.37) % TAU;
+      }
+
+      const z = clamp(star.z, 0.03, 1);
+      const perspective = 1 / (0.12 + z * 1.68);
+      const rHead = minDim * 0.085 * perspective;
+      if (rHead < coreR * 0.85 || rHead > maxDim * 1.25) continue;
+
+      const binVal = this.spectrum[star.bandIndex];
+      const streakFrac = clamp(0.14 + (1 - z) * 0.24 * star.lengthScale + warpAccel * 0.06, 0.12, 0.46);
+      const rTail = Math.max(coreR * 0.85, rHead * (1 - streakFrac));
+      const swirlAngle = star.angle + phaseSec * 0.16 + (1 - z) * 0.38;
+      const tailAngle = swirlAngle - 0.045 * (1 - z);
+
+      const x0 = Math.cos(tailAngle) * rTail;
+      const y0 = Math.sin(tailAngle) * rTail;
+      const x1 = Math.cos(swirlAngle) * rHead;
+      const y1 = Math.sin(swirlAngle) * rHead;
+
+      const fadeNear = smoothstep(0.03, 0.12, z);
+      const fadeFar = 1 - smoothstep(0.76, 1.0, z);
+      const streakAlpha = fadeNear * fadeFar * (0.28 + (1 - z) * 0.48 + binVal * 0.22) * alphaGain;
+      const color = pickPaletteSlot(palette, star.hueSlot);
+
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.lineWidth = 0.75 + (1 - z) * 1.4 + effectiveBeat * 0.35;
+      ctx.strokeStyle = hsla(color, streakAlpha, hueDrift + i * 2, 22);
+      ctx.stroke();
+    }
+
+    // 4. Beat-triggered chromatic warp rings blasting toward the viewer ('lighter' strokes)
+    for (let i = 0; i < this.shockwaves.length; i += 1) {
+      const wave = this.shockwaves[i];
+      if (!wave.active) continue;
+      const progress = clamp01(wave.age / wave.duration);
+      const eased = Math.pow(progress, 1.55); // accelerates toward viewer like hyperspace warp
+      const ringR = coreR + eased * maxDim * 0.74;
+      const ringAlpha = (1 - progress) * wave.strength * 0.54 * alphaGain;
+      const color = pickPaletteSlot(palette, wave.hueSlot);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, TAU);
+      ctx.lineWidth = 1.2 + progress * 1.8;
+      ctx.strokeStyle = hsla(color, ringAlpha, hueDrift + 16, 20);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR * 0.955, 0, TAU);
+      ctx.lineWidth = 0.8 + progress * 0.9;
+      ctx.strokeStyle = hsla(palette.secondary, ringAlpha * 0.55, hueDrift - 18, 24);
+      ctx.stroke();
+    }
+
+    // 5. Dark obsidian event-horizon core (strictly prevents center white blowout!)
+    ctx.globalCompositeOperation = 'source-over';
+    const coreDarkGrad = createSafeRadialGradient(
+      ctx,
+      0,
+      0,
+      0,
+      0,
+      0,
+      coreR * 1.65,
+      [
+        [0, `rgba(${OBSIDIAN_BG_RGB}, 0.98)`],
+        [0.58, `rgba(${OBSIDIAN_BG_RGB}, 0.92)`],
+        [0.82, `rgba(${OBSIDIAN_BG_RGB}, 0.55)`],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+      ],
+      `rgba(${OBSIDIAN_BG_RGB}, 0.94)`,
+    );
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 1.65, 0, TAU);
+    ctx.fillStyle = coreDarkGrad;
+    ctx.fill();
+
+    // Luminous accretion halo & razor photon ring hugging the obsidian horizon
+    ctx.globalCompositeOperation = 'screen';
+    const accretionGrad = createSafeRadialGradient(
+      ctx,
+      0,
+      0,
+      coreR * 0.78,
+      0,
+      0,
+      coreR * 1.95,
+      [
+        [0, hsla(palette.primary, 0, hueDrift)],
+        [0.32, hsla(palette.tertiary, (0.44 + effectiveBeat * 0.22) * alphaGain, hueDrift + 12, 16, 12)],
+        [0.62, hsla(palette.secondary, (0.2 + metrics.mid * 0.12) * alphaGain, hueDrift - 10, 2)],
+        [1, hsla(palette.primary, 0, hueDrift)],
+      ],
+      hsla(palette.tertiary, 0.26 * alphaGain, hueDrift),
+    );
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 1.95, 0, TAU);
+    ctx.fillStyle = accretionGrad;
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 1.04, 0, TAU);
+    ctx.lineWidth = 1.25 + effectiveBeat * 0.95;
+    ctx.strokeStyle = hsla(palette.tertiary, (0.56 + metrics.treble * 0.26) * alphaGain, hueDrift + 10, 24);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /**
+   * Mode 9: Bioluminescent Fireflies — serene breathing lotus halo in the background,
+   * ~75 glowing firefly orbs drifting along curl/trig flow currents with fading tails,
+   * and delicate expanding treble ripple rings
+   */
+  private renderFirefliesScene(rc: SceneRenderContext): void {
+    const {
+      ctx,
+      width,
+      height,
+      cx,
+      cy,
+      minDim,
+      metrics,
+      effectiveBeat,
+      effectiveFlux,
+      intensity,
+      reducedMotion,
+      palette,
+      hueDrift,
+      timeSec,
+      phaseSec,
+      effectiveDt,
+      alpha,
+    } = rc;
+
+    const alphaGain = 0.68 + intensity * 0.24;
+    const warmGold: HslColor = {
+      h: wrapHue(44 + Math.sin(timeSec * 0.11) * 8),
+      s: 90,
+      l: 64,
+    };
+
+    ctx.save();
+    ctx.globalAlpha = clamp01(alpha);
+
+    // 1. Soft, slowly breathing bioluminescent lotus halo in the background ('screen')
+    const lotusCy = cy * 1.03;
+    const breath = 0.5 + 0.5 * Math.sin(timeSec * 0.68);
+    const lotusR = minDim * (0.27 + breath * 0.045 + metrics.bass * 0.055 * intensity);
+
+    ctx.globalCompositeOperation = 'screen';
+    const lotusAuraGrad = createSafeRadialGradient(
+      ctx,
+      cx,
+      lotusCy,
+      0,
+      cx,
+      lotusCy,
+      lotusR * 1.95,
+      [
+        [0, hsla(palette.secondary, (0.14 + breath * 0.06 + metrics.bass * 0.05) * alphaGain, hueDrift - 8, 6, 8)],
+        [0.45, hsla(palette.primary, (0.08 + metrics.mid * 0.05) * alphaGain, hueDrift + 10, -8, 6)],
+        [0.82, hsla(palette.tertiary, (0.035 + metrics.treble * 0.03) * alphaGain, hueDrift + 18, -14)],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+      ],
+      hsla(palette.secondary, 0.1 * alphaGain, hueDrift),
+    );
+    ctx.beginPath();
+    ctx.arc(cx, lotusCy, lotusR * 1.95, 0, TAU);
+    ctx.fillStyle = lotusAuraGrad;
+    ctx.fill();
+
+    // Two translucent counter-breathing bioluminescent lotus petal tiers (8 petals each)
+    const petalCount = 8;
+    const petalStep = TAU / petalCount;
+    for (let tier = 0; tier < 2; tier += 1) {
+      const tierR = lotusR * (tier === 0 ? 1.0 : 0.66);
+      const tierRot = phaseSec * (tier === 0 ? 0.055 : -0.075) + tier * (petalStep * 0.5);
+      const tierColor = tier === 0 ? palette.primary : palette.secondary;
+
+      ctx.save();
+      ctx.translate(cx, lotusCy);
+      ctx.rotate(tierRot);
+
+      for (let p = 0; p < petalCount; p += 1) {
+        ctx.save();
+        ctx.rotate(p * petalStep);
+        const spread = petalStep * (0.34 + breath * 0.06 + metrics.mid * 0.04);
+        const tipR = tierR * (0.94 + 0.08 * Math.sin(timeSec * 0.9 + p + tier));
+        const cpR = tipR * 0.62;
+
+        const petalGrad = createSafeLinearGradient(
+          ctx,
+          0,
+          0,
+          tipR,
+          0,
+          [
+            [0, hsla(warmGold, (0.04 + breath * 0.03) * alphaGain, 0, 8)],
+            [0.52, hsla(tierColor, (0.09 + metrics.energy * 0.05) * alphaGain, hueDrift + p * 4, 2, 10)],
+            [1, hsla(palette.tertiary, 0.02 * alphaGain, hueDrift + 14, 8)],
+          ],
+          hsla(tierColor, 0.07 * alphaGain, hueDrift),
+        );
+
+        ctx.globalCompositeOperation = 'screen';
+        ctx.beginPath();
+        ctx.moveTo(tierR * 0.08, 0);
+        ctx.bezierCurveTo(
+          Math.cos(spread) * cpR,
+          Math.sin(spread) * cpR,
+          Math.cos(spread * 0.52) * tipR * 0.86,
+          Math.sin(spread * 0.52) * tipR * 0.86,
+          tipR,
+          0,
+        );
+        ctx.bezierCurveTo(
+          Math.cos(-spread * 0.52) * tipR * 0.86,
+          Math.sin(-spread * 0.52) * tipR * 0.86,
+          Math.cos(-spread) * cpR,
+          Math.sin(-spread) * cpR,
+          tierR * 0.08,
+          0,
+        );
+        ctx.closePath();
+        ctx.fillStyle = petalGrad;
+        ctx.fill();
+
+        // Delicate bioluminescent petal edge highlight ('screen' stroke)
+        ctx.lineWidth = 0.85;
+        ctx.strokeStyle = hsla(tierColor, (0.14 + breath * 0.08) * alphaGain, hueDrift + p * 4, 16);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // 2. Update & render ~75 bioluminescent fireflies along smooth curl/trig flow currents
+    const flowSpeed = 0.65 + metrics.energy * 0.85 * intensity + metrics.mid * 0.35;
+    for (let i = 0; i < this.fireflies.length; i += 1) {
+      const f = this.fireflies[i];
+
+      // Shift fixed trail ring (zero per-frame allocation)
+      for (let t = FIREFLY_TRAIL_LENGTH - 1; t > 0; t -= 1) {
+        f.trailX[t] = f.trailX[t - 1];
+        f.trailY[t] = f.trailY[t - 1];
+      }
+      f.trailX[0] = f.x;
+      f.trailY[0] = f.y;
+
+      // Smooth curl-inspired trigonometric flow current
+      const flowAngle =
+        Math.sin(f.y * 5.2 + timeSec * 0.32 + f.phase * 0.35) * 1.85 +
+        Math.cos(f.x * 4.7 - timeSec * 0.26 + f.phase * 0.25) * 1.65 +
+        Math.sin((f.x + f.y) * 3.1 + phaseSec * 0.24) * 0.6;
+      const stepDist = f.speed * flowSpeed * effectiveDt;
+      f.x += Math.cos(flowAngle) * stepDist;
+      f.y += Math.sin(flowAngle) * stepDist;
+
+      // Gentle toroidal margin wrap (resets trail so wrap never draws a screen-spanning line)
+      let wrapped = false;
+      if (f.x < -0.05) {
+        f.x = 1.05;
+        wrapped = true;
+      } else if (f.x > 1.05) {
+        f.x = -0.05;
+        wrapped = true;
+      }
+      if (f.y < -0.05) {
+        f.y = 1.05;
+        wrapped = true;
+      } else if (f.y > 1.05) {
+        f.y = -0.05;
+        wrapped = true;
+      }
+      if (wrapped) {
+        f.trailX.fill(f.x);
+        f.trailY.fill(f.y);
+      }
+
+      const fx = f.x * width;
+      const fy = f.y * height;
+      const binVal = this.spectrum[f.bandIndex];
+      const pulse = 0.45 + 0.55 * Math.sin(timeSec * f.glowFreq + f.phase);
+      const lum = clamp01(pulse * (0.62 + binVal * 0.52 * intensity + metrics.treble * 0.24));
+      const baseColor = f.warmTint ? warmGold : pickPaletteSlot(palette, f.hueSlot);
+      const orbHue = f.warmTint ? hueDrift * 0.2 : hueDrift + i * 3;
+      const orbR = f.size * (0.8 + lum * 0.72 + effectiveBeat * 0.22);
+
+      // 2a. Luminous fading tail along trail history ('screen' stroke + ultra-thin 'lighter' glint)
+      ctx.globalCompositeOperation = 'screen';
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      for (let t = 0; t < FIREFLY_TRAIL_LENGTH; t += 1) {
+        ctx.lineTo(f.trailX[t] * width, f.trailY[t] * height);
+      }
+      ctx.lineWidth = Math.max(0.8, orbR * 0.65);
+      ctx.strokeStyle = hsla(baseColor, lum * 0.3 * alphaGain, orbHue, 14);
+      ctx.stroke();
+
+      // 2b. Soft bioluminescent radial halo ('screen' fill — never blows out to white)
+      const haloR = orbR * 3.8;
+      const orbGrad = createSafeRadialGradient(
+        ctx,
+        fx,
+        fy,
+        0,
+        fx,
+        fy,
+        haloR,
+        [
+          [0, hsla(baseColor, (0.68 * lum + 0.14) * alphaGain, orbHue, 26, 10)],
+          [0.36, hsla(baseColor, 0.28 * lum * alphaGain, orbHue, 8, 8)],
+          [1, hsla(baseColor, 0, orbHue)],
+        ],
+        hsla(baseColor, 0.35 * lum * alphaGain, orbHue),
+      );
+      ctx.beginPath();
+      ctx.arc(fx, fy, haloR, 0, TAU);
+      ctx.fillStyle = orbGrad;
+      ctx.fill();
+    }
+
+    // 3. Delicate expanding treble ripple rings when high frequencies sparkle
+    this.fireflyRippleCooldown = Math.max(0, this.fireflyRippleCooldown - effectiveDt);
+    const trebleTrigger = metrics.treble > 0.22 || effectiveFlux > 0.24;
+    if (trebleTrigger && this.fireflyRippleCooldown <= 0) {
+      for (let i = 0; i < this.fireflyRipples.length; i += 1) {
+        const rip = this.fireflyRipples[i];
+        if (!rip.active) {
+          const anchor = this.fireflies[this.fireflyRippleCursor % this.fireflies.length];
+          this.fireflyRippleCursor = (this.fireflyRippleCursor + 7) % this.fireflies.length;
+          rip.active = true;
+          rip.x = clamp(anchor.x, 0.08, 0.92);
+          rip.y = clamp(anchor.y, 0.08, 0.92);
+          rip.age = 0;
+          rip.duration = 1.35 + (1 - clamp01(metrics.treble)) * 0.65;
+          rip.maxRadius = 0.075 + metrics.treble * 0.095 * intensity;
+          rip.strength = clamp01(0.45 + metrics.treble * 0.55);
+          rip.hueSlot = anchor.hueSlot;
+          this.fireflyRippleCooldown = reducedMotion ? 0.55 : 0.16;
+          break;
+        }
+      }
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < this.fireflyRipples.length; i += 1) {
+      const rip = this.fireflyRipples[i];
+      if (!rip.active) continue;
+      rip.age += effectiveDt;
+      if (rip.age >= rip.duration) {
+        rip.active = false;
+        continue;
+      }
+
+      const progress = clamp01(rip.age / rip.duration);
+      const eased = 1 - Math.pow(1 - progress, 2.2);
+      const rPx = minDim * (0.012 + eased * rip.maxRadius);
+      const ripAlpha = Math.pow(1 - progress, 1.7) * rip.strength * 0.44 * alphaGain;
+      const rx = rip.x * width;
+      const ry = rip.y * height;
+      const color = i % 3 === 0 ? warmGold : pickPaletteSlot(palette, rip.hueSlot);
+
+      ctx.beginPath();
+      ctx.arc(rx, ry, rPx, 0, TAU);
+      ctx.lineWidth = 1.2 * (1 - progress) + 0.5;
+      ctx.strokeStyle = hsla(color, ripAlpha, hueDrift + 8, 22);
+      ctx.stroke();
+
+      // Secondary delicate inner moonlight ripple
+      if (rPx > 6) {
+        ctx.beginPath();
+        ctx.arc(rx, ry, rPx * 0.68, 0, TAU);
+        ctx.lineWidth = 0.7 * (1 - progress) + 0.35;
+        ctx.strokeStyle = hsla(palette.secondary, ripAlpha * 0.55, hueDrift - 10, 24);
+        ctx.stroke();
+      }
     }
 
     ctx.restore();

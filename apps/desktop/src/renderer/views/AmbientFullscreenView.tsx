@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
+  Aperture,
   Building2,
+  Disc3,
+  Droplets,
   Eye,
   EyeOff,
   Gauge,
@@ -9,6 +13,7 @@ import {
   LockOpen,
   Maximize2,
   Minimize2,
+  Orbit,
   Pause,
   Play,
   QrCode,
@@ -16,12 +21,18 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Stars,
+  Sun,
+  Triangle,
+  Waves,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   VISUALIZER_MODES,
   type AudioReactiveMetrics,
   type Station,
   type VisualizerModeId,
+  type VisualizerSceneId,
 } from '@ez2listen/core';
 import { usePlayerStore } from '../store/use-player-store';
 import { MusicVisualizerCanvas } from '../components/player/MusicVisualizerCanvas';
@@ -373,6 +384,19 @@ const VISUALIZER_MODE_STORAGE_KEY = 'ez2listen.desktop.visualizer.mode';
 const VISUALIZER_INTENSITY_STORAGE_KEY = 'ez2listen.desktop.visualizer.intensity';
 const TOOLBAR_IDLE_HIDE_MS = 3500;
 
+const VISUALIZER_MODE_ICONS: Record<VisualizerModeId, LucideIcon> = {
+  mix: Sparkles,
+  kaleidoscope: Aperture,
+  aurora: Waves,
+  prism: Triangle,
+  nebula: Orbit,
+  synthwave: Sun,
+  fluid: Droplets,
+  wave: Activity,
+  vortex: Disc3,
+  fireflies: Stars,
+};
+
 export type VisualizerIntensityId = 'calm' | 'balanced' | 'vivid';
 
 const INTENSITY_PRESETS: ReadonlyArray<{
@@ -447,10 +471,18 @@ export function AmbientFullscreenView() {
   );
 
   const [visualizerMode, setVisualizerMode] = useState<VisualizerModeId>(() => readStoredMode());
+  const [activeMixScene, setActiveMixScene] = useState<VisualizerSceneId>('kaleidoscope');
   const [intensityId, setIntensityId] = useState<VisualizerIntensityId>(() => readStoredIntensity());
   const [pureVisuals, setPureVisuals] = useState<boolean>(false);
   const [controlsVisible, setControlsVisible] = useState<boolean>(true);
   const [isLiveAudioSync, setIsLiveAudioSync] = useState<boolean>(false);
+
+  const activeMixSceneMeta = useMemo(
+    () => VISUALIZER_MODES.find((m) => m.id === activeMixScene),
+    [activeMixScene],
+  );
+  const activeMixSceneName = activeMixSceneMeta?.name ?? activeMixScene;
+  const ActiveMixSceneIcon = VISUALIZER_MODE_ICONS[activeMixScene] ?? Sparkles;
 
   const activeIntensity = useMemo(
     () => INTENSITY_PRESETS.find((p) => p.id === intensityId) ?? INTENSITY_PRESETS[1]!,
@@ -480,10 +512,13 @@ export function AmbientFullscreenView() {
     }
   }, []);
 
-  const cycleVisualizerMode = useCallback(() => {
+  const cycleVisualizerMode = useCallback((direction: 1 | -1 = 1) => {
     setVisualizerMode((prev) => {
       const idx = VISUALIZER_MODES.findIndex((m) => m.id === prev);
-      const next = VISUALIZER_MODES[(idx + 1) % VISUALIZER_MODES.length]?.id ?? 'mix';
+      const safeIdx = idx >= 0 ? idx : 0;
+      const next =
+        VISUALIZER_MODES[(safeIdx + direction + VISUALIZER_MODES.length) % VISUALIZER_MODES.length]
+          ?.id ?? 'mix';
       try {
         window.localStorage.setItem(VISUALIZER_MODE_STORAGE_KEY, next);
       } catch {
@@ -519,6 +554,10 @@ export function AmbientFullscreenView() {
 
   const handleMetrics = useCallback((metrics: AudioReactiveMetrics) => {
     setIsLiveAudioSync(metrics.isLiveFft);
+  }, []);
+
+  const handleActiveMixSceneChange = useCallback((scene: VisualizerSceneId) => {
+    setActiveMixScene(scene);
   }, []);
 
   const scheduleIdleHide = useCallback(() => {
@@ -572,7 +611,7 @@ export function AmbientFullscreenView() {
     };
   }, [pureVisuals, isPlaying, scheduleIdleHide, wakeControls]);
 
-  // Keyboard shortcuts: F native fullscreen, M cycle mode, 1-5 select mode, H pure visuals (HUD) toggle
+  // Keyboard shortcuts: F native fullscreen, M / Shift+M cycle mode, 1-9 & 0 select mode 1..10, H pure visuals (HUD) toggle
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       wakeControls();
@@ -583,16 +622,22 @@ export function AmbientFullscreenView() {
       const key = event.key.toLowerCase();
       if (key === 'm') {
         event.preventDefault();
-        cycleVisualizerMode();
+        cycleVisualizerMode(event.shiftKey ? -1 : 1);
       } else if (key === 'h') {
         event.preventDefault();
         setPureVisuals((prev) => !prev);
       } else if (key === 'f') {
         event.preventDefault();
         handleToggleNativeFullscreen();
-      } else if (key >= '1' && key <= '5') {
+      } else if (!event.shiftKey && key >= '1' && key <= '9') {
         const idx = Number(key) - 1;
         const targetMode = VISUALIZER_MODES[idx];
+        if (targetMode) {
+          event.preventDefault();
+          selectVisualizerMode(targetMode.id);
+        }
+      } else if (!event.shiftKey && key === '0') {
+        const targetMode = VISUALIZER_MODES[9];
         if (targetMode) {
           event.preventDefault();
           selectVisualizerMode(targetMode.id);
@@ -727,6 +772,7 @@ export function AmbientFullscreenView() {
           accentPrimary={activeStation?.accentPrimary}
           accentSecondary={activeStation?.accentSecondary}
           onMetrics={handleMetrics}
+          onActiveMixSceneChange={handleActiveMixSceneChange}
         />
       </div>
 
@@ -754,6 +800,16 @@ export function AmbientFullscreenView() {
             <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-slate-950/55 px-2.5 py-1 text-[11px] font-medium text-sky-200 backdrop-blur-xl">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />
               <span>{isLiveAudioSync ? 'Live Audio Sync' : 'Harmonic Motion'}</span>
+            </span>
+          ) : null}
+
+          {visualizerMode === 'mix' ? (
+            <span
+              data-testid="active-mix-scene-badge"
+              className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-medium text-indigo-100 backdrop-blur-xl"
+            >
+              <ActiveMixSceneIcon className="h-3 w-3 text-sky-300" aria-hidden="true" />
+              <span>Auto Mix · {activeMixSceneName}</span>
             </span>
           ) : null}
 
@@ -941,118 +997,126 @@ export function AmbientFullscreenView() {
           data-testid="visualizer-toolbar"
           role="toolbar"
           aria-label="Visualizer controls"
-          className={`flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/15 bg-slate-950/65 px-3 py-2 shadow-2xl shadow-black/50 backdrop-blur-2xl transition-all duration-500 ${
+          className={`flex w-full max-w-4xl flex-col items-center gap-2 rounded-2xl border border-white/15 bg-slate-950/65 px-3.5 py-2.5 shadow-2xl shadow-black/50 backdrop-blur-2xl transition-all duration-500 ${
             hideToolbar
               ? 'pointer-events-none translate-y-2 opacity-0'
               : 'translate-y-0 opacity-100'
           }`}
         >
-          {/* Compact Playback Toggle when in Pure Visuals mode */}
-          {pureVisuals ? (
-            <>
-              <button
-                type="button"
-                onClick={() => void togglePlayPause()}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-500 text-white shadow-md shadow-indigo-500/40 transition hover:bg-indigo-400"
-              >
-                {isPlaying ? (
-                  <Pause className="h-3.5 w-3.5 fill-current" />
-                ) : (
-                  <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
-                )}
-              </button>
-              <div className="h-5 w-px bg-white/15" aria-hidden="true" />
-            </>
-          ) : null}
-
-          {/* Mode Switcher */}
-          <div role="group" aria-label="Visualizer mode" className="flex flex-wrap items-center gap-1">
-            {VISUALIZER_MODES.map((modeMeta) => {
+          {/* Mode Switcher (all 10 modes wrapped cleanly) */}
+          <div
+            role="group"
+            aria-label="Visualizer mode"
+            className="flex flex-wrap items-center justify-center gap-1"
+          >
+            {VISUALIZER_MODES.map((modeMeta, index) => {
               const selected = visualizerMode === modeMeta.id;
+              const ModeIcon = VISUALIZER_MODE_ICONS[modeMeta.id] ?? Sparkles;
+              const shortcutKey = index === 9 ? '0' : String(index + 1);
               return (
                 <button
                   key={modeMeta.id}
                   type="button"
                   data-mode-id={modeMeta.id}
                   aria-pressed={selected}
-                  title={modeMeta.description}
+                  title={`${modeMeta.name} (${shortcutKey}) — ${modeMeta.description}`}
                   onClick={() => selectVisualizerMode(modeMeta.id)}
-                  className={`rounded-xl px-2.5 py-1 text-xs font-semibold transition ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition ${
                     selected
                       ? 'bg-gradient-to-r from-indigo-500/90 to-sky-500/90 text-white shadow-md shadow-indigo-500/30'
                       : 'text-slate-300 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  {modeMeta.name}
+                  <ModeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{modeMeta.name}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="hidden h-5 w-px bg-white/15 sm:block" aria-hidden="true" />
-
-          {/* Intensity Selector */}
-          <div
-            role="group"
-            aria-label="Visualizer intensity"
-            className="flex items-center gap-0.5 rounded-xl border border-white/10 bg-white/5 p-0.5"
-          >
-            <Gauge className="mx-1.5 h-3.5 w-3.5 text-sky-300/80" aria-hidden="true" />
-            {INTENSITY_PRESETS.map((preset) => {
-              const selected = intensityId === preset.id;
-              return (
+          {/* Secondary Controls Row */}
+          <div className="flex w-full flex-wrap items-center justify-center gap-2 border-t border-white/10 pt-2">
+            {/* Compact Playback Toggle when in Pure Visuals mode */}
+            {pureVisuals ? (
+              <>
                 <button
-                  key={preset.id}
                   type="button"
-                  data-intensity-id={preset.id}
-                  aria-pressed={selected}
-                  onClick={() => selectIntensity(preset.id)}
-                  className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
-                    selected
-                      ? 'bg-white/20 text-white shadow-sm'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
+                  onClick={() => void togglePlayPause()}
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-500 text-white shadow-md shadow-indigo-500/40 transition hover:bg-indigo-400"
                 >
-                  {preset.label}
+                  {isPlaying ? (
+                    <Pause className="h-3.5 w-3.5 fill-current" />
+                  ) : (
+                    <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+                  )}
                 </button>
-              );
-            })}
+                <div className="h-5 w-px bg-white/15" aria-hidden="true" />
+              </>
+            ) : null}
+
+            {/* Intensity Selector */}
+            <div
+              role="group"
+              aria-label="Visualizer intensity"
+              className="flex items-center gap-0.5 rounded-xl border border-white/10 bg-white/5 p-0.5"
+            >
+              <Gauge className="mx-1.5 h-3.5 w-3.5 text-sky-300/80" aria-hidden="true" />
+              {INTENSITY_PRESETS.map((preset) => {
+                const selected = intensityId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-intensity-id={preset.id}
+                    aria-pressed={selected}
+                    onClick={() => selectIntensity(preset.id)}
+                    className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
+                      selected
+                        ? 'bg-white/20 text-white shadow-sm'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="hidden h-5 w-px bg-white/15 sm:block" aria-hidden="true" />
+
+            {/* Pure Visuals (Zen) Toggle */}
+            <button
+              type="button"
+              data-testid="pure-visuals-toggle"
+              aria-pressed={pureVisuals}
+              title="Toggle Pure Visuals Zen Mode (H)"
+              onClick={() => setPureVisuals((prev) => !prev)}
+              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-semibold transition ${
+                pureVisuals
+                  ? 'border-fuchsia-400/60 bg-fuchsia-500/25 text-fuchsia-100 shadow-sm shadow-fuchsia-500/25'
+                  : 'border-white/15 bg-white/5 text-slate-200 hover:border-sky-400/50 hover:text-white'
+              }`}
+            >
+              {pureVisuals ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              <span>Pure Visuals</span>
+            </button>
+
+            {/* Native Fullscreen Toggle (F) */}
+            <button
+              type="button"
+              aria-label="Toggle native fullscreen (F)"
+              title="Toggle native fullscreen (F)"
+              onClick={handleToggleNativeFullscreen}
+              className="flex items-center justify-center rounded-xl border border-white/15 bg-white/5 p-1.5 text-slate-200 transition hover:border-sky-400/50 hover:text-white"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+
+            <span className="hidden pl-1 text-[10px] font-medium text-slate-400 lg:inline">
+              1-9,0 · M/Shift+M Mode · H Pure · F Fullscreen
+            </span>
           </div>
-
-          <div className="hidden h-5 w-px bg-white/15 sm:block" aria-hidden="true" />
-
-          {/* Pure Visuals (Zen) Toggle */}
-          <button
-            type="button"
-            data-testid="pure-visuals-toggle"
-            aria-pressed={pureVisuals}
-            title="Toggle Pure Visuals Zen Mode (H)"
-            onClick={() => setPureVisuals((prev) => !prev)}
-            className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-semibold transition ${
-              pureVisuals
-                ? 'border-fuchsia-400/60 bg-fuchsia-500/25 text-fuchsia-100 shadow-sm shadow-fuchsia-500/25'
-                : 'border-white/15 bg-white/5 text-slate-200 hover:border-sky-400/50 hover:text-white'
-            }`}
-          >
-            {pureVisuals ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-            <span>Pure Visuals</span>
-          </button>
-
-          {/* Native Fullscreen Toggle (F) */}
-          <button
-            type="button"
-            aria-label="Toggle native fullscreen (F)"
-            title="Toggle native fullscreen (F)"
-            onClick={handleToggleNativeFullscreen}
-            className="flex items-center justify-center rounded-xl border border-white/15 bg-white/5 p-1.5 text-slate-200 transition hover:border-sky-400/50 hover:text-white"
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
-          </button>
-
-          <span className="hidden pl-1 text-[10px] font-medium text-slate-400 xl:inline">
-            M Mode · H Pure · F Fullscreen
-          </span>
         </div>
       </div>
 

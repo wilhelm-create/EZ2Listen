@@ -241,13 +241,26 @@ describe('MusicVisualizerOverlay & WebPlayerShell integration', () => {
       { id: 'aurora', label: 'Aurora' },
       { id: 'prism', label: 'Prism' },
       { id: 'nebula', label: 'Nebula' },
+      { id: 'synthwave', label: 'Synthwave' },
+      { id: 'fluid', label: 'Plasma' },
+      { id: 'wave', label: 'Waves' },
+      { id: 'vortex', label: 'Vortex' },
+      { id: 'fireflies', label: 'Fireflies' },
       { id: 'mix', label: 'Auto Mix' },
     ];
+
+    expect(overlay.querySelectorAll('[data-visualizer-mode]').length).toBe(10);
+    expect(screen.getByTestId('visualizer-active-mix-scene').textContent).toContain('Auto Mix');
 
     for (const entry of modesToTest) {
       fireEvent.click(screen.getByRole('button', { name: new RegExp(entry.label) }));
       expect(overlay.getAttribute('data-mode')).toBe(entry.id);
       expect(window.localStorage.getItem('ez2listen-visualizer-mode')).toBe(entry.id);
+      if (entry.id === 'mix') {
+        expect(screen.getByTestId('visualizer-active-mix-scene')).toBeTruthy();
+      } else {
+        expect(screen.queryByTestId('visualizer-active-mix-scene')).toBeNull();
+      }
     }
 
     fireEvent.click(screen.getByRole('button', { name: 'Vivid' }));
@@ -258,7 +271,38 @@ describe('MusicVisualizerOverlay & WebPlayerShell integration', () => {
     expect(overlay.getAttribute('data-intensity')).toBe('calm');
   });
 
-  it('supports HUD Zen toggle and keyboard shortcuts (1-5, M, H, F, Space, Escape)', () => {
+  it('restores newly added visualizer modes from localStorage on mount', () => {
+    window.localStorage.setItem('ez2listen-visualizer-mode', 'fireflies');
+
+    render(
+      React.createElement(MusicVisualizerOverlay, {
+        open: true,
+        onClose: vi.fn(),
+        activeStation: SAMPLE_STATION,
+        nowPlaying: SAMPLE_TRACK,
+        isPlaying: true,
+        dspActive: true,
+        volume: 0.8,
+        muted: false,
+        isCurrentTrackLiked: false,
+        canLikeTrack: true,
+        onTogglePlayPause: vi.fn(),
+        onPrevious: vi.fn(),
+        onNext: vi.fn(),
+        onToggleLike: vi.fn(),
+        onSetVolume: vi.fn(),
+        onToggleMute: vi.fn(),
+      }),
+    );
+
+    const overlay = screen.getByTestId('music-visualizer-overlay');
+    expect(overlay.getAttribute('data-mode')).toBe('fireflies');
+    expect(
+      screen.getByRole('button', { name: /Fireflies/ }).getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
+
+  it('supports HUD Zen toggle and keyboard shortcuts (1-9, 0, M, Shift+M, H, F, Space, Escape)', () => {
     const onClose = vi.fn();
     const onTogglePlayPause = vi.fn();
     const requestFullscreenMock = vi.fn().mockResolvedValue(undefined);
@@ -290,18 +334,42 @@ describe('MusicVisualizerOverlay & WebPlayerShell integration', () => {
       value: requestFullscreenMock,
     });
 
-    // Keys 1..5 select modes directly
+    // Keys 1..9 and 0 select modes directly
     fireEvent.keyDown(window, { key: '2' });
     expect(overlay.getAttribute('data-mode')).toBe('kaleidoscope');
 
     fireEvent.keyDown(window, { key: '4' });
     expect(overlay.getAttribute('data-mode')).toBe('prism');
 
-    // M cycles to next mode (prism -> nebula -> mix)
+    fireEvent.keyDown(window, { key: '6' });
+    expect(overlay.getAttribute('data-mode')).toBe('synthwave');
+
+    fireEvent.keyDown(window, { key: '7' });
+    expect(overlay.getAttribute('data-mode')).toBe('fluid');
+
+    fireEvent.keyDown(window, { key: '8' });
+    expect(overlay.getAttribute('data-mode')).toBe('wave');
+
+    fireEvent.keyDown(window, { key: '9' });
+    expect(overlay.getAttribute('data-mode')).toBe('vortex');
+
+    fireEvent.keyDown(window, { key: '0' });
+    expect(overlay.getAttribute('data-mode')).toBe('fireflies');
+    expect(window.localStorage.getItem('ez2listen-visualizer-mode')).toBe('fireflies');
+
+    // M cycles to next mode (fireflies -> mix -> kaleidoscope)
     fireEvent.keyDown(window, { key: 'm' });
-    expect(overlay.getAttribute('data-mode')).toBe('nebula');
-    fireEvent.keyDown(window, { key: 'M' });
     expect(overlay.getAttribute('data-mode')).toBe('mix');
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(overlay.getAttribute('data-mode')).toBe('kaleidoscope');
+
+    // Shift+M cycles to previous mode (kaleidoscope -> mix -> fireflies -> vortex)
+    fireEvent.keyDown(window, { key: 'M', shiftKey: true });
+    expect(overlay.getAttribute('data-mode')).toBe('mix');
+    fireEvent.keyDown(window, { key: 'M', shiftKey: true });
+    expect(overlay.getAttribute('data-mode')).toBe('fireflies');
+    fireEvent.keyDown(window, { key: 'M', shiftKey: true });
+    expect(overlay.getAttribute('data-mode')).toBe('vortex');
 
     // H toggles Zen HUD visibility
     expect(overlay.getAttribute('data-hud-visible')).toBe('true');
@@ -356,6 +424,11 @@ describe('MusicVisualizerOverlay & WebPlayerShell integration', () => {
     expect(screen.getByText('Auroră')).toBeTruthy();
     expect(screen.getByText('Prismă')).toBeTruthy();
     expect(screen.getByText('Nebuloasă')).toBeTruthy();
+    expect(screen.getByText('Synthwave')).toBeTruthy();
+    expect(screen.getByText('Plasmă')).toBeTruthy();
+    expect(screen.getByText('Valuri')).toBeTruthy();
+    expect(screen.getByText('Vortex')).toBeTruthy();
+    expect(screen.getByText('Licurici')).toBeTruthy();
     expect(screen.getByText('Sincronizare audio live')).toBeTruthy();
   });
 });

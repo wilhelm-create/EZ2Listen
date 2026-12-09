@@ -827,13 +827,19 @@ export const ES_DICTIONARY: SiteDictionary = {
     nextStation: 'Siguiente emisora',
     modeGroupAria: 'Modo visual del visualizador',
     intensityGroupAria: 'Intensidad de movimiento del visualizador',
-    shortcutsHint: 'F Pantalla completa · M Modo · 1-5 Escena · H Zen · Espacio Reproducir/Pausa · Esc Cerrar',
+    shortcutsHint:
+      'F Pantalla completa · M/Shift+M Modo · 1-9,0 Escena · H Zen · Espacio Reproducir/Pausa · Esc Cerrar',
     modes: {
       mix: 'Mezcla automática',
       kaleidoscope: 'Caleidoscopio',
       aurora: 'Aurora',
       prism: 'Prisma',
       nebula: 'Nebulosa',
+      synthwave: 'Synthwave',
+      fluid: 'Plasma',
+      wave: 'Ondas',
+      vortex: 'Vórtice',
+      fireflies: 'Luciérnagas',
     },
     intensities: {
       calm: 'Suave',

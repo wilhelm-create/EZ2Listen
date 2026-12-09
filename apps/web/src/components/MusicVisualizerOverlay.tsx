@@ -8,9 +8,13 @@ import {
   type Station,
   type VisualizerModeId,
   type VisualizerPalette,
+  type VisualizerSceneId,
 } from '@ez2listen/core';
 import {
+  Activity,
   Aperture,
+  Disc3,
+  Droplets,
   Eye,
   EyeOff,
   Heart,
@@ -22,7 +26,9 @@ import {
   Radio,
   SkipBack,
   SkipForward,
+  Sparkle,
   Sparkles,
+  Sun,
   Triangle,
   Volume2,
   VolumeX,
@@ -68,6 +74,11 @@ const MODE_ORDER: readonly VisualizerModeId[] = [
   'aurora',
   'prism',
   'nebula',
+  'synthwave',
+  'fluid',
+  'wave',
+  'vortex',
+  'fireflies',
 ];
 
 const INTENSITY_VALUES: Readonly<Record<VisualizerIntensityId, number>> = {
@@ -136,16 +147,26 @@ function isEditableElement(target: EventTarget | null): boolean {
 function renderModeIcon(modeId: VisualizerModeId): React.ReactElement {
   switch (modeId) {
     case 'kaleidoscope':
-      return <Aperture className="h-3.5 w-3.5" />;
+      return <Aperture className="h-3.5 w-3.5 shrink-0" />;
     case 'aurora':
-      return <Waves className="h-3.5 w-3.5" />;
+      return <Waves className="h-3.5 w-3.5 shrink-0" />;
     case 'prism':
-      return <Triangle className="h-3.5 w-3.5" />;
+      return <Triangle className="h-3.5 w-3.5 shrink-0" />;
     case 'nebula':
-      return <Orbit className="h-3.5 w-3.5" />;
+      return <Orbit className="h-3.5 w-3.5 shrink-0" />;
+    case 'synthwave':
+      return <Sun className="h-3.5 w-3.5 shrink-0" />;
+    case 'fluid':
+      return <Droplets className="h-3.5 w-3.5 shrink-0" />;
+    case 'wave':
+      return <Activity className="h-3.5 w-3.5 shrink-0" />;
+    case 'vortex':
+      return <Disc3 className="h-3.5 w-3.5 shrink-0" />;
+    case 'fireflies':
+      return <Sparkle className="h-3.5 w-3.5 shrink-0" />;
     case 'mix':
     default:
-      return <Sparkles className="h-3.5 w-3.5" />;
+      return <Sparkles className="h-3.5 w-3.5 shrink-0" />;
   }
 }
 
@@ -178,6 +199,8 @@ export function MusicVisualizerOverlay({
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [mode, setMode] = useState<VisualizerModeId>(() => readStoredMode());
+  const [activeMixScene, setActiveMixScene] = useState<VisualizerSceneId>('kaleidoscope');
+  const activeMixSceneRef = useRef<VisualizerSceneId>('kaleidoscope');
   const [intensityId, setIntensityId] = useState<VisualizerIntensityId>(() =>
     readStoredIntensity(),
   );
@@ -237,20 +260,24 @@ export function MusicVisualizerOverlay({
     }
   }, []);
 
-  const cycleMode = useCallback(() => {
-    setMode((prev) => {
-      const idx = modeList.indexOf(prev);
-      const next = modeList[(idx + 1) % modeList.length] ?? 'mix';
-      if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
-        try {
-          window.localStorage.setItem(MODE_STORAGE_KEY, next);
-        } catch {
-          // Ignore storage quota errors
+  const cycleMode = useCallback(
+    (direction: 1 | -1 = 1) => {
+      setMode((prev) => {
+        const idx = modeList.indexOf(prev);
+        const safeIdx = idx >= 0 ? idx : 0;
+        const next = modeList[(safeIdx + direction + modeList.length) % modeList.length] ?? 'mix';
+        if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+          try {
+            window.localStorage.setItem(MODE_STORAGE_KEY, next);
+          } catch {
+            // Ignore storage quota errors
+          }
         }
-      }
-      return next;
-    });
-  }, [modeList]);
+        return next;
+      });
+    },
+    [modeList],
+  );
 
   const clearAutoHideTimer = useCallback(() => {
     if (hideTimerRef.current !== null) {
@@ -404,7 +431,7 @@ export function MusicVisualizerOverlay({
 
       if (lower === 'm') {
         event.preventDefault();
-        cycleMode();
+        cycleMode(event.shiftKey ? -1 : 1);
         if (!hudManuallyHidden) wakeHud();
         return;
       }
@@ -415,8 +442,8 @@ export function MusicVisualizerOverlay({
         return;
       }
 
-      if (event.key >= '1' && event.key <= '5') {
-        const idx = Number.parseInt(event.key, 10) - 1;
+      if ((event.key >= '1' && event.key <= '9') || event.key === '0') {
+        const idx = event.key === '0' ? 9 : Number.parseInt(event.key, 10) - 1;
         const targetMode = modeList[idx];
         if (targetMode) {
           event.preventDefault();
@@ -462,6 +489,12 @@ export function MusicVisualizerOverlay({
       engineRef.current = new MusicVisualizerEngine();
     }
     const engine = engineRef.current;
+
+    const initialMixScene = engine.getActiveMixScene();
+    if (initialMixScene !== activeMixSceneRef.current) {
+      activeMixSceneRef.current = initialMixScene;
+      setActiveMixScene(initialMixScene);
+    }
 
     let cssWidth = Math.max(1, container.clientWidth || window.innerWidth || 1280);
     let cssHeight = Math.max(1, container.clientHeight || window.innerHeight || 720);
@@ -520,6 +553,13 @@ export function MusicVisualizerOverlay({
           intensity: params.intensity,
           reducedMotion: params.reducedMotion,
         });
+        if (params.mode === 'mix') {
+          const nextMixScene = engine.getActiveMixScene();
+          if (nextMixScene !== activeMixSceneRef.current) {
+            activeMixSceneRef.current = nextMixScene;
+            setActiveMixScene(nextMixScene);
+          }
+        }
       }
 
       rafId = window.requestAnimationFrame(renderFrame);
@@ -650,6 +690,20 @@ export function MusicVisualizerOverlay({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {/* Active Auto Mix Scene Indicator */}
+          {mode === 'mix' ? (
+            <div
+              data-testid="visualizer-active-mix-scene"
+              data-active-scene={activeMixScene}
+              className="hidden items-center gap-1.5 rounded-full border border-violet-400/25 bg-[#0a1024]/65 px-3 py-1.5 text-xs font-medium text-violet-100 backdrop-blur-2xl sm:inline-flex"
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+              <span>
+                {dict.visualizer.modes.mix} · {dict.visualizer.modes[activeMixScene]}
+              </span>
+            </div>
+          ) : null}
+
           {/* Live Audio Sync Indicator */}
           <div
             role="status"
@@ -714,21 +768,31 @@ export function MusicVisualizerOverlay({
       {/* Bottom Floating Glassmorphic Dock */}
       <div
         data-testid="visualizer-hud-bottom"
-        className={`ez-safe-bottom absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2.5 px-3 pb-4 transition-all duration-500 ease-out sm:px-6 sm:pb-6 ${
+        className={`ez-safe-bottom absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 px-3 pb-3.5 transition-all duration-500 ease-out sm:gap-2.5 sm:px-6 sm:pb-6 ${
           hudVisible
             ? 'pointer-events-auto translate-y-0 opacity-100'
             : 'pointer-events-none translate-y-6 opacity-0'
         }`}
       >
-        <div className="flex w-full max-w-3xl flex-col gap-3 rounded-3xl border border-white/15 bg-[#0a1024]/72 p-3.5 backdrop-blur-2xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.85)] sm:p-4">
+        {mode === 'mix' ? (
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/25 bg-[#0a1024]/70 px-2.5 py-1 text-[11px] font-medium text-violet-100 backdrop-blur-xl sm:hidden">
+            <Sparkles className="h-3 w-3 shrink-0 text-violet-300" />
+            <span>
+              {dict.visualizer.modes.mix} · {dict.visualizer.modes[activeMixScene]}
+            </span>
+          </div>
+        ) : null}
+
+        <div className="flex w-full max-w-3xl flex-col gap-2.5 rounded-3xl border border-white/15 bg-[#0a1024]/72 p-2.5 backdrop-blur-2xl shadow-[0_20px_60px_-15px_rgba(0,0,0,0.85)] sm:gap-3 sm:p-4">
           {/* Mode Selector Pills */}
           <div
             role="group"
             aria-label={dict.visualizer.modeGroupAria}
-            className="flex flex-wrap items-center justify-center gap-1.5"
+            className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-center gap-1 sm:gap-1.5"
           >
             {modeList.map((modeId, index) => {
               const active = mode === modeId;
+              const shortcutKey = index === 9 ? '0' : String(index + 1);
               return (
                 <button
                   key={modeId}
@@ -736,7 +800,7 @@ export function MusicVisualizerOverlay({
                   onClick={() => selectMode(modeId)}
                   aria-pressed={active}
                   data-visualizer-mode={modeId}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-sky-400 sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs ${
                     active
                       ? 'bg-gradient-to-r from-[#3b6df6] via-violet-500 to-fuchsia-500 text-white shadow-[0_0_20px_rgba(139,92,246,0.45)]'
                       : 'border border-white/10 bg-white/5 text-slate-200/85 hover:bg-white/12 hover:text-white'
@@ -745,7 +809,7 @@ export function MusicVisualizerOverlay({
                   {renderModeIcon(modeId)}
                   <span>{dict.visualizer.modes[modeId]}</span>
                   <span className="hidden rounded bg-black/25 px-1 py-0.2 font-mono text-[10px] opacity-75 md:inline">
-                    {index + 1}
+                    {shortcutKey}
                   </span>
                 </button>
               );
@@ -753,7 +817,7 @@ export function MusicVisualizerOverlay({
           </div>
 
           {/* Controls Row: Intensity + Transport + Volume */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+          <div className="flex flex-wrap items-center justify-center gap-2 border-t border-white/10 pt-2.5 sm:justify-between sm:gap-3 sm:pt-3">
             {/* Intensity Toggle */}
             <div
               role="group"

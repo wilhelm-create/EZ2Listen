@@ -827,13 +827,19 @@ export const RO_DICTIONARY: SiteDictionary = {
     nextStation: 'Postul următor',
     modeGroupAria: 'Mod vizual al vizualizatorului',
     intensityGroupAria: 'Intensitatea animației vizualizatorului',
-    shortcutsHint: 'F Ecran complet · M Mod · 1-5 Scenă · H Zen · Space Redare/Pauză · Esc Închidere',
+    shortcutsHint:
+      'F Ecran complet · M/Shift+M Mod · 1-9,0 Scenă · H Zen · Space Redare/Pauză · Esc Închidere',
     modes: {
       mix: 'Mix automat',
       kaleidoscope: 'Caleidoscop',
       aurora: 'Auroră',
       prism: 'Prismă',
       nebula: 'Nebuloasă',
+      synthwave: 'Synthwave',
+      fluid: 'Plasmă',
+      wave: 'Valuri',
+      vortex: 'Vortex',
+      fireflies: 'Licurici',
     },
     intensities: {
       calm: 'Calm',

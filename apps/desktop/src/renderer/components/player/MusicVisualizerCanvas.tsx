@@ -4,6 +4,7 @@ import {
   type AudioReactiveMetrics,
   type VisualizerModeId,
   type VisualizerPalette,
+  type VisualizerSceneId,
 } from '@ez2listen/core';
 import { getDesktopAudioEngine } from '../../audio/audio-engine';
 
@@ -20,6 +21,7 @@ export interface MusicVisualizerCanvasProps {
   accentTertiary?: string;
   className?: string;
   onMetrics?: (metrics: AudioReactiveMetrics) => void;
+  onActiveMixSceneChange?: (scene: VisualizerSceneId) => void;
 }
 
 function resolvePalette(
@@ -59,6 +61,7 @@ export function MusicVisualizerCanvas({
   accentTertiary,
   className = '',
   onMetrics,
+  onActiveMixSceneChange,
 }: MusicVisualizerCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<MusicVisualizerEngine | null>(null);
@@ -77,6 +80,7 @@ export function MusicVisualizerCanvas({
     palette,
     reducedMotion,
     onMetrics,
+    onActiveMixSceneChange,
   });
 
   useEffect(() => {
@@ -87,8 +91,9 @@ export function MusicVisualizerCanvas({
       palette,
       reducedMotion,
       onMetrics,
+      onActiveMixSceneChange,
     };
-  }, [isPlaying, mode, intensity, palette, reducedMotion, onMetrics]);
+  }, [isPlaying, mode, intensity, palette, reducedMotion, onMetrics, onActiveMixSceneChange]);
 
   // Listen to OS prefers-reduced-motion changes
   useEffect(() => {
@@ -169,6 +174,7 @@ export function MusicVisualizerCanvas({
     let rafId = 0;
     let lastTimestamp = 0;
     let lastMetricsEmit = 0;
+    let lastActiveMixScene: VisualizerSceneId | null = null;
 
     const renderFrame = (timestamp: number) => {
       const dtSec =
@@ -193,6 +199,14 @@ export function MusicVisualizerCanvas({
         intensity: cfg.intensity,
         reducedMotion: cfg.reducedMotion,
       });
+
+      if (cfg.onActiveMixSceneChange) {
+        const activeMixScene = visualEngine.getActiveMixScene();
+        if (activeMixScene !== lastActiveMixScene) {
+          lastActiveMixScene = activeMixScene;
+          cfg.onActiveMixSceneChange(activeMixScene);
+        }
+      }
 
       if (cfg.onMetrics && timestamp - lastMetricsEmit >= 180) {
         lastMetricsEmit = timestamp;

@@ -78,6 +78,7 @@ export {
 } from './offline-packs';
 export {
   VISUALIZER_MODES,
+  MIX_SCENE_ORDER,
   extractAudioMetrics,
   MusicVisualizerEngine,
   type VisualizerModeId,

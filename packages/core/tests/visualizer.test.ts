@@ -1,10 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
+  MIX_SCENE_ORDER,
   MusicVisualizerEngine,
   VISUALIZER_MODES,
   extractAudioMetrics,
   type AudioReactiveMetrics,
   type VisualizerModeId,
+  type VisualizerSceneId,
 } from '../src/index';
 
 interface MockCanvasBundle {
@@ -41,8 +43,9 @@ function createMockCanvas2D(options?: { omitGradients?: boolean }): MockCanvasBu
     fillsByComposite: {} as Record<string, number>,
   };
 
+  const noop = () => undefined;
   const makeGradient = () => ({
-    addColorStop: vi.fn(),
+    addColorStop: noop,
   });
 
   const ctxObj: Record<string, unknown> = {
@@ -51,53 +54,53 @@ function createMockCanvas2D(options?: { omitGradients?: boolean }): MockCanvasBu
     lineWidth: 1,
     globalAlpha: 1,
     globalCompositeOperation: 'source-over',
-    save: vi.fn(() => {
+    save: () => {
       counts.save += 1;
-    }),
-    restore: vi.fn(() => {
+    },
+    restore: () => {
       counts.restore += 1;
-    }),
-    translate: vi.fn(),
-    rotate: vi.fn(),
-    scale: vi.fn(),
-    fillRect: vi.fn(() => {
+    },
+    translate: noop,
+    rotate: noop,
+    scale: noop,
+    fillRect: () => {
       counts.fillRect += 1;
-    }),
-    clearRect: vi.fn(),
-    beginPath: vi.fn(() => {
+    },
+    clearRect: noop,
+    beginPath: () => {
       counts.beginPath += 1;
-    }),
-    closePath: vi.fn(),
-    moveTo: vi.fn(),
-    lineTo: vi.fn(),
-    arc: vi.fn(() => {
+    },
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    arc: () => {
       counts.arc += 1;
-    }),
-    bezierCurveTo: vi.fn(() => {
+    },
+    bezierCurveTo: () => {
       counts.bezierCurveTo += 1;
-    }),
-    quadraticCurveTo: vi.fn(() => {
+    },
+    quadraticCurveTo: () => {
       counts.quadraticCurveTo += 1;
-    }),
-    fill: vi.fn(() => {
+    },
+    fill: () => {
       counts.fill += 1;
       const op = String(ctxObj.globalCompositeOperation);
       counts.fillsByComposite[op] = (counts.fillsByComposite[op] ?? 0) + 1;
-    }),
-    stroke: vi.fn(() => {
+    },
+    stroke: () => {
       counts.stroke += 1;
-    }),
+    },
   };
 
   if (!options?.omitGradients) {
-    ctxObj.createRadialGradient = vi.fn(() => {
+    ctxObj.createRadialGradient = () => {
       counts.createRadialGradient += 1;
       return makeGradient();
-    });
-    ctxObj.createLinearGradient = vi.fn(() => {
+    };
+    ctxObj.createLinearGradient = () => {
       counts.createLinearGradient += 1;
       return makeGradient();
-    });
+    };
   }
 
   return {
@@ -124,9 +127,32 @@ function expectValidMetrics(metrics: AudioReactiveMetrics): void {
 }
 
 describe('VISUALIZER_MODES', () => {
-  it('exposes all five modes with complete metadata', () => {
+  it('exposes all ten modes with complete metadata and includes all nine scenes in MIX_SCENE_ORDER', () => {
+    expect(VISUALIZER_MODES).toHaveLength(10);
     const ids = VISUALIZER_MODES.map((mode) => mode.id);
-    expect(ids).toEqual(['mix', 'kaleidoscope', 'aurora', 'prism', 'nebula']);
+    expect(ids).toEqual([
+      'mix',
+      'kaleidoscope',
+      'aurora',
+      'prism',
+      'nebula',
+      'synthwave',
+      'fluid',
+      'wave',
+      'vortex',
+      'fireflies',
+    ]);
+    expect(MIX_SCENE_ORDER).toEqual([
+      'kaleidoscope',
+      'aurora',
+      'prism',
+      'nebula',
+      'synthwave',
+      'fluid',
+      'wave',
+      'vortex',
+      'fireflies',
+    ]);
 
     for (const mode of VISUALIZER_MODES) {
       expect(mode.name.trim().length).toBeGreaterThan(0);
@@ -228,7 +254,19 @@ describe('extractAudioMetrics', () => {
 });
 
 describe('MusicVisualizerEngine', () => {
-  const allModes: VisualizerModeId[] = ['mix', 'kaleidoscope', 'aurora', 'prism', 'nebula'];
+  const allModes: VisualizerModeId[] = [
+    'mix',
+    'kaleidoscope',
+    'aurora',
+    'prism',
+    'nebula',
+    'synthwave',
+    'fluid',
+    'wave',
+    'vortex',
+    'fireflies',
+  ];
+  const newScenes: VisualizerSceneId[] = ['synthwave', 'fluid', 'wave', 'vortex', 'fireflies'];
 
   it.each(allModes)('renders %s mode cleanly with balanced canvas state', (mode) => {
     const engine = new MusicVisualizerEngine();
@@ -258,7 +296,54 @@ describe('MusicVisualizerEngine', () => {
     expect(counts.save).toBe(counts.restore);
   });
 
-  it('cycles smoothly through all scenes in mix mode over simulated time including crossfades', () => {
+  it.each(newScenes)('renders %s cleanly under Vivid 1.35, reducedMotion, fallback audio, and zero-size safety', (scene) => {
+    const engine = new MusicVisualizerEngine();
+    const { ctx, counts } = createMockCanvas2D();
+    const punchyBins = createFftBins(64, (i) => (i < 12 ? 245 : i > 40 ? 225 : 155));
+
+    // Zero-size safety guard
+    const zeroMetrics = engine.render(ctx, 0, 0, {
+      bins: punchyBins,
+      isPlaying: true,
+      dtSec: 1 / 60,
+      mode: scene,
+      intensity: 1.35,
+    });
+    expectValidMetrics(zeroMetrics);
+    expect(counts.fillRect).toBe(0);
+    expect(counts.save).toBe(0);
+
+    // Vivid 1.35 with live FFT (multiple frames to trigger ripples/shockwaves/motion)
+    for (let frame = 0; frame < 12; frame += 1) {
+      const m = engine.render(ctx, 1280, 720, {
+        bins: frame % 4 === 0 ? punchyBins : createFftBins(64, () => 45),
+        isPlaying: true,
+        dtSec: 1 / 30,
+        mode: scene,
+        intensity: 1.35,
+      });
+      expectValidMetrics(m);
+    }
+
+    // Fallback synthesis (null bins) + reducedMotion
+    for (let frame = 0; frame < 6; frame += 1) {
+      const m = engine.render(ctx, 1280, 720, {
+        bins: null,
+        isPlaying: true,
+        dtSec: 1 / 30,
+        mode: scene,
+        intensity: 1.0,
+        reducedMotion: true,
+      });
+      expectValidMetrics(m);
+      expect(m.isLiveFft).toBe(false);
+    }
+
+    expect(counts.fill + counts.stroke).toBeGreaterThan(40);
+    expect(counts.save).toBe(counts.restore);
+  });
+
+  it('cycles smoothly through all nine scenes in mix mode over simulated time including crossfades', () => {
     const engine = new MusicVisualizerEngine();
     const { ctx, counts } = createMockCanvas2D();
     const bins = createFftBins(64, (i) => (i < 8 ? 220 : 80));
@@ -266,8 +351,8 @@ describe('MusicVisualizerEngine', () => {
     const visitedScenes = new Set<string>();
     const orderedTransitions: string[] = [];
 
-    // Simulate 80 seconds at 10fps (dtSec clamped to 0.1s per step -> 800 frames)
-    for (let step = 0; step < 800; step += 1) {
+    // 9 scenes * 18s = 162s full cycle; simulate 175s at 10fps (dtSec 0.1s -> 1750 frames)
+    for (let step = 0; step < 1750; step += 1) {
       engine.render(ctx, 800, 450, {
         bins,
         isPlaying: true,
@@ -281,12 +366,17 @@ describe('MusicVisualizerEngine', () => {
       }
     }
 
-    expect(visitedScenes).toEqual(new Set(['kaleidoscope', 'aurora', 'prism', 'nebula']));
-    expect(orderedTransitions.slice(0, 5)).toEqual([
+    expect(visitedScenes).toEqual(new Set(MIX_SCENE_ORDER));
+    expect(orderedTransitions.slice(0, 10)).toEqual([
       'kaleidoscope',
       'aurora',
       'prism',
       'nebula',
+      'synthwave',
+      'fluid',
+      'wave',
+      'vortex',
+      'fireflies',
       'kaleidoscope',
     ]);
     expect(counts.save).toBe(counts.restore);
@@ -409,20 +499,43 @@ describe('MusicVisualizerEngine', () => {
   });
 
   it('uses screen/source-over for broad fills to prevent additive white blowout even at vivid intensity', () => {
-    const bins = createFftBins(64, () => 240);
+    const quietBins = createFftBins(64, () => 20);
+    const loudBins = createFftBins(64, () => 240);
 
-    for (const mode of ['aurora', 'prism', 'nebula'] as const) {
+    const zeroLighterFillModes: VisualizerSceneId[] = [
+      'aurora',
+      'prism',
+      'nebula',
+      'synthwave',
+      'fluid',
+      'wave',
+      'vortex',
+      'fireflies',
+    ];
+
+    for (const mode of zeroLighterFillModes) {
       const engine = new MusicVisualizerEngine();
       const { ctx, counts } = createMockCanvas2D();
+      // Run multiple frames including a quiet->loud beat transient so shockwaves & ripples trigger
       engine.render(ctx, 1280, 720, {
-        bins,
+        bins: quietBins,
         isPlaying: true,
         dtSec: 1 / 60,
         mode,
         intensity: 1.35,
       });
+      for (let frame = 0; frame < 4; frame += 1) {
+        engine.render(ctx, 1280, 720, {
+          bins: loudBins,
+          isPlaying: true,
+          dtSec: 1 / 60,
+          mode,
+          intensity: 1.35,
+        });
+      }
       expect(counts.fillsByComposite.lighter ?? 0).toBe(0);
       expect((counts.fillsByComposite.screen ?? 0) + (counts.fillsByComposite['source-over'] ?? 0)).toBeGreaterThan(0);
+      expect(counts.save).toBe(counts.restore);
     }
 
     // Kaleidoscope uses screen/source-over for all broad petals, ribbons, prisms & iris backing,
@@ -430,7 +543,7 @@ describe('MusicVisualizerEngine', () => {
     const kalEngine = new MusicVisualizerEngine();
     const kalCanvas = createMockCanvas2D();
     kalEngine.render(kalCanvas.ctx, 1280, 720, {
-      bins,
+      bins: loudBins,
       isPlaying: true,
       dtSec: 1 / 60,
       mode: 'kaleidoscope',

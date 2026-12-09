@@ -817,13 +817,19 @@ export const EN_DICTIONARY: SiteDictionary = {
     nextStation: 'Next station',
     modeGroupAria: 'Visualizer visual mode',
     intensityGroupAria: 'Visualizer motion intensity',
-    shortcutsHint: 'F Fullscreen · M Mode · 1-5 Scene · H Zen · Space Play/Pause · Esc Close',
+    shortcutsHint:
+      'F Fullscreen · M/Shift+M Mode · 1-9,0 Scene · H Zen · Space Play/Pause · Esc Close',
     modes: {
       mix: 'Auto Mix',
       kaleidoscope: 'Kaleidoscope',
       aurora: 'Aurora',
       prism: 'Prism',
       nebula: 'Nebula',
+      synthwave: 'Synthwave',
+      fluid: 'Plasma',
+      wave: 'Waves',
+      vortex: 'Vortex',
+      fireflies: 'Fireflies',
     },
     intensities: {
       calm: 'Calm',

@@ -818,13 +818,19 @@ export const DE_DICTIONARY: SiteDictionary = {
     nextStation: 'Nächster Sender',
     modeGroupAria: 'Visueller Modus des Visualisierers',
     intensityGroupAria: 'Bewegungsintensität des Visualisierers',
-    shortcutsHint: 'F Vollbild · M Modus · 1-5 Szene · H Zen · Leertaste Wiedergabe/Pause · Esc Schließen',
+    shortcutsHint:
+      'F Vollbild · M/Shift+M Modus · 1-9,0 Szene · H Zen · Leertaste Wiedergabe/Pause · Esc Schließen',
     modes: {
       mix: 'Auto-Mix',
       kaleidoscope: 'Kaleidoskop',
       aurora: 'Aurora',
       prism: 'Prisma',
       nebula: 'Nebel',
+      synthwave: 'Synthwave',
+      fluid: 'Plasma',
+      wave: 'Wellen',
+      vortex: 'Vortex',
+      fireflies: 'Glühwürmchen',
     },
     intensities: {
       calm: 'Ruhig',
