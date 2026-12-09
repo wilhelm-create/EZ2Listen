@@ -110,14 +110,14 @@ export function MultiSourcesView() {
   return (
     <section className="flex h-full flex-col gap-5 overflow-y-auto p-6">
       <header>
-        <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-blue-400/30 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-300">
+        <div className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6]/12 px-2.5 py-0.5 text-[11px] font-medium text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
           <ShieldCheck className="h-3 w-3" />
           Verified Zero-Ad &amp; Lobby-Safe Sources
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-100">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
           Multi-Source Radio &amp; Soundscapes
         </h1>
-        <p className="mt-1 text-xs text-slate-400">
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           Radio Paradise &amp; Rondo Classic FLAC, FluxFM 320k, SomaFM, FIP, Radio Swiss, KEXP,
           WQXR, Dublab, NTS, Nightride FM, Romania RO, procedural Soundscapes, and custom streams.
         </p>
@@ -132,10 +132,10 @@ export function MultiSourcesView() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                 active
-                  ? 'bg-blue-500 text-white shadow-sm shadow-blue-500/30'
-                  : 'border border-slate-800 bg-slate-900/70 text-slate-300 hover:border-blue-400/40 hover:text-white'
+                  ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                  : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90'
               }`}
             >
               {item.label}
@@ -148,14 +148,14 @@ export function MultiSourcesView() {
       {tab === 'custom' && (
         <form
           onSubmit={(e) => void handleAddCustom(e)}
-          className="mica-panel grid gap-3 rounded-2xl p-4 md:grid-cols-4"
+          className="apple-glass-card grid gap-3 rounded-3xl p-4 md:grid-cols-4"
         >
           <input
             type="text"
             value={customName}
             onChange={(e) => setCustomName(e.target.value)}
             placeholder="Station name (e.g. Studio Jazz)"
-            className="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-100 placeholder-slate-400 outline-none focus:border-blue-500"
+            className="rounded-xl border border-slate-900/10 bg-white/75 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-[#3b6df6] dark:border-white/10 dark:bg-slate-900/70 dark:text-slate-100 dark:focus:border-sky-400"
           />
           <input
             type="url"
@@ -163,12 +163,12 @@ export function MultiSourcesView() {
             value={customUrl}
             onChange={(e) => setCustomUrl(e.target.value)}
             placeholder="https://stream.example.com/live.mp3 or .m3u/.pls"
-            className="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-100 placeholder-slate-400 outline-none focus:border-blue-500 md:col-span-2"
+            className="rounded-xl border border-slate-900/10 bg-white/75 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-[#3b6df6] dark:border-white/10 dark:bg-slate-900/70 dark:text-slate-100 dark:focus:border-sky-400 md:col-span-2"
           />
           <button
             type="submit"
             disabled={submitting}
-            className="flex items-center justify-center gap-1.5 rounded-xl bg-blue-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-400 disabled:opacity-50"
+            className="flex items-center justify-center gap-1.5 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#2b5ce6] disabled:opacity-50"
           >
             <Plus className="h-4 w-4" />
             {submitting ? 'Adding...' : 'Add Stream'}
@@ -178,16 +178,16 @@ export function MultiSourcesView() {
             value={customTags}
             onChange={(e) => setCustomTags(e.target.value)}
             placeholder="Optional tags (comma-separated: jazz, chill, hi-fi)"
-            className="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-100 placeholder-slate-400 outline-none focus:border-blue-500 md:col-span-4"
+            className="rounded-xl border border-slate-900/10 bg-white/75 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-[#3b6df6] dark:border-white/10 dark:bg-slate-900/70 dark:text-slate-100 dark:focus:border-sky-400 md:col-span-4"
           />
         </form>
       )}
 
       {/* Station Grid */}
       {filtered.length === 0 ? (
-        <div className="mica-panel rounded-2xl p-8 text-center">
-          <p className="text-sm font-medium text-slate-200">No stations in this source yet.</p>
-          <p className="mt-1 text-xs text-slate-400">
+        <div className="apple-glass-card rounded-3xl p-8 text-center">
+          <p className="text-sm font-medium text-slate-800 dark:text-slate-200">No stations in this source yet.</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Add a custom .m3u, .pls, or direct stream URL above, or switch to another provider tab.
           </p>
         </div>
@@ -200,15 +200,13 @@ export function MultiSourcesView() {
             return (
               <div
                 key={station.id}
-                className={`mica-panel flex flex-col justify-between rounded-2xl p-4 transition ${
-                  isActive
-                    ? 'border-blue-400/70 bg-blue-500/15'
-                    : 'hover:border-blue-400/35 hover:bg-slate-900/80'
+                className={`apple-glass-card flex flex-col justify-between rounded-3xl p-4 transition hover:-translate-y-0.5 hover:shadow-md ${
+                  isActive ? 'ring-2 ring-[#3b6df6]/55 dark:ring-sky-400/55' : ''
                 }`}
               >
                 <div>
                   <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-800/80 px-2 py-0.5 text-[10px] font-medium text-blue-300">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6]/10 px-2 py-0.5 text-[10px] font-medium text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
                       {station.providerId === 'soundscape' ? (
                         <Waves className="h-3 w-3" />
                       ) : (
@@ -217,13 +215,13 @@ export function MultiSourcesView() {
                       {meta?.name ?? station.providerId}
                     </span>
                     {station.lobbySafe && (
-                      <span className="rounded-full border border-sky-400/30 bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                      <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-[#3b6df6] dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-300">
                         Lobby Safe
                       </span>
                     )}
                   </div>
-                  <h3 className="text-sm font-semibold text-slate-100">{station.name}</h3>
-                  <p className="mt-1 line-clamp-2 text-xs text-slate-400">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{station.name}</h3>
+                  <p className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
                     {station.description || meta?.description}
                   </p>
                 </div>
@@ -233,13 +231,13 @@ export function MultiSourcesView() {
                     <button
                       type="button"
                       onClick={() => void playStation(station)}
-                      className="flex items-center gap-1.5 rounded-xl bg-blue-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-400"
+                      className="flex items-center gap-1.5 rounded-full bg-[#3b6df6] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2b5ce6]"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       {isActive ? 'Playing' : 'Play'}
                     </button>
                     {station.streams[0]?.codec && (
-                      <span className="rounded-lg bg-slate-900/90 px-2 py-1 text-[10px] font-mono text-slate-300">
+                      <span className="rounded-lg bg-slate-900/5 px-2 py-1 font-mono text-[10px] text-slate-700 dark:bg-slate-900/90 dark:text-slate-300">
                         {station.streams[0].codec}
                       </span>
                     )}
@@ -251,10 +249,10 @@ export function MultiSourcesView() {
                       void (isPinned ? unpinStation(station.id) : pinStation(station))
                     }
                     aria-label={isPinned ? `Unpin ${station.name}` : `Pin ${station.name}`}
-                    className={`rounded-lg p-1.5 transition ${
+                    className={`rounded-xl p-1.5 transition ${
                       isPinned
-                        ? 'bg-blue-500/25 text-blue-300'
-                        : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+                        ? 'bg-[#3b6df6]/15 text-[#3b6df6] dark:bg-sky-400/20 dark:text-sky-300'
+                        : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-slate-100'
                     }`}
                   >
                     <Pin className="h-3.5 w-3.5" />

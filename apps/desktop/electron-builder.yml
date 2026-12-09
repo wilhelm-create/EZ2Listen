@@ -2,6 +2,7 @@ appId: com.ez2listen.app
 productName: EZ2Listen
 electronVersion: 35.7.5
 electronDist: ../../node_modules/electron/dist
+npmRebuild: false
 directories:
   buildResources: build
   output: dist

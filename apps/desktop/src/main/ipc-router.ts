@@ -412,8 +412,8 @@ export function registerIpcRouter(deps: IpcRouterDeps): () => void {
     if (!deps.updateChecker) {
       return {
         status: 'up-to-date',
-        currentVersion: '1.0.0',
-        latestVersion: '1.0.0',
+        currentVersion: '1.1.0',
+        latestVersion: '1.1.0',
         releaseUrl: 'https://github.com/wilhelm-create/EZ2Listen/releases/latest',
         downloadUrl: null,
         releaseNotes: null,

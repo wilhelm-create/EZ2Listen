@@ -62,7 +62,7 @@ export function SettingsView() {
     };
   }, []);
 
-  const currentVersion = updateInfo?.currentVersion ?? '1.0.0';
+  const currentVersion = updateInfo?.currentVersion ?? '1.1.0';
   const hasUpdate = updateInfo?.status === 'update-available' && Boolean(updateInfo.latestVersion);
 
   return (

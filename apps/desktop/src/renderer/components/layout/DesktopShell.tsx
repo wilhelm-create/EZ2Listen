@@ -43,6 +43,7 @@ import {
   isMoreGenreCategory,
   type CategoryDef,
   type CategoryId,
+  type MoreGenreGroup,
   type PrimaryCategoryId,
 } from '../../lib/categories';
 import { PlayerBar } from '../player/PlayerBar';
@@ -180,35 +181,30 @@ function StationArtworkTile({
   );
 }
 
-function MoreGenresDropdown({
+function MoreGenresPicker({
   selectedCategoryId,
   onSelectCategory,
+  onSearchBandOrStation,
 }: {
   selectedCategoryId: CategoryId | null;
   onSelectCategory: (categoryId: CategoryId) => void;
+  onSearchBandOrStation?: (query: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [filterText, setFilterText] = useState('');
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [activeGroup, setActiveGroup] = useState<MoreGenreGroup | 'ALL'>('ALL');
 
   useEffect(() => {
     if (!open) return;
 
-    const handlePointerDown = (event: MouseEvent): void => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') {
         setOpen(false);
       }
     };
 
-    document.addEventListener('mousedown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [open]);
@@ -218,30 +214,35 @@ function MoreGenresDropdown({
     [selectedCategoryId]
   );
 
-  const groupedGenres = useMemo(() => {
+  const visibleGenres = useMemo(() => {
     const q = filterText.trim().toLowerCase();
-    return MORE_GENRE_GROUPS.map((group) => {
-      const items = MORE_GENRE_CATEGORIES.filter((genre) => {
-        if (genre.group !== group) return false;
-        if (!q) return true;
+    return MORE_GENRE_CATEGORIES.filter((genre) => {
+      if (q) {
         return (
           genre.title.toLowerCase().includes(q) ||
           genre.subtitle.toLowerCase().includes(q) ||
           (genre.radioBrowserTag?.toLowerCase().includes(q) ?? false) ||
           (genre.keywords?.some((kw) => kw.toLowerCase().includes(q)) ?? false)
         );
-      });
-      return { group, items };
-    }).filter((entry) => entry.items.length > 0);
-  }, [filterText]);
+      }
+      if (activeGroup !== 'ALL' && genre.group !== activeGroup) {
+        return false;
+      }
+      return true;
+    });
+  }, [filterText, activeGroup]);
+
+  const handleClose = (): void => {
+    setOpen(false);
+  };
 
   return (
-    <div ref={containerRef} className="relative">
+    <>
       <button
         type="button"
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => setOpen(true)}
         className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#3b6df6] ${
           activeMoreGenre
             ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
@@ -258,70 +259,178 @@ function MoreGenresDropdown({
         >
           {MORE_GENRE_CATEGORIES.length}
         </span>
-        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <ChevronDown className="h-3.5 w-3.5" />
       </button>
 
       {open ? (
         <div
-          role="menu"
+          role="dialog"
+          aria-modal="true"
           aria-label="More music genres"
-          className="apple-glass absolute right-0 z-40 mt-2 w-[min(86vw,34rem)] rounded-3xl p-4 shadow-2xl"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              handleClose();
+            }
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-md dark:bg-slate-950/65"
         >
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              type="search"
-              value={filterText}
-              onChange={(event) => setFilterText(event.target.value)}
-              placeholder="Filter genres (e.g. Tango, Blues, 80s)..."
-              aria-label="Filter genres"
-              autoFocus
-              className="w-full rounded-full border border-slate-900/10 bg-white/85 py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:border-white/15 dark:bg-slate-900/80 dark:text-slate-100"
-            />
-          </div>
+          <div className="apple-glass flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-[28px] shadow-2xl">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between gap-4 border-b border-slate-900/8 px-5 py-4 dark:border-white/10">
+              <div>
+                <h2 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
+                  More Genres
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {MORE_GENRE_CATEGORIES.length} global music genres · live radio directory
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Close genres"
+                className="apple-glass-pill rounded-full p-2 text-slate-500 transition hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
-          <div className="mt-3 max-h-72 space-y-3.5 overflow-y-auto pr-1">
-            {groupedGenres.length === 0 ? (
-              <p className="py-4 text-center text-xs text-slate-500 dark:text-slate-400">
-                No genre matches &ldquo;{filterText}&rdquo; — try the search bar to discover any station.
-              </p>
-            ) : (
-              groupedGenres.map(({ group, items }) => (
-                <div key={group}>
-                  <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {group}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {items.map((genre) => {
-                      const isSelected = selectedCategoryId === genre.id;
-                      return (
-                        <button
-                          key={genre.id}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            onSelectCategory(genre.id);
-                            setOpen(false);
-                            setFilterText('');
-                          }}
-                          className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                            isSelected
-                              ? 'bg-[#3b6df6] text-white shadow-sm'
-                              : 'border border-slate-900/10 bg-white/80 text-slate-700 hover:border-[#3b6df6]/40 hover:bg-white hover:text-[#3b6df6] dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-sky-400/40 dark:hover:bg-slate-800 dark:hover:text-sky-300'
-                          }`}
-                        >
-                          {genre.title}
-                        </button>
-                      );
-                    })}
-                  </div>
+            {/* Spotlight Search + Group Filter Pills */}
+            <div className="space-y-3 border-b border-slate-900/8 px-5 py-3.5 dark:border-white/10">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={filterText}
+                  onChange={(event) => setFilterText(event.target.value)}
+                  placeholder="Search genres — Tango, Salsa, Blues, 80s..."
+                  aria-label="Filter genres"
+                  autoFocus
+                  className="w-full rounded-2xl border border-slate-900/10 bg-white/85 py-2.5 pl-10 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3b6df6] focus:outline-none dark:border-white/12 dark:bg-slate-900/75 dark:text-slate-100 dark:focus:border-sky-400"
+                />
+                {filterText ? (
+                  <button
+                    type="button"
+                    onClick={() => setFilterText('')}
+                    aria-label="Clear genre filter"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </div>
+
+              {!filterText.trim() ? (
+                <div
+                  role="tablist"
+                  aria-label="Genre groups"
+                  className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeGroup === 'ALL'}
+                    onClick={() => setActiveGroup('ALL')}
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      activeGroup === 'ALL'
+                        ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                        : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white'
+                    }`}
+                  >
+                    All
+                  </button>
+                  {MORE_GENRE_GROUPS.map((group) => {
+                    const isSelected = activeGroup === group;
+                    return (
+                      <button
+                        key={group}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        onClick={() => setActiveGroup(group)}
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          isSelected
+                            ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                            : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white'
+                        }`}
+                      >
+                        {group}
+                      </button>
+                    );
+                  })}
                 </div>
-              ))
-            )}
+              ) : null}
+            </div>
+
+            {/* Rich Genre Card Grid */}
+            <div className="flex-1 overflow-y-auto p-5">
+              {visibleGenres.length === 0 ? (
+                <div className="py-10 text-center">
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    No genre matches &ldquo;{filterText}&rdquo;
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Search live radio stations &amp; bands worldwide instead.
+                  </p>
+                  {onSearchBandOrStation && filterText.trim().length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const q = filterText.trim();
+                        onSearchBandOrStation(q);
+                        setOpen(false);
+                        setFilterText('');
+                      }}
+                      className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+                    >
+                      <Search className="h-3.5 w-3.5" />
+                      <span>Search live stations &amp; bands for &ldquo;{filterText.trim()}&rdquo;</span>
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3">
+                  {visibleGenres.map((genre) => {
+                    const isSelected = selectedCategoryId === genre.id;
+                    return (
+                      <button
+                        key={genre.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectCategory(genre.id);
+                          setOpen(false);
+                          setFilterText('');
+                        }}
+                        className={`apple-glass-card group flex items-center gap-3 rounded-2xl p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-[#3b6df6] ${
+                          isSelected
+                            ? 'ring-2 ring-[#3b6df6] dark:ring-sky-400'
+                            : ''
+                        }`}
+                      >
+                        <div
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-sm transition-transform duration-150 group-hover:scale-105"
+                          style={{ background: genre.iconBgCss }}
+                        >
+                          <Music2 className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                            {genre.title}
+                          </p>
+                          <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                            {genre.subtitle}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -590,9 +699,13 @@ function DiscoverHomeView() {
               <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Browse by Category
               </h2>
-              <MoreGenresDropdown
+              <MoreGenresPicker
                 selectedCategoryId={selectedCategoryId}
                 onSelectCategory={(id) => handleSelectCategory(id)}
+                onSearchBandOrStation={(q) => {
+                  setSelectedCategoryId(null);
+                  setSearchQuery(q);
+                }}
               />
             </div>
 
@@ -733,9 +846,13 @@ function DiscoverHomeView() {
                   );
                 })}
               </div>
-              <MoreGenresDropdown
+              <MoreGenresPicker
                 selectedCategoryId={selectedCategoryId}
                 onSelectCategory={(id) => handleSelectCategory(id)}
+                onSearchBandOrStation={(q) => {
+                  setSelectedCategoryId(null);
+                  setSearchQuery(q);
+                }}
               />
             </div>
           ) : null}
@@ -896,7 +1013,12 @@ export function DesktopAppRoot() {
     return <AmbientFullscreenView />;
   }
 
-  const isLightTheme = settings.theme === 'light';
+  const prefersDark =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true;
+  const isDarkTheme = settings.theme === 'dark' || (settings.theme === 'system' && prefersDark);
+  const isLightTheme = !isDarkTheme;
   const hasUpdate = updateInfo?.status === 'update-available' && Boolean(updateInfo.latestVersion);
 
   const handleToggleTheme = () => {

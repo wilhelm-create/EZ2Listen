@@ -17,4 +17,4 @@ function runStep(args) {
 }
 
 runStep(['electron-vite', 'build']);
-runStep(['electron-builder', '--win']);
+runStep(['electron-builder', '--win', '--publish', 'never']);

@@ -300,8 +300,9 @@ describe('Renderer UI components', () => {
       // Category-first UI & More Genres (Tango)
       expect(screen.getByText('Browse by Category')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: /More Genres/i }));
+      expect(screen.getByRole('dialog', { name: 'More music genres' })).toBeTruthy();
       fireEvent.change(screen.getByLabelText('Filter genres'), { target: { value: 'tango' } });
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Tango' }));
+      fireEvent.click(screen.getByRole('button', { name: /Tango/i }));
 
       await waitFor(() => {
         expect(searchStationsMock).toHaveBeenCalledWith('tango', {

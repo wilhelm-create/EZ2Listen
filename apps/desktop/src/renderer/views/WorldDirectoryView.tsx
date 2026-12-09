@@ -91,14 +91,14 @@ export function WorldDirectoryView() {
     <section className="flex h-full flex-col gap-5 overflow-y-auto p-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-blue-400/30 bg-blue-500/15 px-2.5 py-0.5 text-[11px] font-medium text-blue-300">
+          <div className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6]/12 px-2.5 py-0.5 text-[11px] font-medium text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
             <Sparkles className="h-3 w-3" />
             Verified Zero-Ad · Direct-Origin Hi-Fi &amp; Offline Soundscapes
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-100">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             Hi-Res FLAC &amp; World Directory
           </h1>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Radio Paradise &amp; Rondo Classic FLAC, FluxFM 320k, Travel &amp; Sleep Soundscapes,
             SomaFM, FIP, Radio Swiss, KEXP, WQXR, Dublab, Radio Browser, and Custom URLs.
           </p>
@@ -112,7 +112,7 @@ export function WorldDirectoryView() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search FLAC, KEXP, jazz, sleep, RO..."
             aria-label="Search Hi-Res FLAC and World Directory"
-            className="w-full rounded-xl border border-slate-800 bg-slate-900/80 py-2 pl-9 pr-3 text-xs text-slate-100 placeholder-slate-400 outline-none transition focus:border-blue-500"
+            className="apple-glass-pill w-full rounded-full py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100"
           />
         </div>
       </header>
@@ -126,10 +126,10 @@ export function WorldDirectoryView() {
               key={cat.id}
               type="button"
               onClick={() => setCategory(cat.id)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                 active
-                  ? 'bg-blue-500 text-white shadow-sm shadow-blue-500/30'
-                  : 'border border-slate-800 bg-slate-900/70 text-slate-300 hover:border-blue-400/40 hover:text-white'
+                  ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                  : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90'
               }`}
             >
               {cat.label}
@@ -139,16 +139,16 @@ export function WorldDirectoryView() {
       </div>
 
       {loadingStations ? (
-        <div className="flex flex-1 items-center justify-center gap-2 text-sm text-slate-400">
-          <Disc3 className="h-5 w-5 animate-spin text-blue-400" />
+        <div className="flex flex-1 items-center justify-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+          <Disc3 className="h-5 w-5 animate-spin text-[#3b6df6] dark:text-sky-400" />
           Loading World Directory...
         </div>
       ) : filtered.length === 0 ? (
-        <div className="mica-panel rounded-2xl p-8 text-center">
-          <p className="text-sm font-medium text-slate-200">
+        <div className="apple-glass-card rounded-3xl p-8 text-center">
+          <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
             No stations match &ldquo;{query}&rdquo; in this category.
           </p>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             Try switching to &ldquo;All World Stations&rdquo; or clearing your search query.
           </p>
         </div>
@@ -162,15 +162,13 @@ export function WorldDirectoryView() {
             return (
               <div
                 key={station.id}
-                className={`mica-panel group flex flex-col justify-between rounded-2xl p-4 transition ${
-                  isActive
-                    ? 'border-blue-400/70 bg-blue-500/15'
-                    : 'hover:border-blue-400/35 hover:bg-slate-900/80'
+                className={`apple-glass-card group flex flex-col justify-between rounded-3xl p-4 transition hover:-translate-y-0.5 hover:shadow-md ${
+                  isActive ? 'ring-2 ring-[#3b6df6]/55 dark:ring-sky-400/55' : ''
                 }`}
               >
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-800/80 px-2 py-0.5 text-[10px] font-medium text-blue-300">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6]/10 px-2 py-0.5 text-[10px] font-medium text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
                       {station.providerId === 'soundscape' ? (
                         <Waves className="h-3 w-3" />
                       ) : (
@@ -179,15 +177,15 @@ export function WorldDirectoryView() {
                       {meta?.name ?? station.providerId}
                     </span>
                     {primaryCodec && (
-                      <span className="shrink-0 rounded-full bg-blue-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-200">
+                      <span className="shrink-0 rounded-full bg-slate-900/5 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:bg-sky-500/20 dark:text-sky-200">
                         {primaryCodec}
                       </span>
                     )}
                   </div>
-                  <h3 className="line-clamp-1 text-sm font-semibold text-slate-100">
+                  <h3 className="line-clamp-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
                     {station.name}
                   </h3>
-                  <p className="mt-1 line-clamp-2 text-xs text-slate-400">
+                  <p className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
                     {station.description || station.tags.slice(0, 4).join(' · ')}
                   </p>
                 </div>
@@ -196,7 +194,7 @@ export function WorldDirectoryView() {
                   <button
                     type="button"
                     onClick={() => void playStation(station)}
-                    className="flex items-center gap-1.5 rounded-xl bg-blue-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-400"
+                    className="flex items-center gap-1.5 rounded-full bg-[#3b6df6] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2b5ce6]"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
                     {isActive ? 'Playing' : 'Play'}
@@ -208,10 +206,10 @@ export function WorldDirectoryView() {
                       void (isPinned ? unpinStation(station.id) : pinStation(station))
                     }
                     aria-label={isPinned ? `Unpin ${station.name}` : `Pin ${station.name}`}
-                    className={`rounded-lg p-1.5 transition ${
+                    className={`rounded-xl p-1.5 transition ${
                       isPinned
-                        ? 'bg-blue-500/25 text-blue-300'
-                        : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+                        ? 'bg-[#3b6df6]/15 text-[#3b6df6] dark:bg-sky-400/20 dark:text-sky-300'
+                        : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-slate-100'
                     }`}
                   >
                     <Pin className="h-3.5 w-3.5" />
