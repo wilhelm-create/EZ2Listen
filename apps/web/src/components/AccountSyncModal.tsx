@@ -16,6 +16,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { useI18n } from '../lib/i18n/context';
+import { formatTemplate, LOCALE_META } from '../lib/i18n/locales';
 import type { SyncStatus, SyncUserProfile } from '../lib/use-google-drive-sync';
 
 export interface AccountSyncModalProps {
@@ -47,11 +49,11 @@ function getUserInitials(user: SyncUserProfile): string {
   return source.slice(0, 2).toUpperCase();
 }
 
-function formatSyncTime(iso: string | null): string | null {
+function formatSyncTime(iso: string | null, intlTag: string): string | null {
   if (!iso) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return date.toLocaleTimeString(intlTag, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function AccountSyncModal({
@@ -73,6 +75,7 @@ export function AccountSyncModal({
   onImportBackup,
   onDismissAuthError,
 }: AccountSyncModalProps): React.ReactElement | null {
+  const { locale, dict } = useI18n();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -82,7 +85,7 @@ export function AccountSyncModal({
 
   if (!open) return null;
 
-  const formattedSyncTime = formatSyncTime(lastSyncedAtIso);
+  const formattedSyncTime = formatSyncTime(lastSyncedAtIso, LOCALE_META[locale].intlTag);
 
   const handleFileSelected = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0];
@@ -95,18 +98,18 @@ export function AccountSyncModal({
       if (result.ok) {
         setBackupMessage({
           type: 'ok',
-          text: 'Backup merged cleanly with your stations and liked songs.',
+          text: dict.accountModal.backupMergedOk,
         });
       } else {
         setBackupMessage({
           type: 'error',
-          text: result.error ?? 'Could not import backup file.',
+          text: result.error ?? dict.accountModal.backupImportFallbackError,
         });
       }
     } catch {
       setBackupMessage({
         type: 'error',
-        text: 'Could not read the selected file.',
+        text: dict.accountModal.backupReadError,
       });
     }
   };
@@ -125,7 +128,7 @@ export function AccountSyncModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-sm dark:bg-slate-950/65"
       role="dialog"
       aria-modal="true"
-      aria-label="Account & Google Drive Sync"
+      aria-label={dict.accountModal.dialogAria}
     >
       <div className="apple-glass max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl p-6 shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-900/10 pb-4 dark:border-white/10">
@@ -138,10 +141,10 @@ export function AccountSyncModal({
             </div>
             <div>
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                Personal Sync
+                {dict.accountModal.title}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Google Drive App Data · Zero server database
+                {dict.accountModal.subtitle}
               </p>
             </div>
           </div>
@@ -149,7 +152,7 @@ export function AccountSyncModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close account modal"
+            aria-label={dict.accountModal.closeAria}
             className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-5 w-5" />
@@ -168,7 +171,7 @@ export function AccountSyncModal({
             <button
               type="button"
               onClick={onDismissAuthError}
-              aria-label="Dismiss auth notice"
+              aria-label={dict.accountModal.dismissAuthNoticeAria}
               className="rounded-full p-0.5 hover:bg-amber-500/15"
             >
               <X className="h-3.5 w-3.5" />
@@ -209,14 +212,14 @@ export function AccountSyncModal({
           <div className="rounded-2xl border border-slate-900/8 bg-white/65 p-3 dark:border-white/10 dark:bg-slate-900/50">
             <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
               <Pin className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
-              <span>Favorite Stations</span>
+              <span>{dict.accountModal.favoriteStationsLabel}</span>
             </div>
             <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{pinnedCount}</p>
           </div>
           <div className="rounded-2xl border border-slate-900/8 bg-white/65 p-3 dark:border-white/10 dark:bg-slate-900/50">
             <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
               <Heart className="h-3.5 w-3.5 text-rose-500" />
-              <span>Liked Songs</span>
+              <span>{dict.accountModal.likedSongsLabel}</span>
             </div>
             <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{likedCount}</p>
           </div>
@@ -225,7 +228,7 @@ export function AccountSyncModal({
         {loadingSession ? (
           <div className="mt-5 flex items-center justify-center gap-2 rounded-2xl border border-slate-900/8 bg-white/50 py-6 text-xs text-slate-500 dark:border-white/10 dark:bg-slate-900/40 dark:text-slate-400">
             <Loader2 className="h-4 w-4 animate-spin text-[#3b6df6]" />
-            <span>Checking Google session...</span>
+            <span>{dict.accountModal.checkingSession}</span>
           </div>
         ) : user ? (
           /* Signed-in View */
@@ -269,22 +272,26 @@ export function AccountSyncModal({
                 {syncStatus === 'syncing' ? (
                   <>
                     <Loader2 className="h-3 w-3 animate-spin" />
-                    <span>Syncing</span>
+                    <span>{dict.accountModal.statusSyncing}</span>
                   </>
                 ) : syncStatus === 'offline' ? (
                   <>
                     <CloudOff className="h-3 w-3" />
-                    <span>Offline</span>
+                    <span>{dict.accountModal.statusOffline}</span>
                   </>
                 ) : syncStatus === 'error' ? (
                   <>
                     <AlertCircle className="h-3 w-3" />
-                    <span>Error</span>
+                    <span>{dict.accountModal.statusError}</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="h-3 w-3" />
-                    <span>{formattedSyncTime ? `Synced ${formattedSyncTime}` : 'Synced'}</span>
+                    <span>
+                      {formattedSyncTime
+                        ? formatTemplate(dict.accountModal.statusSyncedAt, { time: formattedSyncTime })
+                        : dict.accountModal.statusSynced}
+                    </span>
                   </>
                 )}
               </span>
@@ -302,7 +309,7 @@ export function AccountSyncModal({
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
                 />
-                <span>Sync Now</span>
+                <span>{dict.accountModal.syncNow}</span>
               </button>
 
               <button
@@ -314,7 +321,7 @@ export function AccountSyncModal({
                 className="apple-glass-pill inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-rose-600 disabled:opacity-60 dark:text-slate-200 dark:hover:bg-slate-800/90 dark:hover:text-rose-400"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
+                <span>{signingOut ? dict.accountModal.signingOut : dict.accountModal.signOut}</span>
               </button>
             </div>
           </div>
@@ -326,16 +333,14 @@ export function AccountSyncModal({
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
                 <div className="space-y-1.5">
                   <p className="font-semibold text-slate-900 dark:text-white">
-                    Sync favorites across all your devices for free
+                    {dict.accountModal.signedOutHeading}
                   </p>
                   <p>
-                    Your pinned radio stations, liked songs, and equalizer settings are saved inside
-                    your personal Google Drive&apos;s private{' '}
+                    {dict.accountModal.signedOutBodyPrefix}{' '}
                     <code className="font-semibold text-[#3b6df6] dark:text-sky-400">
                       appDataFolder
                     </code>
-                    . EZ2Listen cannot see any other Drive files and stores zero user data on its
-                    servers.
+                    {dict.accountModal.signedOutBodySuffix}
                   </p>
                 </div>
               </div>
@@ -365,12 +370,11 @@ export function AccountSyncModal({
                     d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
                   />
                 </svg>
-                <span>Continue with Google</span>
+                <span>{dict.accountModal.continueWithGoogle}</span>
               </button>
             ) : (
               <div className="rounded-2xl border border-slate-900/10 bg-slate-900/5 p-3 text-xs text-slate-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300">
-                Google Sign-In is not configured on this server yet. Your favorites are saved
-                locally in this browser, and you can transfer them anytime using JSON backup below.
+                {dict.accountModal.notConfiguredBanner}
               </div>
             )}
           </div>
@@ -379,7 +383,7 @@ export function AccountSyncModal({
         {/* Local JSON Backup & Restore — always available */}
         <div className="mt-5 border-t border-slate-900/10 pt-4 dark:border-white/10">
           <p className="mb-2.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-            Local Backup File
+            {dict.accountModal.localBackupTitle}
           </p>
           <div className="flex gap-2">
             <button
@@ -388,7 +392,7 @@ export function AccountSyncModal({
               className="apple-glass-pill inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Export Backup (.json)</span>
+              <span>{dict.accountModal.exportBackup}</span>
             </button>
 
             <button
@@ -397,14 +401,14 @@ export function AccountSyncModal({
               className="apple-glass-pill inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90"
             >
               <Upload className="h-3.5 w-3.5" />
-              <span>Import Backup (.json)</span>
+              <span>{dict.accountModal.importBackup}</span>
             </button>
 
             <input
               ref={fileInputRef}
               type="file"
               accept="application/json,.json"
-              aria-label="Import backup JSON file"
+              aria-label={dict.accountModal.importBackupInputAria}
               onChange={(event) => {
                 void handleFileSelected(event);
               }}

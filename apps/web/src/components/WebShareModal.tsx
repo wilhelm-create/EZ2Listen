@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { NowPlayingTrack, Station } from '@ez2listen/core';
 import { buildShareText, buildSocialShareUrls, renderShareCardToCanvas } from '@ez2listen/core';
 import { Check, Copy, Download, Share2, X } from 'lucide-react';
+import { useI18n } from '../lib/i18n/context';
+import { absoluteSiteUrl } from '../lib/i18n/locales';
 
 export interface WebShareModalProps {
   open: boolean;
@@ -18,14 +20,15 @@ export function WebShareModal({
   track,
   station,
 }: WebShareModalProps): React.ReactElement | null {
+  const { locale, dict } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [dataUrl, setDataUrl] = useState<string>('');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied-png' | 'copied-text'>('idle');
 
   const shareText = useMemo(() => buildShareText(track, station), [track, station]);
   const socialLinks = useMemo(
-    () => buildSocialShareUrls(shareText, 'https://ez2listen.com'),
-    [shareText],
+    () => buildSocialShareUrls(shareText, absoluteSiteUrl(locale, '')),
+    [shareText, locale],
   );
 
   useEffect(() => {
@@ -99,18 +102,18 @@ export function WebShareModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-sm dark:bg-slate-950/60"
       role="dialog"
       aria-modal="true"
-      aria-label="Share Now Playing"
+      aria-label={dict.shareModal.dialogAria}
     >
       <div className="apple-glass w-full max-w-lg rounded-3xl p-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Share2 className="h-5 w-5 text-[#3b6df6] dark:text-sky-400" />
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Share Now Playing Card</h2>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{dict.shareModal.title}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close share modal"
+            aria-label={dict.shareModal.closeAria}
             className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-5 w-5" />
@@ -141,10 +144,10 @@ export function WebShareModal({
             {copyStatus !== 'idle' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
             <span>
               {copyStatus === 'copied-png'
-                ? 'PNG Copied'
+                ? dict.shareModal.pngCopied
                 : copyStatus === 'copied-text'
-                  ? 'Text Copied'
-                  : 'Copy PNG'}
+                  ? dict.shareModal.textCopied
+                  : dict.shareModal.copyPng}
             </span>
           </button>
 
@@ -155,12 +158,12 @@ export function WebShareModal({
             className="apple-glass-pill inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-white disabled:opacity-40 dark:text-slate-100 dark:hover:bg-slate-800/80"
           >
             <Download className="h-4 w-4" />
-            <span>Download PNG</span>
+            <span>{dict.shareModal.downloadPng}</span>
           </button>
         </div>
 
         <div className="mt-4 border-t border-slate-900/10 pt-4 dark:border-white/10">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Share directly via</p>
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{dict.shareModal.shareDirectlyVia}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             {shareButtons.map((item) => (
               <a

@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronDown, Compass, Globe, Search, X } from 'lucide-react';
+import { useI18n } from '../lib/i18n/context';
+import { formatTemplate, getLocalizedCountryName } from '../lib/i18n/locales';
 import {
   COUNTRY_OPTIONS,
   COUNTRY_REGIONS,
@@ -25,6 +27,7 @@ export function CountryPickerModal({
   onSelectCountry,
   compact = false,
 }: CountryPickerModalProps): React.ReactElement {
+  const { locale, dict } = useI18n();
   const [open, setOpen] = useState(false);
   const [filterText, setFilterText] = useState('');
   const [activeRegion, setActiveRegion] = useState<CountryRegion | 'ALL'>('ALL');
@@ -45,15 +48,35 @@ export function CountryPickerModal({
   }, [open]);
 
   const activeFlag = countryCodeToFlag(activeCountryCode);
-  const activeName = getCountryName(activeCountryCode);
+  const activeName = getLocalizedCountryName(
+    activeCountryCode,
+    locale,
+    getCountryName(activeCountryCode),
+  );
   const detectedFlag = detectedCountryCode ? countryCodeToFlag(detectedCountryCode) : '';
-  const detectedName = detectedCountryCode ? getCountryName(detectedCountryCode) : null;
+  const detectedName = detectedCountryCode
+    ? getLocalizedCountryName(
+        detectedCountryCode,
+        locale,
+        getCountryName(detectedCountryCode),
+      )
+    : null;
+
+  const localizedCountries = useMemo(
+    () =>
+      COUNTRY_OPTIONS.map((option) => ({
+        ...option,
+        localizedName: getLocalizedCountryName(option.code, locale, option.name),
+      })),
+    [locale],
+  );
 
   const visibleCountries = useMemo(() => {
     const q = filterText.trim().toLowerCase();
-    return COUNTRY_OPTIONS.filter((option) => {
+    return localizedCountries.filter((option) => {
       if (q) {
         return (
+          option.localizedName.toLowerCase().includes(q) ||
           option.name.toLowerCase().includes(q) ||
           option.code.toLowerCase().includes(q)
         );
@@ -63,7 +86,7 @@ export function CountryPickerModal({
       }
       return true;
     });
-  }, [filterText, activeRegion]);
+  }, [localizedCountries, filterText, activeRegion]);
 
   const handleClose = (): void => {
     setOpen(false);
@@ -81,7 +104,7 @@ export function CountryPickerModal({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label="Choose country for local radio"
+        aria-label={dict.countryPicker.triggerAria}
         onClick={() => setOpen(true)}
         className={`apple-glass-pill inline-flex items-center gap-1.5 rounded-full text-xs font-semibold text-slate-700 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:text-slate-200 dark:hover:bg-slate-800/90 ${
           compact ? 'px-3 py-1.5' : 'px-3.5 py-2'
@@ -96,7 +119,7 @@ export function CountryPickerModal({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Local Radio Country"
+          aria-label={dict.countryPicker.modalTitle}
           onClick={(event) => {
             if (event.target === event.currentTarget) {
               handleClose();
@@ -116,17 +139,17 @@ export function CountryPickerModal({
                 </div>
                 <div>
                   <h2 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
-                    Local Radio Country
+                    {dict.countryPicker.modalTitle}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Auto-detected from your location or choose any country manually
+                    {dict.countryPicker.modalSubtitle}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={handleClose}
-                aria-label="Close country picker"
+                aria-label={dict.countryPicker.closeAria}
                 className="apple-glass-pill rounded-full p-2 text-slate-500 transition hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -148,14 +171,17 @@ export function CountryPickerModal({
                   <Compass className="h-4 w-4 shrink-0" />
                   <span>
                     {detectedName
-                      ? `Auto-detect my location · ${detectedFlag} ${detectedName}`
-                      : 'Auto-detect my location'}
+                      ? formatTemplate(dict.countryPicker.autoDetectWithCountry, {
+                          flag: detectedFlag,
+                          country: detectedName,
+                        })
+                      : dict.countryPicker.autoDetect}
                   </span>
                 </span>
                 {!isManualOverride ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6] px-2 py-0.5 text-[10px] font-bold text-white dark:bg-sky-400 dark:text-slate-950">
                     <Check className="h-3 w-3" />
-                    Active
+                    {dict.common.activeBadge}
                   </span>
                 ) : null}
               </button>
@@ -166,8 +192,8 @@ export function CountryPickerModal({
                   type="search"
                   value={filterText}
                   onChange={(event) => setFilterText(event.target.value)}
-                  placeholder="Search countries — Romania, Germany, Japan, US..."
-                  aria-label="Search countries"
+                  placeholder={dict.countryPicker.searchPlaceholder}
+                  aria-label={dict.countryPicker.searchAria}
                   autoFocus
                   className="w-full rounded-2xl border border-slate-900/10 bg-white/85 py-2.5 pl-10 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3b6df6] focus:outline-none dark:border-white/12 dark:bg-slate-900/75 dark:text-slate-100 dark:focus:border-sky-400"
                 />
@@ -175,7 +201,7 @@ export function CountryPickerModal({
                   <button
                     type="button"
                     onClick={() => setFilterText('')}
-                    aria-label="Clear country filter"
+                    aria-label={dict.countryPicker.clearFilterAria}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -186,7 +212,7 @@ export function CountryPickerModal({
               {!filterText.trim() ? (
                 <div
                   role="tablist"
-                  aria-label="Country regions"
+                  aria-label={dict.countryPicker.regionsAria}
                   className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
                 >
                   <button
@@ -200,7 +226,7 @@ export function CountryPickerModal({
                         : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white'
                     }`}
                   >
-                    All
+                    {dict.countryPicker.allRegions}
                   </button>
                   {COUNTRY_REGIONS.map((region) => {
                     const isSelected = activeRegion === region;
@@ -217,7 +243,7 @@ export function CountryPickerModal({
                             : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white'
                         }`}
                       >
-                        {region}
+                        {dict.countryPicker.regions[region]}
                       </button>
                     );
                   })}
@@ -230,10 +256,10 @@ export function CountryPickerModal({
               {visibleCountries.length === 0 ? (
                 <div className="py-10 text-center">
                   <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                    No country matches &ldquo;{filterText}&rdquo;
+                    {dict.countryPicker.noCountryMatchesPrefix} &ldquo;{filterText}&rdquo;
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Try searching by full country name or 2-letter code (e.g. DE, JP, FR).
+                    {dict.countryPicker.noCountryMatchesHint}
                   </p>
                 </div>
               ) : (
@@ -257,7 +283,7 @@ export function CountryPickerModal({
                             {countryCodeToFlag(option.code)}
                           </span>
                           <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                            {option.name}
+                            {option.localizedName}
                           </span>
                         </div>
                         <span className="shrink-0 rounded-full bg-slate-900/6 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-500 dark:bg-white/10 dark:text-slate-300">

@@ -1,0 +1,407 @@
+import type { EmbedPreset, SoundscapeId } from '@ez2listen/core';
+import type { MoreGenreGroup, MoreGenreId, PrimaryCategoryId } from '../categories';
+import type { CountryRegion } from '../countries';
+
+export type BuiltinEqPresetId =
+  | 'flat'
+  | 'vocal-clarity'
+  | 'warm-bass'
+  | 'late-night'
+  | 'jazz-club'
+  | 'classical-hall'
+  | 'electronic'
+  | 'rock-punch'
+  | 'podcast-voice'
+  | 'audiophile-v';
+
+export type DownloadFeatureKey =
+  | 'micaUi'
+  | 'streamProxy'
+  | 'hiResFlac'
+  | 'parametricEq'
+  | 'liveDvr'
+  | 'clipRecorder'
+  | 'systemTray'
+  | 'obsExport';
+
+export interface CategoryTextEntry {
+  title: string;
+  subtitle: string;
+}
+
+export interface SoundscapeTextEntry {
+  name: string;
+  description: string;
+}
+
+export interface DownloadFeatureTextEntry {
+  title: string;
+  description: string;
+  badge: string;
+}
+
+export interface EmbedPresetTextEntry {
+  label: string;
+  description: string;
+}
+
+export interface SiteDictionary {
+  meta: {
+    siteTitleDefault: string;
+    siteTitleTemplate: string;
+    siteDescription: string;
+    ogTitle: string;
+    ogDescription: string;
+    twitterTitle: string;
+    twitterDescription: string;
+    downloadTitle: string;
+    downloadDescription: string;
+    privacyTitle: string;
+    privacyDescription: string;
+    embedTitle: string;
+    embedDescription: string;
+  };
+  common: {
+    switchToLight: string;
+    switchToDark: string;
+    backToRadio: string;
+    navPrivacy: string;
+    navDownload: string;
+    languageLabel: string;
+    selectLanguage: string;
+    close: string;
+    play: string;
+    pause: string;
+    mute: string;
+    unmute: string;
+    stationSingular: string;
+    stationPlural: string;
+    liveStationSingular: string;
+    liveStationPlural: string;
+    trackSingular: string;
+    trackPlural: string;
+    matchSingular: string;
+    matchPlural: string;
+    activeBadge: string;
+  };
+  player: {
+    sleepOff: string;
+    sleepMinutesTemplate: string;
+    sleepTimerAria: string;
+    searchPlaceholder: string;
+    searchAria: string;
+    openEqualizerAria: string;
+    openLikedSongsAria: string;
+    accountSignedInAria: string;
+    accountSignedInTitle: string;
+    signInAndSync: string;
+    signInShort: string;
+    installApp: string;
+    radioHeading: string;
+    radioSubtitle: string;
+    offlineBadge: string;
+    stayWelcomePrefix: string;
+    stayWelcomeSuffix: string;
+    dismissWelcomeAria: string;
+    dockAria: string;
+    chooseCategoryPrompt: string;
+    connecting: string;
+    dockIdleSubtitle: string;
+    nextStation: string;
+    saveStationToFavorites: string;
+    removeStationFromFavorites: string;
+    likeCurrentTrack: string;
+    shareCurrentTrack: string;
+    volumeAria: string;
+    eqTitle: string;
+    eqDspActive: string;
+    eqDspSupported: string;
+    eqCloseAria: string;
+    eqPresetLabel: string;
+    eqBandGainAria: string;
+    eqPresets: Record<BuiltinEqPresetId, string>;
+    manualAdSkipReason: string;
+    commercialBreakReason: string;
+  };
+  browser: {
+    stationBrowserAria: string;
+    radioCategoriesAria: string;
+    radioCategoriesListAria: string;
+    categoriesTablistAria: string;
+    subtitleFlacLossless: string;
+    subtitleOfflineSoundscape: string;
+    subtitleZeroTalk: string;
+    subtitleLiveStream: string;
+    yourFavoriteStations: string;
+    savedCount: string;
+    playingNow: string;
+    unpinStationAria: string;
+    pinStationAria: string;
+    removeFromFavoritesTitle: string;
+    saveToFavoritesTitle: string;
+    unpinStationTitle: string;
+    pinStationTitle: string;
+    featuredLive: string;
+    statusLive: string;
+    statusListen: string;
+    browseByCategory: string;
+    loadingLocalStations: string;
+    backToCategories: string;
+    localRadioFallback: string;
+    discoveringLocalStations: string;
+    popularStationsSummary: string;
+    selectedCountrySource: string;
+    yourLocationSource: string;
+    discoveringLiveCategory: string;
+    searchResultsTitle: string;
+    searchingGlobalDirectory: string;
+    searchingIndicator: string;
+    emptyLocalTitle: string;
+    emptyLocalHint: string;
+    emptySearchTitle: string;
+    emptySearchHint: string;
+    browseGenreLabel: string;
+    bandMatchAria: string;
+    artistMatchGenre: string;
+    directArtistRadio: string;
+    liveSimilarMusic: string;
+    browseCategoryButton: string;
+    stopPreviewAria: string;
+    previewTrackAria: string;
+    albumsHeading: string;
+    appleMusicLabel: string;
+    openAlbumAria: string;
+    moreGenresButton: string;
+    moreGenreActivePrefix: string;
+    moreGenresModalAria: string;
+    moreGenresSubtitle: string;
+    closeGenresAria: string;
+    searchGenresPlaceholder: string;
+    filterGenresAria: string;
+    clearGenreFilterAria: string;
+    genreGroupsAria: string;
+    allGroups: string;
+    noGenreMatches: string;
+    noGenreMatchesHint: string;
+    searchLiveStationsFor: string;
+    moreGenresFooterTip: string;
+  };
+  categories: {
+    primary: Record<PrimaryCategoryId, CategoryTextEntry>;
+    moreGroups: Record<MoreGenreGroup, string>;
+    moreGenres: Record<MoreGenreId, CategoryTextEntry>;
+    soundscapes: Record<SoundscapeId, SoundscapeTextEntry>;
+  };
+  countryPicker: {
+    triggerAria: string;
+    modalTitle: string;
+    modalSubtitle: string;
+    closeAria: string;
+    autoDetect: string;
+    autoDetectWithCountry: string;
+    searchPlaceholder: string;
+    searchAria: string;
+    clearFilterAria: string;
+    regionsAria: string;
+    allRegions: string;
+    regions: Record<CountryRegion, string>;
+    noCountryMatchesPrefix: string;
+    noCountryMatchesHint: string;
+  };
+  likedDrawer: {
+    title: string;
+    savedLocally: string;
+    closeAria: string;
+    searchPlaceholder: string;
+    exportLabel: string;
+    emptyTitle: string;
+    noMatchesTitle: string;
+    emptyHint: string;
+    removeSongAria: string;
+    stopPreview: string;
+    preview30s: string;
+  };
+  shareModal: {
+    dialogAria: string;
+    title: string;
+    closeAria: string;
+    copyPng: string;
+    pngCopied: string;
+    textCopied: string;
+    downloadPng: string;
+    shareDirectlyVia: string;
+  };
+  installModal: {
+    triggerNative: string;
+    triggerFallback: string;
+    dialogAria: string;
+    title: string;
+    subtitle: string;
+    closeAria: string;
+    description: string;
+    installedBanner: string;
+    oneTapTitle: string;
+    oneTapDesc: string;
+    openingPrompt: string;
+    installNow: string;
+    iosTitle: string;
+    iosStep1Prefix: string;
+    iosStep1Share: string;
+    iosStep1Suffix: string;
+    iosStep2Prefix: string;
+    iosStep2AddToHome: string;
+    iosStep2Middle: string;
+    iosStep2Add: string;
+    iosStep2Suffix: string;
+    otherBrowsersTitle: string;
+    otherBrowsersDescPrefix: string;
+    otherBrowsersDescMiddle1: string;
+    otherBrowsersInstallApp: string;
+    otherBrowsersDescOr: string;
+    otherBrowsersAddToHome: string;
+    otherBrowsersDescSuffix: string;
+    offlineSoundscapesIncluded: string;
+    windowsStudioLink: string;
+  };
+  accountModal: {
+    dialogAria: string;
+    title: string;
+    subtitle: string;
+    closeAria: string;
+    dismissAuthNoticeAria: string;
+    favoriteStationsLabel: string;
+    likedSongsLabel: string;
+    checkingSession: string;
+    statusSyncing: string;
+    statusOffline: string;
+    statusError: string;
+    statusSynced: string;
+    statusSyncedAt: string;
+    syncNow: string;
+    signOut: string;
+    signingOut: string;
+    signedOutHeading: string;
+    signedOutBodyPrefix: string;
+    signedOutBodySuffix: string;
+    continueWithGoogle: string;
+    notConfiguredBanner: string;
+    localBackupTitle: string;
+    exportBackup: string;
+    importBackup: string;
+    importBackupInputAria: string;
+    backupMergedOk: string;
+    backupImportFallbackError: string;
+    backupReadError: string;
+    authErrors: {
+      not_configured: string;
+      cancelled: string;
+      invalid_state: string;
+      oauth_failed: string;
+      default: string;
+    };
+    syncErrors: {
+      sessionExpired: string;
+      unableToSync: string;
+      cloudSaveFailed: string;
+      invalidJson: string;
+      invalidFormat: string;
+      importedLocalUploadFailed: string;
+    };
+  };
+  footer: {
+    sectionAria: string;
+    builtAndSponsoredBy: string;
+    ez2stayTagline: string;
+    hostCta: string;
+    openSourceLabel: string;
+    footerNavAria: string;
+    navRadio: string;
+    navInstall: string;
+    navPrivacy: string;
+  };
+  downloadPage: {
+    heroBadge: string;
+    heroTitle: string;
+    heroDescPart1: string;
+    heroDescPart2: string;
+    heroDescPart3: string;
+    downloadWinCta: string;
+    openWebRadio: string;
+    platformsAria: string;
+    iosBadge: string;
+    iosTitle: string;
+    iosDescPrefix: string;
+    iosDescInSafari: string;
+    iosDescShare: string;
+    iosDescAddToHome: string;
+    iosDescSuffix: string;
+    androidBadge: string;
+    androidTitle: string;
+    androidDescPrefix: string;
+    androidDescInstallApp: string;
+    androidDescSuffix: string;
+    desktopWebBadge: string;
+    desktopWebTitle: string;
+    desktopWebDesc: string;
+    packagesHeading: string;
+    packagesSubtitle: string;
+    verifySha256: string;
+    installerTitle: string;
+    installerBadge: string;
+    installerDesc: string;
+    installerCta: string;
+    portableTitle: string;
+    portableBadge: string;
+    portableDesc: string;
+    portableCta: string;
+    ossAria: string;
+    ossBadge: string;
+    ossTitle: string;
+    ossDescPrefix: string;
+    ossDescSuffix: string;
+    ossCta: string;
+    featuresAria: string;
+    features: Record<DownloadFeatureKey, DownloadFeatureTextEntry>;
+  };
+  privacyPage: {
+    bindingLanguageNote: string | null;
+    badge: string;
+    heading: string;
+    storageHeading: string;
+    storageP1Part1: string;
+    storageP1Part2: string;
+    storageP2Part1: string;
+    storageP2Part2: string;
+    storageP2Part3: string;
+    storageP2Part4: string;
+    storageP2Part5: string;
+    storageP3: string;
+    hospitalityHeading: string;
+    hospitalityP1Part1: string;
+    hospitalityP1Part2: string;
+    hospitalityP1Part3: string;
+    streamsHeading: string;
+    streamsP1Part1: string;
+    streamsP1Part2: string;
+    streamsP1Part3: string;
+    operatorHeading: string;
+    legalEntityLabel: string;
+    taxIdLabel: string;
+    tradeRegisterLabel: string;
+    contactEmailLabel: string;
+  };
+  embed: {
+    tapToPlay: string;
+    playing: string;
+    zeroAdsBadge: string;
+    lobbySafeBadge: string;
+    welcomePrefix: string;
+    welcomeSuffix: string;
+    unmuteAria: string;
+    muteAria: string;
+    pauseAudioAria: string;
+    playAudioAria: string;
+    presetStationsAria: string;
+    presets: Record<EmbedPreset, EmbedPresetTextEntry>;
+  };
+}

@@ -60,6 +60,8 @@ import { CountryPickerModal } from '../src/components/CountryPickerModal';
 import { StationBrowser } from '../src/components/StationBrowser';
 import { WebPlayerShell } from '../src/components/WebPlayerShell';
 import { LOCAL_RADIO_CATEGORY_ID } from '../src/lib/categories';
+import { getStationDisplayName } from '../src/lib/i18n/display';
+import { getDictionary } from '../src/lib/i18n/messages';
 import { sanitizeStayName } from '../src/lib/stay-params';
 import { useWebPlayerStore } from '../src/lib/web-store';
 
@@ -203,8 +205,8 @@ describe('EmbedPlayerWidget & ?stay= sanitization', () => {
     // Must NEVER autoplay audio on mount
     expect(mockPlayStation).not.toHaveBeenCalled();
 
-    // Renders guest welcome banner
-    expect(screen.getByText(/Welcome, guest of/i)).toBeTruthy();
+    // Renders localized Romanian guest welcome banner
+    expect(screen.getByText(/Bun venit, oaspete la/i)).toBeTruthy();
     expect(screen.getByText('Popcorn Hostel')).toBeTruthy();
 
     // Every rendered station button must belong to lobbySafe === true soundscapes
@@ -212,7 +214,8 @@ describe('EmbedPlayerWidget & ?stay= sanitization', () => {
     expect(stationButtons.length).toBe(soundscapes.length);
     expect(stationButtons.length).toBe(8);
 
-    const soundscapeNames = new Set(soundscapes.map((s) => s.name));
+    const roDict = getDictionary('ro');
+    const soundscapeNames = new Set(soundscapes.map((s) => getStationDisplayName(s, roDict)));
     for (const btn of stationButtons) {
       expect(soundscapeNames.has(btn.textContent ?? '')).toBe(true);
     }
@@ -227,6 +230,34 @@ describe('EmbedPlayerWidget & ?stay= sanitization', () => {
     expect(mockPlayStation).toHaveBeenCalledTimes(1);
     const playedStation = mockPlayStation.mock.calls[0]?.[0] as { lobbySafe?: boolean };
     expect(playedStation.lobbySafe).toBe(true);
+  });
+
+  it('renders English welcome banner and soundscape labels when lang="en"', () => {
+    const soundscapes = getSoundscapeStations();
+
+    render(
+      React.createElement(EmbedPlayerWidget, {
+        config: {
+          preset: 'lobby-safe',
+          theme: 'guide2026',
+          lang: 'en',
+          compact: false,
+        },
+        stations: soundscapes,
+        stayName: 'Popcorn Hostel',
+      }),
+    );
+
+    expect(mockPlayStation).not.toHaveBeenCalled();
+    expect(screen.getByText(/Welcome, guest of/i)).toBeTruthy();
+    expect(screen.getByText('Popcorn Hostel')).toBeTruthy();
+
+    const stationButtons = screen.getAllByRole('listitem');
+    expect(stationButtons.length).toBe(soundscapes.length);
+    const soundscapeNames = new Set(soundscapes.map((s) => s.name));
+    for (const btn of stationButtons) {
+      expect(soundscapeNames.has(btn.textContent ?? '')).toBe(true);
+    }
   });
 });
 

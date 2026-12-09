@@ -8,6 +8,7 @@ import {
   getSoundscapeStations,
 } from '@ez2listen/core';
 import { EmbedPlayerWidget } from '../../components/EmbedPlayerWidget';
+import { isLocale } from '../../lib/i18n/locales';
 import { sanitizeStayName } from '../../lib/stay-params';
 
 export const metadata: Metadata = {
@@ -39,7 +40,9 @@ function parseTheme(value?: string): EmbedConfig['theme'] {
 }
 
 function parseLang(value?: string): EmbedConfig['lang'] {
-  return value === 'ro' ? 'ro' : 'en';
+  if (isLocale(value)) return value;
+  if (value === 'ro') return 'ro';
+  return 'en';
 }
 
 interface EmbedPageProps {

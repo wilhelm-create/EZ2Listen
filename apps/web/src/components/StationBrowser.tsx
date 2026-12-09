@@ -36,15 +36,19 @@ import {
   getCategoriesWithStations,
   getCategoryById,
   getFeaturedStations,
-  getMatchingMoreGenres,
   getStationsForCategory,
   isMoreGenreCategory,
   type CategoryDef,
   type CategoryId,
   type MoreGenreGroup,
+  type MoreGenreId,
   type PrimaryCategoryId,
 } from '../lib/categories';
 import { countryCodeToFlag, getCountryName } from '../lib/countries';
+import { useI18n } from '../lib/i18n/context';
+import { getCategoryDisplayText, getStationDisplayName } from '../lib/i18n/display';
+import { formatTemplate, getLocalizedCountryName } from '../lib/i18n/locales';
+import type { SiteDictionary } from '../lib/i18n/types';
 import { CountryPickerModal } from './CountryPickerModal';
 
 export type ArtistSearchMatch = ArtistDiscoveryMatch & { directStationCount: number };
@@ -90,20 +94,20 @@ const CATEGORY_ICONS: Record<PrimaryCategoryId, React.ComponentType<{ className?
   [LOCAL_RADIO_CATEGORY_ID]: MapPin,
 };
 
-function formatStationSubtitle(station: Station): string {
+function formatStationSubtitle(station: Station, dict: SiteDictionary): string {
   const brand = station.brandName || station.providerId;
   const primary = station.streams[0];
   if (primary?.codec === 'FLAC') {
-    return `${brand} · FLAC Lossless`;
+    return formatTemplate(dict.browser.subtitleFlacLossless, { brand });
   }
   if (primary?.codec === 'WEBAUDIO') {
-    return 'Offline Soundscape · 0 MB';
+    return dict.browser.subtitleOfflineSoundscape;
   }
   if (station.providerId === 'swiss') {
-    return `${brand} · 0% Talk`;
+    return formatTemplate(dict.browser.subtitleZeroTalk, { brand });
   }
   if (station.providerId === 'radiobrowser' && station.countryCode) {
-    return `${station.countryCode} · ${primary?.label ?? 'Live Stream'}`;
+    return `${station.countryCode} · ${primary?.label ?? dict.browser.subtitleLiveStream}`;
   }
   return brand;
 }
@@ -201,6 +205,7 @@ function MoreGenresPicker({
   onSelectCategory: (categoryId: CategoryId) => void;
   onSearchBandOrStation?: (query: string) => void;
 }): React.ReactElement {
+  const { dict } = useI18n();
   const [open, setOpen] = useState(false);
   const [filterText, setFilterText] = useState('');
   const [activeGroup, setActiveGroup] = useState<MoreGenreGroup | 'ALL'>('ALL');
@@ -224,14 +229,20 @@ function MoreGenresPicker({
     () => (isMoreGenreCategory(selectedCategoryId) ? getCategoryById(selectedCategoryId) : null),
     [selectedCategoryId],
   );
+  const activeMoreGenreText = activeMoreGenre
+    ? getCategoryDisplayText(activeMoreGenre, dict)
+    : null;
 
   const visibleGenres = useMemo(() => {
     const q = filterText.trim().toLowerCase();
     return MORE_GENRE_CATEGORIES.filter((genre) => {
       if (q) {
+        const localized = dict.categories.moreGenres[genre.id as MoreGenreId];
         return (
           genre.title.toLowerCase().includes(q) ||
           genre.subtitle.toLowerCase().includes(q) ||
+          (localized?.title.toLowerCase().includes(q) ?? false) ||
+          (localized?.subtitle.toLowerCase().includes(q) ?? false) ||
           (genre.radioBrowserTag?.toLowerCase().includes(q) ?? false) ||
           (genre.keywords?.some((kw) => kw.toLowerCase().includes(q)) ?? false)
         );
@@ -241,7 +252,7 @@ function MoreGenresPicker({
       }
       return true;
     });
-  }, [filterText, activeGroup]);
+  }, [filterText, activeGroup, dict]);
 
   const handleClose = (): void => {
     setOpen(false);
@@ -260,7 +271,13 @@ function MoreGenresPicker({
             : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90'
         }`}
       >
-        <span>{activeMoreGenre ? `More: ${activeMoreGenre.title}` : 'More Genres'}</span>
+        <span>
+          {activeMoreGenreText
+            ? formatTemplate(dict.browser.moreGenreActivePrefix, {
+                title: activeMoreGenreText.title,
+              })
+            : dict.browser.moreGenresButton}
+        </span>
         <span
           className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
             activeMoreGenre
@@ -277,7 +294,7 @@ function MoreGenresPicker({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="More music genres"
+          aria-label={dict.browser.moreGenresModalAria}
           onClick={(event) => {
             if (event.target === event.currentTarget) {
               handleClose();
@@ -290,16 +307,18 @@ function MoreGenresPicker({
             <div className="flex items-center justify-between gap-4 border-b border-slate-900/8 px-5 py-4 dark:border-white/10">
               <div>
                 <h2 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
-                  More Genres
+                  {dict.browser.moreGenresButton}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {MORE_GENRE_CATEGORIES.length} global music genres · live radio directory
+                  {formatTemplate(dict.browser.moreGenresSubtitle, {
+                    count: MORE_GENRE_CATEGORIES.length,
+                  })}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleClose}
-                aria-label="Close genres"
+                aria-label={dict.browser.closeGenresAria}
                 className="apple-glass-pill rounded-full p-2 text-slate-500 transition hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -314,8 +333,8 @@ function MoreGenresPicker({
                   type="search"
                   value={filterText}
                   onChange={(event) => setFilterText(event.target.value)}
-                  placeholder="Search genres — Tango, Salsa, Blues, 80s..."
-                  aria-label="Filter genres"
+                  placeholder={dict.browser.searchGenresPlaceholder}
+                  aria-label={dict.browser.filterGenresAria}
                   autoFocus
                   className="w-full rounded-2xl border border-slate-900/10 bg-white/85 py-2.5 pl-10 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#3b6df6] focus:outline-none dark:border-white/12 dark:bg-slate-900/75 dark:text-slate-100 dark:focus:border-sky-400"
                 />
@@ -323,7 +342,7 @@ function MoreGenresPicker({
                   <button
                     type="button"
                     onClick={() => setFilterText('')}
-                    aria-label="Clear genre filter"
+                    aria-label={dict.browser.clearGenreFilterAria}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -334,7 +353,7 @@ function MoreGenresPicker({
               {!filterText.trim() ? (
                 <div
                   role="tablist"
-                  aria-label="Genre groups"
+                  aria-label={dict.browser.genreGroupsAria}
                   className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
                 >
                   <button
@@ -348,7 +367,7 @@ function MoreGenresPicker({
                         : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white'
                     }`}
                   >
-                    All
+                    {dict.browser.allGroups}
                   </button>
                   {MORE_GENRE_GROUPS.map((group) => {
                     const isSelected = activeGroup === group;
@@ -365,7 +384,7 @@ function MoreGenresPicker({
                             : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white'
                         }`}
                       >
-                        {group}
+                        {dict.categories.moreGroups[group]}
                       </button>
                     );
                   })}
@@ -378,10 +397,10 @@ function MoreGenresPicker({
               {visibleGenres.length === 0 ? (
                 <div className="py-10 text-center">
                   <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                    No genre matches &ldquo;{filterText}&rdquo;
+                    {dict.browser.noGenreMatches} &ldquo;{filterText}&rdquo;
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Search live radio stations &amp; bands worldwide instead.
+                    {dict.browser.noGenreMatchesHint}
                   </p>
                   {onSearchBandOrStation && filterText.trim().length > 0 ? (
                     <button
@@ -395,7 +414,7 @@ function MoreGenresPicker({
                       className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
                     >
                       <Search className="h-3.5 w-3.5" />
-                      <span>Search live stations &amp; bands for &ldquo;{filterText.trim()}&rdquo;</span>
+                      <span>{dict.browser.searchLiveStationsFor} &ldquo;{filterText.trim()}&rdquo;</span>
                     </button>
                   ) : null}
                 </div>
@@ -403,6 +422,7 @@ function MoreGenresPicker({
                 <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3">
                   {visibleGenres.map((genre) => {
                     const isSelected = selectedCategoryId === genre.id;
+                    const genreText = getCategoryDisplayText(genre, dict);
                     return (
                       <button
                         key={genre.id}
@@ -426,10 +446,10 @@ function MoreGenresPicker({
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                            {genre.title}
+                            {genreText.title}
                           </p>
                           <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                            {genre.subtitle}
+                            {genreText.subtitle}
                           </p>
                         </div>
                       </button>
@@ -441,7 +461,7 @@ function MoreGenresPicker({
 
             {/* Subtle Footer Tip */}
             <div className="border-t border-slate-900/8 px-5 py-3 text-center text-[11px] text-slate-500 dark:border-white/10 dark:text-slate-400">
-              Looking for a specific station? Use the top search bar to discover live radio worldwide.
+              {dict.browser.moreGenresFooterTip}
             </div>
           </div>
         </div>
@@ -478,8 +498,11 @@ export function StationBrowser({
   loadingLocalCountry = false,
   onSelectCountry,
 }: StationBrowserProps): React.ReactElement {
+  const { locale, dict } = useI18n();
   const pinnedSet = useMemo(() => new Set(pinnedStationIds), [pinnedStationIds]);
-  const localCountryName = localCountryCode ? getCountryName(localCountryCode) : 'Local Radio';
+  const localCountryName = localCountryCode
+    ? getLocalizedCountryName(localCountryCode, locale, getCountryName(localCountryCode))
+    : dict.browser.localRadioFallback;
   const localCountryFlag = localCountryCode ? countryCodeToFlag(localCountryCode) : '';
 
   const availableStations = useMemo(() => {
@@ -584,10 +607,21 @@ export function StationBrowser({
     return mappedId ? getCategoryById(mappedId) : null;
   }, [artistMatch]);
 
-  const matchingMoreGenres: CategoryDef[] = useMemo(
-    () => getMatchingMoreGenres(searchQuery),
-    [searchQuery],
-  );
+  const matchingMoreGenres: CategoryDef[] = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return MORE_GENRE_CATEGORIES.filter((genre) => {
+      const localized = dict.categories.moreGenres[genre.id as MoreGenreId];
+      return (
+        genre.title.toLowerCase().includes(q) ||
+        genre.subtitle.toLowerCase().includes(q) ||
+        (localized?.title.toLowerCase().includes(q) ?? false) ||
+        (localized?.subtitle.toLowerCase().includes(q) ?? false) ||
+        (genre.radioBrowserTag?.toLowerCase().includes(q) ?? false) ||
+        (genre.keywords?.some((kw) => kw.toLowerCase().includes(q)) ?? false)
+      );
+    });
+  }, [searchQuery, dict]);
 
   const isSearchMode = searchQuery.trim().length > 0;
 
@@ -647,7 +681,7 @@ export function StationBrowser({
 
   if (loading && availableStations.length === 0) {
     return (
-      <section aria-label="Station Browser" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <section aria-label={dict.browser.stationBrowserAria} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {Array.from({ length: 6 }).map((_, index) => (
           <div key={index} className="apple-glass-card h-28 animate-pulse rounded-3xl p-5" />
         ))}
@@ -658,23 +692,25 @@ export function StationBrowser({
   // Category-First Home View (no category opened & no active search)
   if (!isSearchMode && !hasOpenCategory) {
     return (
-      <section aria-label="Radio Categories" className="space-y-8">
+      <section aria-label={dict.browser.radioCategoriesAria} className="space-y-8">
         {/* User's Favorite / Pinned Radio Stations */}
         {resolvedFavoriteStations.length > 0 ? (
-          <div aria-label="Your Favorite Stations">
+          <div aria-label={dict.browser.yourFavoriteStations}>
             <div className="mb-3 flex items-center justify-between px-1">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Your Favorite Stations
+                {dict.browser.yourFavoriteStations}
               </h2>
               <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
-                {resolvedFavoriteStations.length}{' '}
-                {resolvedFavoriteStations.length === 1 ? 'saved' : 'saved'}
+                {formatTemplate(dict.browser.savedCount, {
+                  count: resolvedFavoriteStations.length,
+                })}
               </span>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {resolvedFavoriteStations.map((station) => {
                 const isActive = activeStationId === station.id;
                 const isLivePlaying = isActive && isPlaying;
+                const displayName = getStationDisplayName(station, dict);
                 return (
                   <article
                     key={station.id}
@@ -694,10 +730,10 @@ export function StationBrowser({
                       />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          {station.name}
+                          {displayName}
                         </p>
                         <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                          {isLivePlaying ? 'Playing now' : formatStationSubtitle(station)}
+                          {isLivePlaying ? dict.browser.playingNow : formatStationSubtitle(station, dict)}
                         </p>
                       </div>
                     </button>
@@ -705,8 +741,10 @@ export function StationBrowser({
                     <button
                       type="button"
                       onClick={() => onTogglePin(station)}
-                      aria-label={`Unpin ${station.name}`}
-                      title="Remove from favorites"
+                      aria-label={formatTemplate(dict.browser.unpinStationAria, {
+                        name: displayName,
+                      })}
+                      title={dict.browser.removeFromFavoritesTitle}
                       className="shrink-0 rounded-xl bg-[#3b6df6]/12 p-2 text-[#3b6df6] transition hover:bg-rose-500/12 hover:text-rose-500 dark:bg-sky-400/15 dark:text-sky-400 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
                     >
                       <Pin className="h-4 w-4 fill-current" />
@@ -722,13 +760,14 @@ export function StationBrowser({
         {featuredStations.length > 0 ? (
           <div>
             <h2 className="mb-3 px-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Featured Live
+              {dict.browser.featuredLive}
             </h2>
             <div className="grid gap-3.5 sm:grid-cols-3">
               {featuredStations.map((station) => {
                 const isActive = activeStationId === station.id;
                 const isLivePlaying = isActive && isPlaying;
                 const isPinned = pinnedSet.has(station.id);
+                const displayName = getStationDisplayName(station, dict);
                 return (
                   <div
                     key={station.id}
@@ -749,10 +788,10 @@ export function StationBrowser({
                         />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                            {station.name}
+                            {displayName}
                           </p>
                           <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                            {formatStationSubtitle(station)}
+                            {formatStationSubtitle(station, dict)}
                           </p>
                         </div>
                       </div>
@@ -764,15 +803,23 @@ export function StationBrowser({
                             : 'bg-slate-900/5 text-slate-700 group-hover:bg-[#3b6df6] group-hover:text-white dark:bg-white/10 dark:text-slate-200'
                         }`}
                       >
-                        {isLivePlaying ? 'Live' : 'Listen'}
+                        {isLivePlaying ? dict.browser.statusLive : dict.browser.statusListen}
                       </span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onTogglePin(station)}
-                      aria-label={isPinned ? `Unpin ${station.name}` : `Pin ${station.name}`}
-                      title={isPinned ? 'Remove from favorites' : 'Save to favorites'}
+                      aria-label={
+                        isPinned
+                          ? formatTemplate(dict.browser.unpinStationAria, { name: displayName })
+                          : formatTemplate(dict.browser.pinStationAria, { name: displayName })
+                      }
+                      title={
+                        isPinned
+                          ? dict.browser.removeFromFavoritesTitle
+                          : dict.browser.saveToFavoritesTitle
+                      }
                       className={`shrink-0 rounded-xl p-2 transition ${
                         isPinned
                           ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
@@ -792,7 +839,7 @@ export function StationBrowser({
         <div>
           <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-1">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Browse by Category
+              {dict.browser.browseByCategory}
             </h2>
             <div className="flex items-center gap-2">
               {localCountryCode && onSelectCountry ? (
@@ -814,16 +861,19 @@ export function StationBrowser({
 
           <div
             role="list"
-            aria-label="Radio categories"
+            aria-label={dict.browser.radioCategoriesListAria}
             className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
           >
             {categoriesWithStations.map(({ category, stations: catStations }) => {
               const Icon = CATEGORY_ICONS[category.id as PrimaryCategoryId] ?? Music2;
               const isLocalCard = category.id === LOCAL_RADIO_CATEGORY_ID;
+              const categoryTitle = isLocalCard
+                ? category.title
+                : getCategoryDisplayText(category, dict).title;
               const cardTitle =
                 isLocalCard && localCountryFlag
-                  ? `${localCountryFlag} ${category.title}`
-                  : category.title;
+                  ? `${localCountryFlag} ${categoryTitle}`
+                  : categoryTitle;
               return (
                 <div key={category.id} role="listitem">
                   <button
@@ -843,9 +893,11 @@ export function StationBrowser({
                       </h3>
                       <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-300">
                         {isLocalCard && loadingLocalCountry && catStations.length === 0
-                          ? 'Loading local stations...'
+                          ? dict.browser.loadingLocalStations
                           : `${catStations.length} ${
-                              catStations.length === 1 ? 'station' : 'stations'
+                              catStations.length === 1
+                                ? dict.common.stationSingular
+                                : dict.common.stationPlural
                             }`}
                       </p>
                     </div>
@@ -866,9 +918,13 @@ export function StationBrowser({
     );
   }
 
+  const selectedCategoryTitle = selectedCategoryDef
+    ? getCategoryDisplayText(selectedCategoryDef, dict).title
+    : '';
+
   // Opened Category View OR Search Results View
   return (
-    <section aria-label="Station Browser" className="space-y-5">
+    <section aria-label={dict.browser.stationBrowserAria} className="space-y-5">
       {/* Top Back + Category / Search Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -878,7 +934,7 @@ export function StationBrowser({
             className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:text-slate-100 dark:hover:bg-slate-800/90"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Categories</span>
+            <span>{dict.browser.backToCategories}</span>
           </button>
 
           {selectedCategoryDef && !isSearchMode ? (
@@ -886,22 +942,35 @@ export function StationBrowser({
               <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
                 {isLocalCategory && localCountryCode
                   ? `${localCountryFlag} ${localCountryName}`.trim()
-                  : selectedCategoryDef.title}
+                  : selectedCategoryTitle}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isLocalCategory ? (
                   loadingLocalCountry && displayedStations.length === 0 ? (
-                    `Discovering popular stations in ${localCountryName}...`
+                    formatTemplate(dict.browser.discoveringLocalStations, {
+                      country: localCountryName,
+                    })
                   ) : (
-                    `${displayedStations.length} popular ${
-                      displayedStations.length === 1 ? 'station' : 'stations'
-                    } · ${isManualCountry ? 'Selected country' : 'Your location'}`
+                    formatTemplate(dict.browser.popularStationsSummary, {
+                      count: displayedStations.length,
+                      stationWord:
+                        displayedStations.length === 1
+                          ? dict.common.stationSingular
+                          : dict.common.stationPlural,
+                      source: isManualCountry
+                        ? dict.browser.selectedCountrySource
+                        : dict.browser.yourLocationSource,
+                    })
                   )
                 ) : loadingRemote && displayedStations.length === 0 ? (
-                  `Discovering live ${selectedCategoryDef.title} stations...`
+                  formatTemplate(dict.browser.discoveringLiveCategory, {
+                    category: selectedCategoryTitle,
+                  })
                 ) : (
                   `${displayedStations.length} ${
-                    displayedStations.length === 1 ? 'live station' : 'live stations'
+                    displayedStations.length === 1
+                      ? dict.common.liveStationSingular
+                      : dict.common.liveStationPlural
                   }`
                 )}
               </p>
@@ -909,13 +978,17 @@ export function StationBrowser({
           ) : (
             <div>
               <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                Search Results
+                {dict.browser.searchResultsTitle}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {loadingRemote
-                  ? `Searching global directory (${displayedStations.length} found)...`
+                  ? formatTemplate(dict.browser.searchingGlobalDirectory, {
+                      count: displayedStations.length,
+                    })
                   : `${displayedStations.length} ${
-                      displayedStations.length === 1 ? 'match' : 'matches'
+                      displayedStations.length === 1
+                        ? dict.common.matchSingular
+                        : dict.common.matchPlural
                     }`}
               </p>
             </div>
@@ -926,7 +999,7 @@ export function StationBrowser({
           {loadingRemote || (isLocalCategory && loadingLocalCountry) ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#3b6df6] dark:text-sky-400">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span className="hidden sm:inline">Searching...</span>
+              <span className="hidden sm:inline">{dict.browser.searchingIndicator}</span>
             </span>
           ) : null}
 
@@ -947,7 +1020,7 @@ export function StationBrowser({
               className="inline-flex items-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
-              <span>Play</span>
+              <span>{dict.common.play}</span>
             </button>
           ) : null}
         </div>
@@ -958,11 +1031,15 @@ export function StationBrowser({
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="tablist"
-            aria-label="Categories"
+            aria-label={dict.browser.categoriesTablistAria}
             className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1"
           >
             {categoriesWithStations.map(({ category }) => {
               const isSelected = selectedCategoryId === category.id;
+              const pillLabel =
+                category.id === LOCAL_RADIO_CATEGORY_ID
+                  ? category.title
+                  : getCategoryDisplayText(category, dict).title;
               return (
                 <button
                   key={category.id}
@@ -976,7 +1053,7 @@ export function StationBrowser({
                       : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90'
                   }`}
                 >
-                  {category.title}
+                  {pillLabel}
                 </button>
               );
             })}
@@ -993,7 +1070,7 @@ export function StationBrowser({
       {isSearchMode && matchingMoreGenres.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Browse genre:
+            {dict.browser.browseGenreLabel}
           </span>
           {matchingMoreGenres.slice(0, 6).map((genre) => (
             <button
@@ -1003,7 +1080,7 @@ export function StationBrowser({
               className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-[#3b6df6] transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800/90"
             >
               <Music2 className="h-3 w-3" />
-              <span>{genre.title}</span>
+              <span>{getCategoryDisplayText(genre, dict).title}</span>
             </button>
           ))}
         </div>
@@ -1012,7 +1089,7 @@ export function StationBrowser({
       {/* Band / Artist Discovery Match Card in Search Mode */}
       {isSearchMode && artistMatch ? (
         <div
-          aria-label={`Band match: ${artistMatch.name}`}
+          aria-label={formatTemplate(dict.browser.bandMatchAria, { name: artistMatch.name })}
           className="apple-glass-card rounded-3xl p-4 sm:p-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1042,10 +1119,10 @@ export function StationBrowser({
                 </div>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   {displayedStations.length === 0
-                    ? `Artist match · ${artistMatch.genre}`
+                    ? formatTemplate(dict.browser.artistMatchGenre, { genre: artistMatch.genre })
                     : artistMatch.directStationCount > 0
-                      ? `Direct artist radio & ${artistMatch.genre} stations`
-                      : `Live ${artistMatch.genre} stations playing similar music`}
+                      ? formatTemplate(dict.browser.directArtistRadio, { genre: artistMatch.genre })
+                      : formatTemplate(dict.browser.liveSimilarMusic, { genre: artistMatch.genre })}
                 </p>
               </div>
             </div>
@@ -1057,7 +1134,11 @@ export function StationBrowser({
                 className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#3b6df6] transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800/90"
               >
                 <Music2 className="h-3.5 w-3.5" />
-                <span>Browse {artistCategory.title}</span>
+                <span>
+                  {formatTemplate(dict.browser.browseCategoryButton, {
+                    category: getCategoryDisplayText(artistCategory, dict).title,
+                  })}
+                </span>
               </button>
             ) : null}
           </div>
@@ -1096,8 +1177,8 @@ export function StationBrowser({
                       }}
                       aria-label={
                         isPreviewActive
-                          ? `Stop preview ${track.title}`
-                          : `Preview ${track.title}`
+                          ? formatTemplate(dict.browser.stopPreviewAria, { title: track.title })
+                          : formatTemplate(dict.browser.previewTrackAria, { title: track.title })
                       }
                       className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
                         isPreviewActive
@@ -1122,10 +1203,10 @@ export function StationBrowser({
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   <Disc3 className="h-3.5 w-3.5" />
-                  <span>Albums</span>
+                  <span>{dict.browser.albumsHeading}</span>
                 </div>
                 <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                  Apple Music
+                  {dict.browser.appleMusicLabel}
                 </span>
               </div>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -1137,7 +1218,11 @@ export function StationBrowser({
                   const metaParts = [
                     album.releaseYear !== undefined ? String(album.releaseYear) : null,
                     album.trackCount !== undefined
-                      ? `${album.trackCount} ${album.trackCount === 1 ? 'track' : 'tracks'}`
+                      ? `${album.trackCount} ${
+                          album.trackCount === 1
+                            ? dict.common.trackSingular
+                            : dict.common.trackPlural
+                        }`
                       : null,
                   ].filter(Boolean);
                   const subtitleText = metaParts.join(' · ') || album.artist;
@@ -1178,7 +1263,9 @@ export function StationBrowser({
                         href={safeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        aria-label={`Open album ${album.title}`}
+                        aria-label={formatTemplate(dict.browser.openAlbumAria, {
+                          title: album.title,
+                        })}
                         className="apple-glass-pill group flex items-center gap-2.5 rounded-2xl p-2 text-left transition hover:bg-white focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:hover:bg-slate-800/90"
                       >
                         {cardContent}
@@ -1214,13 +1301,13 @@ export function StationBrowser({
           <Radio className="h-8 w-8 text-slate-400 dark:text-slate-500" />
           <p className="mt-3 text-sm font-semibold text-slate-800 dark:text-slate-100">
             {isLocalCategory && !isSearchMode
-              ? `No live local stations found for ${localCountryName}.`
-              : 'No live stations match.'}
+              ? formatTemplate(dict.browser.emptyLocalTitle, { country: localCountryName })
+              : dict.browser.emptySearchTitle}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             {isLocalCategory && !isSearchMode
-              ? 'Try picking another country above or browsing another category.'
-              : 'Try another station, genre, or band name, or return to all categories.'}
+              ? dict.browser.emptyLocalHint
+              : dict.browser.emptySearchHint}
           </p>
         </div>
       ) : (
@@ -1228,6 +1315,7 @@ export function StationBrowser({
           {displayedStations.map((station) => {
             const isActive = activeStationId === station.id;
             const isPinned = pinnedSet.has(station.id);
+            const displayName = getStationDisplayName(station, dict);
 
             return (
               <article
@@ -1248,10 +1336,10 @@ export function StationBrowser({
                   />
                   <div className="min-w-0 flex-1">
                     <h3 className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {station.name}
+                      {displayName}
                     </h3>
                     <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                      {formatStationSubtitle(station)}
+                      {formatStationSubtitle(station, dict)}
                     </p>
                   </div>
                 </button>
@@ -1259,8 +1347,12 @@ export function StationBrowser({
                 <button
                   type="button"
                   onClick={() => onTogglePin(station)}
-                  aria-label={isPinned ? `Unpin ${station.name}` : `Pin ${station.name}`}
-                  title={isPinned ? 'Unpin station' : 'Pin station'}
+                  aria-label={
+                    isPinned
+                      ? formatTemplate(dict.browser.unpinStationAria, { name: displayName })
+                      : formatTemplate(dict.browser.pinStationAria, { name: displayName })
+                  }
+                  title={isPinned ? dict.browser.unpinStationTitle : dict.browser.pinStationTitle}
                   className={`shrink-0 rounded-xl p-2 transition ${
                     isPinned
                       ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'

@@ -4,6 +4,8 @@ import React, { useMemo, useState } from 'react';
 import type { ExportFormat, LikedSong } from '@ez2listen/core';
 import { exportLikedSongs } from '@ez2listen/core';
 import { Download, Heart, Play, Search, Square, Trash2, X } from 'lucide-react';
+import { useI18n } from '../lib/i18n/context';
+import { formatTemplate } from '../lib/i18n/locales';
 
 export interface LikedSongsDrawerProps {
   open: boolean;
@@ -24,6 +26,7 @@ export function LikedSongsDrawer({
   onStopPreview,
   onRemoveSong,
 }: LikedSongsDrawerProps): React.ReactElement | null {
+  const { dict } = useI18n();
   const [search, setSearch] = useState('');
 
   const filteredSongs = useMemo(() => {
@@ -55,23 +58,29 @@ export function LikedSongsDrawer({
       className="fixed inset-0 z-50 flex justify-end bg-slate-900/20 backdrop-blur-sm dark:bg-slate-950/60"
       role="dialog"
       aria-modal="true"
-      aria-label="Liked Songs"
+      aria-label={dict.likedDrawer.title}
     >
       <div className="apple-glass flex h-full w-full max-w-md flex-col">
         <div className="flex items-center justify-between border-b border-slate-900/10 px-5 py-4 dark:border-white/10">
           <div className="flex items-center gap-2.5">
             <Heart className="h-5 w-5 text-rose-500" />
             <div>
-              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Liked Songs</h2>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{dict.likedDrawer.title}</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {likedSongs.length} {likedSongs.length === 1 ? 'track' : 'tracks'} saved locally
+                {formatTemplate(dict.likedDrawer.savedLocally, {
+                  count: likedSongs.length,
+                  trackWord:
+                    likedSongs.length === 1
+                      ? dict.common.trackSingular
+                      : dict.common.trackPlural,
+                })}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close liked songs drawer"
+            aria-label={dict.likedDrawer.closeAria}
             className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-5 w-5" />
@@ -85,7 +94,7 @@ export function LikedSongsDrawer({
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search liked songs..."
+              placeholder={dict.likedDrawer.searchPlaceholder}
               className="w-full rounded-full border border-slate-900/10 bg-white/80 py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:border-white/10 dark:bg-slate-900/75 dark:text-slate-100"
             />
           </div>
@@ -93,7 +102,7 @@ export function LikedSongsDrawer({
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
               <Download className="h-3.5 w-3.5" />
-              Export:
+              {dict.likedDrawer.exportLabel}
             </span>
             {(['csv', 'json', 'txt'] as const).map((format) => (
               <button
@@ -114,10 +123,10 @@ export function LikedSongsDrawer({
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <Heart className="h-8 w-8 text-slate-300 dark:text-slate-600" />
               <p className="mt-3 text-sm font-medium text-slate-700 dark:text-slate-200">
-                {likedSongs.length === 0 ? 'No liked songs yet' : 'No matching songs'}
+                {likedSongs.length === 0 ? dict.likedDrawer.emptyTitle : dict.likedDrawer.noMatchesTitle}
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Tap the heart button in the player bar to save tracks as you listen.
+                {dict.likedDrawer.emptyHint}
               </p>
             </div>
           ) : (
@@ -140,7 +149,7 @@ export function LikedSongsDrawer({
                       <button
                         type="button"
                         onClick={() => onRemoveSong(song)}
-                        aria-label={`Remove ${song.title}`}
+                        aria-label={formatTemplate(dict.likedDrawer.removeSongAria, { title: song.title })}
                         className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-900/5 hover:text-rose-500 dark:hover:bg-white/10"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -161,12 +170,12 @@ export function LikedSongsDrawer({
                           {isPreviewing ? (
                             <>
                               <Square className="h-3 w-3" />
-                              <span>Stop Preview</span>
+                              <span>{dict.likedDrawer.stopPreview}</span>
                             </>
                           ) : (
                             <>
                               <Play className="h-3 w-3" />
-                              <span>30s Preview</span>
+                              <span>{dict.likedDrawer.preview30s}</span>
                             </>
                           )}
                         </button>

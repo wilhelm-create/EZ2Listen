@@ -162,7 +162,7 @@ export interface SoundscapeConfig {
 export interface EmbedConfig {
   preset: EmbedPreset;
   theme: 'guide2026' | 'dark' | 'light';
-  lang: 'ro' | 'en';
+  lang: 'en' | 'ro' | 'es' | 'de' | 'fr' | 'it' | 'pt' | 'pl' | 'el' | 'cs' | 'hr';
   compact: boolean;
 }
 

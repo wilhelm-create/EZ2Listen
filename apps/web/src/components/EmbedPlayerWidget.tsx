@@ -4,6 +4,9 @@ import React, { useMemo, useState } from 'react';
 import type { EmbedConfig, Station } from '@ez2listen/core';
 import { EMBED_PRESET_META } from '@ez2listen/core';
 import { Pause, Play, ShieldCheck, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { getStationDisplayName } from '../lib/i18n/display';
+import { absoluteSiteUrl, DEFAULT_LOCALE, isLocale, publicPath } from '../lib/i18n/locales';
+import { getDictionary } from '../lib/i18n/messages';
 import { getWebAudioEngine } from '../lib/web-audio-engine';
 import { sanitizeStayName } from '../lib/stay-params';
 
@@ -24,6 +27,9 @@ export function EmbedPlayerWidget({
 
   const safeStayName = useMemo(() => sanitizeStayName(stayName), [stayName]);
   const presetMeta = EMBED_PRESET_META[config.preset] ?? EMBED_PRESET_META.sleep;
+
+  const embedLocale = isLocale(config.lang) ? config.lang : DEFAULT_LOCALE;
+  const dict = getDictionary(embedLocale);
 
   // Enforce strict lobby-safe filtering: preset="lobby-safe" ONLY exposes lobbySafe === true stations.
   const visibleStations = useMemo(() => {
@@ -86,28 +92,25 @@ export function EmbedPlayerWidget({
 
   const isGuide2026 = config.theme === 'guide2026';
   const isLight = config.theme === 'light';
-  const isRo = config.lang === 'ro';
 
-  const heading = isRo ? presetMeta.labelRo : presetMeta.labelEn;
-  const subtitle = isRo ? presetMeta.descriptionRo : presetMeta.descriptionEn;
-  const tapToPlayLabel = isRo ? 'Apasă pentru a porni' : 'Tap to play';
-  const playingLabel = isRo ? 'Redare activă' : 'Playing';
+  const presetText = dict.embed.presets[config.preset] ?? dict.embed.presets.sleep;
+  const heading = presetText.label;
+  const subtitle = presetText.description;
+  const tapToPlayLabel = dict.embed.tapToPlay;
+  const playingLabel = dict.embed.playing;
   const zeroAdsBadge =
-    config.preset === 'lobby-safe'
-      ? isRo
-        ? '100% Fără Taxe UCMR-ADA'
-        : '100% Royalty-Free Lobby Safe'
-      : isRo
-        ? '0% Reclame'
-        : '0% Ads';
+    config.preset === 'lobby-safe' ? dict.embed.lobbySafeBadge : dict.embed.zeroAdsBadge;
 
   const fullAppHref = useMemo(() => {
     const params = new URLSearchParams();
     if (safeStayName) params.set('stay', safeStayName);
     if (config.preset !== 'lobby-safe') params.set('preset', config.preset);
     const qs = params.toString();
-    return qs ? `https://ez2listen.com/?${qs}` : 'https://ez2listen.com';
-  }, [safeStayName, config.preset]);
+    const basePath = publicPath(embedLocale, '');
+    const baseUrl = `https://ez2listen.com${basePath === '/' ? '' : basePath}`;
+    if (!qs) return absoluteSiteUrl(embedLocale, '');
+    return `${baseUrl}${basePath === '/' ? '/' : ''}?${qs}`;
+  }, [safeStayName, config.preset, embedLocale]);
 
   const containerClass = isGuide2026
     ? 'theme-guide2026 min-h-screen w-full p-3 sm:p-4'
@@ -131,13 +134,15 @@ export function EmbedPlayerWidget({
     ? 'mb-3 rounded-2xl border border-blue-500/20 bg-blue-50/85 px-3 py-2 text-xs text-slate-800'
     : 'mb-3 rounded-2xl border border-sky-400/30 bg-blue-950/45 px-3 py-2 text-xs text-sky-100';
 
+  const activeStationDisplayName = activeStation ? getStationDisplayName(activeStation, dict) : '';
+
   return (
     <div className={containerClass} data-theme={config.theme} data-preset={config.preset}>
       <div className={`mx-auto max-w-xl ${cardClass}`}>
         {safeStayName ? (
           <div role="status" className={welcomeBannerClass}>
-            Welcome, guest of <strong className="font-semibold">{safeStayName}</strong> — Enjoy free, ad-free travel
-            &amp; sleep audio during your stay and on every trip.
+            {dict.embed.welcomePrefix} <strong className="font-semibold">{safeStayName}</strong>{' '}
+            {dict.embed.welcomeSuffix}
           </div>
         ) : null}
 
@@ -169,7 +174,7 @@ export function EmbedPlayerWidget({
             <button
               type="button"
               onClick={handleToggleMute}
-              aria-label={muted ? 'Unmute' : 'Mute'}
+              aria-label={muted ? dict.embed.unmuteAria : dict.embed.muteAria}
               className={`rounded-full p-2 transition ${
                 isGuide2026 || isLight
                   ? 'border border-slate-900/10 bg-white/80 text-slate-700 hover:bg-white'
@@ -184,7 +189,7 @@ export function EmbedPlayerWidget({
               onClick={() => {
                 void handleTogglePlay();
               }}
-              aria-label={isPlaying ? 'Pause audio' : 'Play audio'}
+              aria-label={isPlaying ? dict.embed.pauseAudioAria : dict.embed.playAudioAria}
               className={`flex h-10 w-10 items-center justify-center rounded-full shadow-md transition ${
                 isGuide2026
                   ? 'g26-pill hover:opacity-90'
@@ -196,10 +201,11 @@ export function EmbedPlayerWidget({
           </div>
         </div>
 
-        <div className="mt-3.5 flex flex-wrap gap-2" role="list" aria-label="Preset stations">
+        <div className="mt-3.5 flex flex-wrap gap-2" role="list" aria-label={dict.embed.presetStationsAria}>
           {visibleStations.map((station) => {
             const isSelected = activeStation?.id === station.id;
             const isActivePlaying = isSelected && isPlaying;
+            const displayName = getStationDisplayName(station, dict);
             return (
               <button
                 key={station.id}
@@ -229,7 +235,7 @@ export function EmbedPlayerWidget({
                 ) : (
                   <Play className="h-3 w-3" />
                 )}
-                <span>{station.name}</span>
+                <span>{displayName}</span>
               </button>
             );
           })}
@@ -238,7 +244,7 @@ export function EmbedPlayerWidget({
         <div className={`mt-3 flex items-center justify-between text-[11px] ${mutedTextClass}`}>
           <span>
             {isPlaying && activeStation
-              ? `${playingLabel}: ${activeStation.name}`
+              ? `${playingLabel}: ${activeStationDisplayName}`
               : tapToPlayLabel}
           </span>
           <a

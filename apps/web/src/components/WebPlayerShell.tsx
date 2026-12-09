@@ -25,6 +25,10 @@ import {
 import { useWebPlayerStore } from '../lib/web-store';
 import { useGoogleDriveSync } from '../lib/use-google-drive-sync';
 import { getCategoryById, type CategoryId } from '../lib/categories';
+import { useI18n } from '../lib/i18n/context';
+import { getStationDisplayName } from '../lib/i18n/display';
+import { formatTemplate } from '../lib/i18n/locales';
+import type { BuiltinEqPresetId } from '../lib/i18n/types';
 import {
   detectCountryFromBrowserSignals,
   normalizeCountryCode,
@@ -41,6 +45,7 @@ import { InstallAppModal, useInstallPwa } from './InstallAppModal';
 import { AccountSyncModal } from './AccountSyncModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { ThemeToggle } from './ThemeToggle';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 export interface WebPlayerShellProps {
   initialStations: Station[];
@@ -57,14 +62,7 @@ interface CachedRemoteDiscovery {
   artistMatch: ArtistSearchMatch | null;
 }
 
-const SLEEP_TIMER_OPTIONS: readonly { label: string; minutes: number | null }[] = [
-  { label: 'Sleep: Off', minutes: null },
-  { label: '15 min', minutes: 15 },
-  { label: '30 min', minutes: 30 },
-  { label: '45 min', minutes: 45 },
-  { label: '60 min', minutes: 60 },
-  { label: '90 min', minutes: 90 },
-];
+const SLEEP_TIMER_DURATIONS: readonly (number | null)[] = [null, 15, 30, 45, 60, 90];
 
 function formatFreq(hz: number): string {
   return hz >= 1000 ? `${hz / 1000}k` : `${hz}`;
@@ -101,6 +99,7 @@ export function WebPlayerShell({
   initialDetectedCountryCode = null,
   initialLocalStations = [],
 }: WebPlayerShellProps): React.ReactElement {
+  const { dict } = useI18n();
   const {
     stations: storeStations,
     hiddenOfflineIds,
@@ -468,6 +467,10 @@ export function WebPlayerShell({
     setSearchQuery('');
   };
 
+  const activeStationDisplayName = activeStation
+    ? getStationDisplayName(activeStation, dict)
+    : null;
+
   return (
     <div className="ez-pastel-canvas flex min-h-screen flex-col pb-32 text-slate-900 dark:text-slate-100">
       {/* Minimalist Frosted Apple Top Bar */}
@@ -499,8 +502,8 @@ export function WebPlayerShell({
                 type="search"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search stations, genres, or bands..."
-                aria-label="Search stations, genres, or bands"
+                placeholder={dict.player.searchPlaceholder}
+                aria-label={dict.player.searchAria}
                 className="apple-glass-pill w-full rounded-full py-1.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400 sm:text-sm"
               />
             </div>
@@ -509,7 +512,7 @@ export function WebPlayerShell({
             <div className="apple-glass-pill flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200">
               <Clock className="h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400" />
               <select
-                aria-label="Sleep Timer"
+                aria-label={dict.player.sleepTimerAria}
                 value={sleepTimerMinutes ?? ''}
                 onChange={(event) => {
                   const raw = event.target.value;
@@ -517,15 +520,21 @@ export function WebPlayerShell({
                 }}
                 className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none dark:text-slate-100"
               >
-                {SLEEP_TIMER_OPTIONS.map((opt) => (
-                  <option
-                    key={opt.label}
-                    value={opt.minutes ?? ''}
-                    className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                  >
-                    {opt.label}
-                  </option>
-                ))}
+                {SLEEP_TIMER_DURATIONS.map((minutes) => {
+                  const label =
+                    minutes === null
+                      ? dict.player.sleepOff
+                      : formatTemplate(dict.player.sleepMinutesTemplate, { minutes });
+                  return (
+                    <option
+                      key={minutes ?? 'off'}
+                      value={minutes ?? ''}
+                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      {label}
+                    </option>
+                  );
+                })}
               </select>
               {sleepCountdown ? (
                 <span
@@ -537,12 +546,13 @@ export function WebPlayerShell({
               ) : null}
             </div>
 
+            <LanguageSwitcher pagePath="" />
             <ThemeToggle />
 
             <button
               type="button"
               onClick={() => setEqDrawerOpen(true)}
-              aria-label="Open 10-band Equalizer"
+              aria-label={dict.player.openEqualizerAria}
               className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full p-2 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
             >
               <Sliders className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
@@ -551,7 +561,7 @@ export function WebPlayerShell({
             <button
               type="button"
               onClick={() => setLikedDrawerOpen(true)}
-              aria-label="Open Liked Songs"
+              aria-label={dict.player.openLikedSongsAria}
               className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
             >
               <Heart className="h-4 w-4 text-rose-500" />
@@ -561,8 +571,16 @@ export function WebPlayerShell({
             <button
               type="button"
               onClick={() => setAccountModalOpen(true)}
-              aria-label={syncUser ? `Account: ${syncUser.email}` : 'Sign in & Sync'}
-              title={syncUser ? `Synced with ${syncUser.email}` : 'Sign in & Sync'}
+              aria-label={
+                syncUser
+                  ? formatTemplate(dict.player.accountSignedInAria, { email: syncUser.email })
+                  : dict.player.signInAndSync
+              }
+              title={
+                syncUser
+                  ? formatTemplate(dict.player.accountSignedInTitle, { email: syncUser.email })
+                  : dict.player.signInAndSync
+              }
               className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
             >
               {syncUser ? (
@@ -590,7 +608,7 @@ export function WebPlayerShell({
               ) : (
                 <>
                   <User className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
-                  <span className="hidden sm:inline">Sign in</span>
+                  <span className="hidden sm:inline">{dict.player.signInShort}</span>
                 </>
               )}
             </button>
@@ -602,7 +620,7 @@ export function WebPlayerShell({
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
               >
                 <Smartphone className="h-3.5 w-3.5" />
-                <span>Install App</span>
+                <span>{dict.player.installApp}</span>
               </button>
             ) : null}
           </div>
@@ -614,10 +632,10 @@ export function WebPlayerShell({
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3 px-1">
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
-              Radio
+              {dict.player.radioHeading}
             </h1>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              Zero-ad world stations &amp; offline sleep soundscapes — free for everyone.
+              {dict.player.radioSubtitle}
             </p>
           </div>
 
@@ -627,7 +645,7 @@ export function WebPlayerShell({
               className="apple-glass-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#2563eb] dark:text-sky-400"
             >
               <WifiOff className="h-3.5 w-3.5" />
-              <span>Offline / Airplane Mode — Procedural Soundscapes Active</span>
+              <span>{dict.player.offlineBadge}</span>
             </div>
           ) : null}
         </div>
@@ -641,14 +659,15 @@ export function WebPlayerShell({
             <div className="flex items-center gap-2.5">
               <Sparkles className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
               <p>
-                Welcome, guest of <strong className="font-semibold text-slate-900 dark:text-white">{stayName}</strong> — Enjoy
-                free, ad-free audio during your stay.
+                {dict.player.stayWelcomePrefix}{' '}
+                <strong className="font-semibold text-slate-900 dark:text-white">{stayName}</strong>{' '}
+                {dict.player.stayWelcomeSuffix}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setStayName(null)}
-              aria-label="Dismiss welcome message"
+              aria-label={dict.player.dismissWelcomeAria}
               className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
             >
               <X className="h-4 w-4" />
@@ -695,7 +714,7 @@ export function WebPlayerShell({
 
       {/* Floating Apple Liquid-Glass Capsule Player Dock */}
       <footer
-        aria-label="Audio Player Controls"
+        aria-label={dict.player.dockAria}
         className="pointer-events-none fixed inset-x-3 bottom-4 z-40 sm:inset-x-6"
       >
         <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-3xl px-4 py-2.5">
@@ -721,16 +740,16 @@ export function WebPlayerShell({
 
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                {nowPlaying?.title ?? activeStation?.name ?? 'Choose a category to listen'}
+                {nowPlaying?.title ?? activeStationDisplayName ?? dict.player.chooseCategoryPrompt}
               </p>
               <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                 {nowPlaying?.artist
-                  ? `${nowPlaying.artist} · ${activeStation?.name ?? ''}`
+                  ? `${nowPlaying.artist} · ${activeStationDisplayName ?? ''}`
                   : activeStation
                     ? isBuffering
-                      ? 'Connecting...'
+                      ? dict.player.connecting
                       : activeStation.brandName ?? activeStation.providerId
-                    : 'Ad-free world radio & offline sleep soundscapes'}
+                    : dict.player.dockIdleSubtitle}
               </p>
             </div>
           </div>
@@ -742,7 +761,7 @@ export function WebPlayerShell({
               onClick={() => {
                 void togglePlayPause();
               }}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
+              aria-label={isPlaying ? dict.common.pause : dict.common.play}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-[#3b6df6] text-white shadow-sm transition hover:bg-[#2b5ce6] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isPlaying ? <Pause className="h-4.5 w-4.5" /> : <Play className="h-4.5 w-4.5 translate-x-0.5 fill-current" />}
@@ -754,8 +773,8 @@ export function WebPlayerShell({
               onClick={() => {
                 void playAdjacentStation(1);
               }}
-              aria-label="Next station"
-              title="Next station"
+              aria-label={dict.player.nextStation}
+              title={dict.player.nextStation}
               className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             >
               <SkipForward className="h-4 w-4" />
@@ -768,10 +787,14 @@ export function WebPlayerShell({
                 if (activeStation) togglePinStation(activeStation);
               }}
               aria-label={
-                isActiveStationPinned ? 'Remove station from favorites' : 'Save station to favorites'
+                isActiveStationPinned
+                  ? dict.player.removeStationFromFavorites
+                  : dict.player.saveStationToFavorites
               }
               title={
-                isActiveStationPinned ? 'Remove station from favorites' : 'Save station to favorites'
+                isActiveStationPinned
+                  ? dict.player.removeStationFromFavorites
+                  : dict.player.saveStationToFavorites
               }
               className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
                 isActiveStationPinned
@@ -786,7 +809,7 @@ export function WebPlayerShell({
               type="button"
               disabled={!activeStation}
               onClick={() => toggleLikeSong()}
-              aria-label="Like current track"
+              aria-label={dict.player.likeCurrentTrack}
               className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
                 isCurrentTrackLiked
                   ? 'bg-rose-500/12 text-rose-500'
@@ -800,7 +823,7 @@ export function WebPlayerShell({
               type="button"
               disabled={!activeStation}
               onClick={() => setShareModalOpen(true)}
-              aria-label="Share current track"
+              aria-label={dict.player.shareCurrentTrack}
               className="rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400"
             >
               <Share2 className="h-4 w-4" />
@@ -810,7 +833,7 @@ export function WebPlayerShell({
               <button
                 type="button"
                 onClick={toggleMute}
-                aria-label={muted ? 'Unmute' : 'Mute'}
+                aria-label={muted ? dict.common.unmute : dict.common.mute}
                 className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
@@ -822,7 +845,7 @@ export function WebPlayerShell({
                 step={0.01}
                 value={muted ? 0 : volume}
                 onChange={(event) => setVolume(Number(event.target.value))}
-                aria-label="Volume"
+                aria-label={dict.player.volumeAria}
                 className="h-1.5 w-20 cursor-pointer accent-[#3b6df6]"
               />
             </div>
@@ -836,25 +859,23 @@ export function WebPlayerShell({
           className="fixed inset-0 z-50 flex justify-end bg-slate-900/20 backdrop-blur-sm dark:bg-slate-950/60"
           role="dialog"
           aria-modal="true"
-          aria-label="10-Band Equalizer"
+          aria-label={dict.player.eqTitle}
         >
           <div className="apple-glass flex h-full w-full max-w-md flex-col p-6">
             <div className="flex items-center justify-between border-b border-slate-900/10 pb-4 dark:border-white/10">
               <div className="flex items-center gap-2.5">
                 <Sliders className="h-5 w-5 text-[#3b6df6] dark:text-sky-400" />
                 <div>
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-white">10-Band Equalizer</h2>
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-white">{dict.player.eqTitle}</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {dspActive
-                      ? '10-band DSP active on current stream'
-                      : 'Active on Soundscapes & CORS streams'}
+                    {dspActive ? dict.player.eqDspActive : dict.player.eqDspSupported}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setEqDrawerOpen(false)}
-                aria-label="Close equalizer"
+                aria-label={dict.player.eqCloseAria}
                 className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 <X className="h-5 w-5" />
@@ -863,7 +884,7 @@ export function WebPlayerShell({
 
             <div className="mt-4">
               <label htmlFor="eq-preset-select" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                Studio Preset
+                {dict.player.eqPresetLabel}
               </label>
               <select
                 id="eq-preset-select"
@@ -873,7 +894,7 @@ export function WebPlayerShell({
               >
                 {BUILTIN_EQ_PRESETS.map((preset) => (
                   <option key={preset.id} value={preset.id} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
-                    {preset.name}
+                    {dict.player.eqPresets[preset.id as BuiltinEqPresetId] ?? preset.name}
                   </option>
                 ))}
               </select>
@@ -892,7 +913,9 @@ export function WebPlayerShell({
                     step={0.5}
                     value={band.gainDb}
                     onChange={(event) => setEqBandGain(band.frequencyHz, Number(event.target.value))}
-                    aria-label={`${band.frequencyHz} Hz gain`}
+                    aria-label={formatTemplate(dict.player.eqBandGainAria, {
+                      hz: band.frequencyHz,
+                    })}
                     className="h-1.5 flex-1 cursor-pointer accent-[#3b6df6]"
                   />
                   <span className="w-12 text-right font-mono text-xs font-medium text-[#3b6df6] dark:text-sky-400">

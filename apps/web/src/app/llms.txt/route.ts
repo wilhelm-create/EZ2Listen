@@ -1,4 +1,15 @@
 import { NextResponse } from 'next/server';
+import { LOCALE_META, LOCALES, publicPath } from '../../lib/i18n/locales';
+
+const AVAILABLE_LANGUAGES_SECTION = [
+  '## Available Languages',
+  ...LOCALES.map((loc) => {
+    const meta = LOCALE_META[loc];
+    const path = publicPath(loc, '');
+    const url = path === '/' ? 'https://ez2listen.com/' : `https://ez2listen.com${path}`;
+    return `- ${meta.nativeName} (${meta.code}): ${url}`;
+  }),
+].join('\n');
 
 const LLMS_TXT = `# EZ2Listen (ez2listen.com)
 
@@ -27,6 +38,8 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
 - CUI: 47591744
 - Reg. Com.: J40/2298/2023
 - Contact & Directory Removal Requests: contact@ez2listen.com
+
+${AVAILABLE_LANGUAGES_SECTION}
 `;
 
 export function GET(): NextResponse {

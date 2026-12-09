@@ -2,10 +2,12 @@
 
 import React, { useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
+import { useI18n } from '../lib/i18n/context';
 
 export const THEME_STORAGE_KEY = 'ez2listen-theme';
 
 export function ThemeToggle(): React.ReactElement {
+  const { dict } = useI18n();
   const [isDark, setIsDark] = useState(false);
 
   useEffect(() => {
@@ -40,8 +42,8 @@ export function ThemeToggle(): React.ReactElement {
     <button
       type="button"
       onClick={handleToggle}
-      aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+      aria-label={isDark ? dict.common.switchToLight : dict.common.switchToDark}
+      title={isDark ? dict.common.switchToLight : dict.common.switchToDark}
       aria-pressed={isDark}
       className="apple-glass-pill inline-flex shrink-0 items-center justify-center rounded-full p-2 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
     >

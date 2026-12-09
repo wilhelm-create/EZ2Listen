@@ -6,6 +6,7 @@ import {
   mergeCloudSyncProfiles,
   type CloudSyncProfile,
 } from './cloud-sync-schema';
+import { useI18n } from './i18n/context';
 import { useWebPlayerStore } from './web-store';
 
 export interface SyncUserProfile {
@@ -36,21 +37,30 @@ export interface UseGoogleDriveSyncResult {
 const AUTO_PUSH_DEBOUNCE_MS = 1500;
 const VISIBILITY_RESYNC_MIN_AGE_MS = 60_000;
 
-function mapAuthErrorCode(code: string | null): string | null {
+type AuthErrorKey = 'not_configured' | 'cancelled' | 'invalid_state' | 'oauth_failed' | 'default';
+type SyncErrorKey =
+  | 'sessionExpired'
+  | 'unableToSync'
+  | 'cloudSaveFailed'
+  | 'invalidJson'
+  | 'invalidFormat'
+  | 'importedLocalUploadFailed';
+
+function mapAuthErrorCode(code: string | null): AuthErrorKey | null {
   if (!code) return null;
   switch (code) {
     case 'not_configured':
-      return 'Google Sign-In is not configured on this server yet. You can still use local favorites and JSON backup.';
+      return 'not_configured';
     case 'cancelled':
-      return 'Google Sign-In was cancelled.';
+      return 'cancelled';
     case 'invalid_state':
-      return 'Sign-in verification expired. Please try signing in again.';
+      return 'invalid_state';
     case 'token_exchange_failed':
     case 'userinfo_failed':
     case 'oauth_failed':
-      return 'Could not complete Google Sign-In. Please try again.';
+      return 'oauth_failed';
     default:
-      return 'Google Sign-In failed. Please try again.';
+      return 'default';
   }
 }
 
@@ -65,13 +75,14 @@ function hasUserData(profile: CloudSyncProfile): boolean {
 }
 
 export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
+  const { dict } = useI18n();
   const [configured, setConfigured] = useState(false);
   const [loadingSession, setLoadingSession] = useState(true);
   const [user, setUser] = useState<SyncUserProfile | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [lastSyncedAtIso, setLastSyncedAtIso] = useState<string | null>(null);
-  const [syncError, setSyncError] = useState<string | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [syncErrorKey, setSyncErrorKey] = useState<SyncErrorKey | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<AuthErrorKey | null>(null);
 
   const userRef = useRef<SyncUserProfile | null>(null);
   userRef.current = user;
@@ -83,7 +94,7 @@ export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
   const lastSyncAttemptMsRef = useRef<number>(0);
 
   const clearAuthError = useCallback(() => {
-    setAuthError(null);
+    setAuthErrorCode(null);
   }, []);
 
   const pushProfileToDrive = useCallback(async (profile: CloudSyncProfile): Promise<boolean> => {
@@ -108,7 +119,7 @@ export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
     if (res.status === 401) {
       setUser(null);
       setSyncStatus('idle');
-      setSyncError('Your Google session expired. Please sign in again.');
+      setSyncErrorKey('sessionExpired');
       return false;
     }
 
@@ -123,7 +134,7 @@ export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
 
     setLastSyncedAtIso(new Date().toISOString());
     setSyncStatus('synced');
-    setSyncError(null);
+    setSyncErrorKey(null);
     return true;
   }, []);
 
@@ -137,14 +148,14 @@ export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
     syncInFlightRef.current = true;
     lastSyncAttemptMsRef.current = Date.now();
     setSyncStatus('syncing');
-    setSyncError(null);
+    setSyncErrorKey(null);
 
     try {
       const getRes = await fetch('/api/sync/drive', { method: 'GET' });
       if (getRes.status === 401) {
         setUser(null);
         setSyncStatus('idle');
-        setSyncError('Your Google session expired. Please sign in again.');
+        setSyncErrorKey('sessionExpired');
         return;
       }
       if (!getRes.ok) {
@@ -192,7 +203,7 @@ export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
       }
     } catch {
       setSyncStatus('error');
-      setSyncError('Unable to sync with Google Drive right now. Local changes remain safe.');
+      setSyncErrorKey('unableToSync');
     } finally {
       syncInFlightRef.current = false;
     }
@@ -210,7 +221,7 @@ export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
     const driveSyncParam = url.searchParams.get('driveSync');
     if (authErrParam || driveSyncParam) {
       if (authErrParam) {
-        setAuthError(mapAuthErrorCode(authErrParam));
+        setAuthErrorCode(mapAuthErrorCode(authErrParam));
       }
       url.searchParams.delete('authError');
       url.searchParams.delete('driveSync');
@@ -274,7 +285,7 @@ export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
         const profile = useWebPlayerStore.getState().exportSyncProfile();
         void pushProfileToDrive(profile).catch(() => {
           setSyncStatus('error');
-          setSyncError('Cloud save failed. Will retry automatically.');
+          setSyncErrorKey('cloudSaveFailed');
         });
       }, AUTO_PUSH_DEBOUNCE_MS);
     });
@@ -340,7 +351,7 @@ export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
     setUser(null);
     setSyncStatus('idle');
     setLastSyncedAtIso(null);
-    setSyncError(null);
+    setSyncErrorKey(null);
   }, []);
 
   const exportBackupJson = useCallback((): void => {
@@ -366,12 +377,12 @@ export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
       try {
         parsed = JSON.parse(rawJson);
       } catch {
-        return { ok: false, error: 'Selected file is not valid JSON.' };
+        return { ok: false, error: dict.accountModal.syncErrors.invalidJson };
       }
 
       const validated = CloudSyncProfileSchema.safeParse(parsed);
       if (!validated.success) {
-        return { ok: false, error: 'File does not match the EZ2Listen backup format.' };
+        return { ok: false, error: dict.accountModal.syncErrors.invalidFormat };
       }
 
       const store = useWebPlayerStore.getState();
@@ -385,14 +396,17 @@ export function useGoogleDriveSync(): UseGoogleDriveSyncResult {
           await pushProfileToDrive(merged);
         } catch {
           setSyncStatus('error');
-          setSyncError('Imported locally, but Google Drive upload failed.');
+          setSyncErrorKey('importedLocalUploadFailed');
         }
       }
 
       return { ok: true };
     },
-    [pushProfileToDrive],
+    [pushProfileToDrive, dict],
   );
+
+  const syncError = syncErrorKey ? dict.accountModal.syncErrors[syncErrorKey] : null;
+  const authError = authErrorCode ? dict.accountModal.authErrors[authErrorCode] : null;
 
   return {
     configured,

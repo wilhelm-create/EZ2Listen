@@ -1,0 +1,140 @@
+import type { Metadata } from 'next';
+
+export const SITE_BASE_URL = 'https://ez2listen.com';
+
+export const ALL_TARGET_LOCALES = [
+  'en',
+  'ro',
+  'es',
+  'de',
+  'fr',
+  'it',
+  'pt',
+  'pl',
+  'el',
+  'cs',
+  'hr',
+] as const;
+
+export type TargetLocale = (typeof ALL_TARGET_LOCALES)[number];
+
+export const LOCALES = ['en', 'ro'] as const;
+
+export type Locale = (typeof LOCALES)[number];
+
+export const DEFAULT_LOCALE: Locale = 'en';
+
+export const NON_DEFAULT_LOCALES: readonly Locale[] = LOCALES.filter(
+  (loc) => loc !== DEFAULT_LOCALE,
+);
+
+export const LOCALE_COOKIE = 'ez2listen_locale';
+
+export interface LocaleMeta {
+  code: TargetLocale;
+  nativeName: string;
+  shortLabel: string;
+  intlTag: string;
+  ogLocale: string;
+}
+
+export const LOCALE_META: Record<Locale, LocaleMeta> = {
+  en: {
+    code: 'en',
+    nativeName: 'English',
+    shortLabel: 'EN',
+    intlTag: 'en-US',
+    ogLocale: 'en_US',
+  },
+  ro: {
+    code: 'ro',
+    nativeName: 'Română',
+    shortLabel: 'RO',
+    intlTag: 'ro-RO',
+    ogLocale: 'ro_RO',
+  },
+};
+
+export function isLocale(value: unknown): value is Locale {
+  return typeof value === 'string' && (LOCALES as readonly string[]).includes(value);
+}
+
+export type SitePagePath = '' | '/download' | '/privacy';
+
+export function publicPath(locale: Locale, pagePath: SitePagePath = ''): string {
+  if (locale === DEFAULT_LOCALE) {
+    return pagePath || '/';
+  }
+  return `/${locale}${pagePath}`;
+}
+
+export function absoluteSiteUrl(locale: Locale, pagePath: SitePagePath = ''): string {
+  const path = publicPath(locale, pagePath);
+  return path === '/' ? SITE_BASE_URL : `${SITE_BASE_URL}${path}`;
+}
+
+export function ez2stayUrl(locale: Locale): string {
+  return locale === 'en' ? 'https://ez2stay.com' : `https://ez2stay.com/${locale}`;
+}
+
+export function buildLanguageAlternatesMap(
+  pagePath: SitePagePath = '',
+): Record<string, string> {
+  const languages: Record<string, string> = {};
+  for (const loc of LOCALES) {
+    languages[loc] = absoluteSiteUrl(loc, pagePath);
+  }
+  languages['x-default'] = absoluteSiteUrl(DEFAULT_LOCALE, pagePath);
+  return languages;
+}
+
+export function buildPageAlternates(
+  locale: Locale,
+  pagePath: SitePagePath = '',
+): Metadata['alternates'] {
+  return {
+    canonical: absoluteSiteUrl(locale, pagePath),
+    languages: buildLanguageAlternatesMap(pagePath),
+  };
+}
+
+export function formatTemplate(
+  template: string,
+  vars: Record<string, string | number>,
+): string {
+  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, key: string) =>
+    Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : match,
+  );
+}
+
+export function getLocalizedCountryName(
+  countryCode: string,
+  locale: Locale,
+  fallbackName: string,
+): string {
+  const normalized = countryCode.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(normalized)) {
+    return fallbackName;
+  }
+  if (locale === 'en' && fallbackName) {
+    return fallbackName;
+  }
+  try {
+    if (typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function') {
+      const displayNames = new Intl.DisplayNames([LOCALE_META[locale].intlTag], {
+        type: 'region',
+      });
+      const resolved = displayNames.of(normalized);
+      if (
+        resolved &&
+        resolved !== normalized &&
+        resolved.toLowerCase() !== 'unknown region'
+      ) {
+        return resolved;
+      }
+    }
+  } catch {
+    // Fall back to provided name below.
+  }
+  return fallbackName;
+}
