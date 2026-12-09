@@ -43,11 +43,22 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#eef2ff',
-  colorScheme: 'light',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#eef2ff' },
+    { media: '(prefers-color-scheme: dark)', color: '#0b1020' },
+  ],
+  colorScheme: 'light dark',
   width: 'device-width',
   initialScale: 1,
 };
+
+const THEME_INIT_SCRIPT = `
+try {
+  if (localStorage.getItem('ez2listen-theme') === 'dark') {
+    document.documentElement.classList.add('dark');
+  }
+} catch (e) {}
+`.trim();
 
 const SW_REGISTER_SCRIPT = `
 if ('serviceWorker' in navigator) {
@@ -59,8 +70,11 @@ if ('serviceWorker' in navigator) {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-[#f6f8fd] text-slate-900 antialiased">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-[#f6f8fd] text-slate-900 antialiased dark:bg-[#0b1020] dark:text-slate-100">
         {children}
         <Script id="ez2listen-sw-register" strategy="afterInteractive">
           {SW_REGISTER_SCRIPT}

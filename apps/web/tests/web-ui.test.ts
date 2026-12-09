@@ -2,7 +2,7 @@ import React from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   getCuratedZeroAdStations,
   getRadioParadiseStations,
@@ -291,6 +291,98 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
       ).toBeTruthy();
       Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('supports dark mode toggle persistence, More Genres dropdown (Tango), and live search discovery', async () => {
+    document.documentElement.classList.remove('dark');
+    window.localStorage.removeItem('ez2listen-theme');
+
+    const tangoStation = {
+      id: 'radiobrowser:rb-tango-1',
+      providerId: 'radiobrowser',
+      remoteId: 'rb-tango-1',
+      name: 'Radio Tango Rosario',
+      countryCode: 'AR',
+      adFreeTier: 'curated_protected',
+      tags: ['tango', 'milonga'],
+      streams: [
+        {
+          url: 'https://tango.example.org/rosario.mp3',
+          protocol: 'icecast',
+          codec: 'MP3',
+          bitrateKbps: 128,
+          label: 'MP3 128 kbps',
+        },
+      ],
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (urlStr.includes('tag=tango') || urlStr.includes('q=tango')) {
+        return new Response(JSON.stringify({ stations: [tangoStation] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ stations: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      const initialStations = [
+        ...getSoundscapeStations(),
+        ...getRadioParadiseStations(),
+        ...getCuratedZeroAdStations(),
+      ];
+
+      render(
+        React.createElement(WebPlayerShell, {
+          initialStations,
+        }),
+      );
+
+      // 1. Dark mode toggle adds/removes .dark and persists ez2listen-theme
+      const themeBtn = screen.getByRole('button', { name: /Switch to dark mode/i });
+      fireEvent.click(themeBtn);
+      expect(document.documentElement.classList.contains('dark')).toBe(true);
+      expect(window.localStorage.getItem('ez2listen-theme')).toBe('dark');
+
+      const lightBtn = screen.getByRole('button', { name: /Switch to light mode/i });
+      fireEvent.click(lightBtn);
+      expect(document.documentElement.classList.contains('dark')).toBe(false);
+      expect(window.localStorage.getItem('ez2listen-theme')).toBe('light');
+
+      // 2. More Genres dropdown opens, filters for Tango, and loads Tango stations
+      const moreGenresBtn = screen.getByRole('button', { name: /More Genres/i });
+      fireEvent.click(moreGenresBtn);
+      const genreFilter = screen.getByLabelText('Filter genres');
+      fireEvent.change(genreFilter, { target: { value: 'tango' } });
+
+      const tangoMenuItem = screen.getByRole('menuitem', { name: 'Tango' });
+      fireEvent.click(tangoMenuItem);
+
+      await waitFor(() => {
+        expect(screen.getByText('Radio Tango Rosario')).toBeTruthy();
+      });
+
+      // Return to Categories home, then search "tango"
+      fireEvent.click(screen.getByRole('button', { name: /Categories/i }));
+      const searchInput = screen.getByLabelText('Search stations');
+      fireEvent.change(searchInput, { target: { value: 'tango' } });
+
+      await waitFor(() => {
+        expect(screen.getByText('Search Results')).toBeTruthy();
+        expect(screen.getByText('Radio Tango Rosario')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Tango' })).toBeTruthy();
+      });
+    } finally {
+      document.documentElement.classList.remove('dark');
+      window.localStorage.removeItem('ez2listen-theme');
       globalThis.fetch = originalFetch;
     }
   });

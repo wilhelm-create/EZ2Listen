@@ -336,6 +336,23 @@ describe('Next.js API Route Handlers', () => {
       }
 
       if (urlStr.includes('radio-browser.info')) {
+        if (urlStr.includes('tango')) {
+          return new Response(
+            JSON.stringify([
+              {
+                stationuuid: 'rb-tango-ba-1',
+                name: 'La 2x4 Tango Buenos Aires',
+                url_resolved: 'https://tango.example.org/la2x4.mp3',
+                tags: 'tango,milonga,argentina',
+                countrycode: 'AR',
+                codec: 'MP3',
+                bitrate: 128,
+                hls: 0,
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
         return new Response(JSON.stringify([]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -355,7 +372,8 @@ describe('Next.js API Route Handlers', () => {
         urlStr.includes('streamguys1.com') ||
         urlStr.includes('wqxr.org') ||
         urlStr.includes('dublab.out.airtime.pro') ||
-        urlStr.includes('stream4.srr.ro')
+        urlStr.includes('stream4.srr.ro') ||
+        urlStr.includes('tango.example.org')
       ) {
         return new Response('', {
           status: 200,
@@ -427,6 +445,24 @@ describe('Next.js API Route Handlers', () => {
     expect(body.stations.every((s) => s.countryCode === 'RO' || s.providerId === 'radiobrowser')).toBe(
       true,
     );
+  });
+
+  it('GET /api/stations?tag=tango discovers live Tango stations from Radio Browser', async () => {
+    const req = new Request('https://ez2listen.com/api/stations?tag=tango');
+    const res = await stationsGet(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { stations: Station[]; tag: string };
+    expect(body.tag).toBe('tango');
+    expect(body.stations.some((s) => s.name === 'La 2x4 Tango Buenos Aires')).toBe(true);
+  });
+
+  it('GET /api/stations?q=tango&discover=1 discovers live stations matching search query', async () => {
+    const req = new Request('https://ez2listen.com/api/stations?q=tango&discover=1');
+    const res = await stationsGet(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { stations: Station[]; q: string };
+    expect(body.q).toBe('tango');
+    expect(body.stations.some((s) => s.name === 'La 2x4 Tango Buenos Aires')).toBe(true);
   });
 
   it('GET /api/now-playing rejects unsafe SSRF streamUrl with 400', async () => {

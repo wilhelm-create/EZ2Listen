@@ -109,7 +109,9 @@ export async function GET(request: Request): Promise<NextResponse> {
   const providerRaw = url.searchParams.get('provider')?.trim() ?? '';
   const presetRaw = url.searchParams.get('preset')?.trim() ?? '';
   const countryRaw = url.searchParams.get('country')?.trim().toUpperCase() ?? '';
+  const tagRaw = url.searchParams.get('tag')?.trim().toLowerCase() ?? '';
   const queryRaw = url.searchParams.get('q')?.trim() ?? '';
+  const discover = url.searchParams.get('discover') === '1';
   const strictParam = url.searchParams.get('strictAdFree');
   const strictAdFree = strictParam !== '0';
 
@@ -137,6 +139,89 @@ export async function GET(request: Request): Promise<NextResponse> {
         count: lobbyStations.length,
         preset,
         strictAdFree,
+      },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+        },
+      },
+    );
+  }
+
+  // Fast-path for live genre tag discovery (e.g. ?tag=tango)
+  if (tagRaw && !countryRaw && !preset) {
+    const [somaGenreStations, rbTagStations] = await Promise.all([
+      fetchSomaFmStations().catch(() => getSomaFmFallbackStations()),
+      fetchRadioBrowserStations({
+        tag: tagRaw,
+        strictAdFree: false,
+        limit: 28,
+      }).catch(() => []),
+    ]);
+
+    const curatedCandidates = dedupeStationsById([
+      ...getSoundscapeStations(),
+      ...getRadioParadiseStations(),
+      ...(somaGenreStations.length > 0 ? somaGenreStations : getSomaFmFallbackStations()),
+      ...getCuratedZeroAdStations(),
+    ]).filter((s) => matchesSearchQuery(s, tagRaw));
+
+    const merged = dedupeStationsById([...curatedCandidates, ...rbTagStations]).slice(0, 30);
+    const onlineStations = await filterOnlineStations(merged);
+
+    return NextResponse.json(
+      {
+        stations: onlineStations,
+        count: onlineStations.length,
+        preset: null,
+        tag: tagRaw,
+        strictAdFree: false,
+      },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+        },
+      },
+    );
+  }
+
+  // Fast-path for live search discovery (e.g. ?q=tango&discover=1)
+  if (queryRaw && (discover || !strictAdFree) && !countryRaw && !preset && requestedProviders.length === 0) {
+    const qLower = queryRaw.toLowerCase();
+    const [somaSearchStations, rbByTag, rbByName] = await Promise.all([
+      fetchSomaFmStations().catch(() => getSomaFmFallbackStations()),
+      fetchRadioBrowserStations({
+        tag: qLower,
+        strictAdFree: false,
+        limit: 20,
+      }).catch(() => []),
+      fetchRadioBrowserStations({
+        search: queryRaw,
+        strictAdFree: false,
+        limit: 20,
+      }).catch(() => []),
+    ]);
+
+    const curatedMatches = dedupeStationsById([
+      ...getSoundscapeStations(),
+      ...getRadioParadiseStations(),
+      ...(somaSearchStations.length > 0 ? somaSearchStations : getSomaFmFallbackStations()),
+      ...getCuratedZeroAdStations(),
+      ...getRomaniaFallbackStations(),
+    ]).filter((s) => matchesSearchQuery(s, qLower));
+
+    const merged = dedupeStationsById([...curatedMatches, ...rbByTag, ...rbByName]).slice(0, 32);
+    const onlineStations = await filterOnlineStations(merged);
+
+    return NextResponse.json(
+      {
+        stations: onlineStations,
+        count: onlineStations.length,
+        preset: null,
+        q: queryRaw,
+        strictAdFree: false,
       },
       {
         status: 200,

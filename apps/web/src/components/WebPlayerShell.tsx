@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { EqBandGain, Station } from '@ez2listen/core';
 import { BUILTIN_EQ_PRESETS } from '@ez2listen/core';
@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { useWebPlayerStore } from '../lib/web-store';
-import type { CategoryId } from '../lib/categories';
+import { getCategoryById, type CategoryId } from '../lib/categories';
 import {
   parseWelcomePreset,
   sanitizeStayName,
@@ -34,6 +34,7 @@ import { LikedSongsDrawer } from './LikedSongsDrawer';
 import { WebShareModal } from './WebShareModal';
 import { InstallAppModal, useInstallPwa } from './InstallAppModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
+import { ThemeToggle } from './ThemeToggle';
 
 export interface WebPlayerShellProps {
   initialStations: Station[];
@@ -128,6 +129,9 @@ export function WebPlayerShell({
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [remoteStations, setRemoteStations] = useState<Station[]>([]);
+  const [loadingRemote, setLoadingRemote] = useState(false);
+  const remoteCacheRef = useRef<Map<string, Station[]>>(new Map());
 
   const {
     canNativeInstall,
@@ -182,6 +186,78 @@ export function WebPlayerShell({
     void loadStations();
   }, [loadStations]);
 
+  // Live genre tag & search discovery via /api/stations
+  useEffect(() => {
+    if (isOffline) {
+      setRemoteStations([]);
+      setLoadingRemote(false);
+      return;
+    }
+
+    const trimmedQuery = searchQuery.trim();
+    const catDef = getCategoryById(selectedCategoryId);
+
+    let cacheKey: string | null = null;
+    let endpointUrl: string | null = null;
+    let debounceMs = 0;
+
+    if (trimmedQuery.length >= 2) {
+      cacheKey = `q:${trimmedQuery.toLowerCase()}`;
+      endpointUrl = `/api/stations?q=${encodeURIComponent(trimmedQuery)}&discover=1`;
+      debounceMs = 300;
+    } else if (!trimmedQuery && catDef?.radioBrowserTag) {
+      cacheKey = `tag:${catDef.radioBrowserTag}`;
+      endpointUrl = `/api/stations?tag=${encodeURIComponent(catDef.radioBrowserTag)}`;
+      debounceMs = 0;
+    }
+
+    if (!cacheKey || !endpointUrl) {
+      setRemoteStations([]);
+      setLoadingRemote(false);
+      return;
+    }
+
+    const cached = remoteCacheRef.current.get(cacheKey);
+    if (cached) {
+      setRemoteStations(cached);
+      setLoadingRemote(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setLoadingRemote(true);
+
+    const timerId = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const response = await fetch(endpointUrl, { signal: controller.signal });
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          const data = (await response.json()) as { stations?: Station[] };
+          const list = Array.isArray(data.stations) ? data.stations : [];
+          remoteCacheRef.current.set(cacheKey, list);
+          if (!controller.signal.aborted) {
+            setRemoteStations(list);
+          }
+        } catch {
+          if (!controller.signal.aborted) {
+            setRemoteStations([]);
+          }
+        } finally {
+          if (!controller.signal.aborted) {
+            setLoadingRemote(false);
+          }
+        }
+      })();
+    }, debounceMs);
+
+    return () => {
+      window.clearTimeout(timerId);
+      controller.abort();
+    };
+  }, [selectedCategoryId, searchQuery, isOffline]);
+
   useEffect(() => {
     if (!activeStation || !isPlaying) return;
     const intervalId = window.setInterval(() => {
@@ -213,10 +289,17 @@ export function WebPlayerShell({
     void playStation(station);
   };
 
+  const handleSelectCategory = (categoryId: CategoryId | null): void => {
+    setSelectedCategoryId(categoryId);
+    if (categoryId !== null) {
+      setSearchQuery('');
+    }
+  };
+
   return (
-    <div className="ez-pastel-canvas flex min-h-screen flex-col pb-32 text-slate-900">
+    <div className="ez-pastel-canvas flex min-h-screen flex-col pb-32 text-slate-900 dark:text-slate-100">
       {/* Minimalist Frosted Apple Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/70 bg-white/65 backdrop-blur-2xl">
+      <header className="sticky top-0 z-30 border-b border-white/70 bg-white/65 backdrop-blur-2xl dark:border-white/10 dark:bg-[#0d1426]/75">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-6 sm:py-3">
           <div className="flex items-center gap-4">
             <button
@@ -233,13 +316,13 @@ export function WebPlayerShell({
               >
                 <Radio className="h-4 w-4" />
               </div>
-              <span className="text-base font-bold tracking-tight text-slate-900">EZ2Listen</span>
+              <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white">EZ2Listen</span>
             </button>
 
-            <nav className="hidden items-center gap-4 text-xs font-medium text-slate-600 md:flex">
+            <nav className="hidden items-center gap-4 text-xs font-medium text-slate-600 dark:text-slate-300 md:flex">
               <Link
                 href="/download"
-                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition hover:bg-slate-900/5 hover:text-slate-900"
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition hover:bg-slate-900/5 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Download</span>
@@ -254,15 +337,15 @@ export function WebPlayerShell({
                 type="search"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search stations..."
+                placeholder="Search stations or genres..."
                 aria-label="Search stations"
-                className="apple-glass-pill w-full rounded-full py-1.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] sm:text-sm"
+                className="apple-glass-pill w-full rounded-full py-1.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400 sm:text-sm"
               />
             </div>
 
             {/* Sleep Timer — visible on Mobile & Desktop */}
-            <div className="apple-glass-pill flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-slate-700">
-              <Clock className="h-3.5 w-3.5 shrink-0 text-[#3b6df6]" />
+            <div className="apple-glass-pill flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400" />
               <select
                 aria-label="Sleep Timer"
                 value={sleepTimerMinutes ?? ''}
@@ -270,10 +353,14 @@ export function WebPlayerShell({
                   const raw = event.target.value;
                   setSleepTimer(raw ? Number(raw) : null);
                 }}
-                className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
+                className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none dark:text-slate-100"
               >
                 {SLEEP_TIMER_OPTIONS.map((opt) => (
-                  <option key={opt.label} value={opt.minutes ?? ''} className="bg-white text-slate-900">
+                  <option
+                    key={opt.label}
+                    value={opt.minutes ?? ''}
+                    className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                  >
                     {opt.label}
                   </option>
                 ))}
@@ -281,27 +368,29 @@ export function WebPlayerShell({
               {sleepCountdown ? (
                 <span
                   aria-live="polite"
-                  className="rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#3b6df6]"
+                  className="rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300"
                 >
                   {sleepCountdown}
                 </span>
               ) : null}
             </div>
 
+            <ThemeToggle />
+
             <button
               type="button"
               onClick={() => setEqDrawerOpen(true)}
               aria-label="Open 10-band Equalizer"
-              className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full p-2 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900"
+              className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full p-2 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
             >
-              <Sliders className="h-4 w-4 text-[#3b6df6]" />
+              <Sliders className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
             </button>
 
             <button
               type="button"
               onClick={() => setLikedDrawerOpen(true)}
               aria-label="Open Liked Songs"
-              className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900"
+              className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
             >
               <Heart className="h-4 w-4 text-rose-500" />
               <span>{likedSongs.length}</span>
@@ -311,7 +400,7 @@ export function WebPlayerShell({
               <button
                 type="button"
                 onClick={() => setInstallModalOpen(true)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
               >
                 <Smartphone className="h-3.5 w-3.5" />
                 <span>Install App</span>
@@ -325,10 +414,10 @@ export function WebPlayerShell({
         {/* Refined 1-Line Apple Radio Header */}
         <div className="mb-6 flex flex-wrap items-end justify-between gap-3 px-1">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+            <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
               Radio
             </h1>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
               Zero-ad world stations &amp; offline sleep soundscapes — free for everyone.
             </p>
           </div>
@@ -336,7 +425,7 @@ export function WebPlayerShell({
           {isOffline ? (
             <div
               role="status"
-              className="apple-glass-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#2563eb]"
+              className="apple-glass-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#2563eb] dark:text-sky-400"
             >
               <WifiOff className="h-3.5 w-3.5" />
               <span>Offline / Airplane Mode — Procedural Soundscapes Active</span>
@@ -348,12 +437,12 @@ export function WebPlayerShell({
         {stayName ? (
           <div
             role="status"
-            className="apple-glass mb-6 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-slate-700 sm:text-sm"
+            className="apple-glass mb-6 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-slate-700 dark:text-slate-200 sm:text-sm"
           >
             <div className="flex items-center gap-2.5">
-              <Sparkles className="h-4 w-4 shrink-0 text-[#3b6df6]" />
+              <Sparkles className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
               <p>
-                Welcome, guest of <strong className="font-semibold text-slate-900">{stayName}</strong> — Enjoy
+                Welcome, guest of <strong className="font-semibold text-slate-900 dark:text-white">{stayName}</strong> — Enjoy
                 free, ad-free audio during your stay.
               </p>
             </div>
@@ -361,7 +450,7 @@ export function WebPlayerShell({
               type="button"
               onClick={() => setStayName(null)}
               aria-label="Dismiss welcome message"
-              className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700"
+              className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -371,8 +460,10 @@ export function WebPlayerShell({
         <StationBrowser
           stations={stations}
           loading={loadingStations}
+          remoteStations={remoteStations}
+          loadingRemote={loadingRemote}
           selectedCategoryId={selectedCategoryId}
-          onSelectCategory={setSelectedCategoryId}
+          onSelectCategory={handleSelectCategory}
           searchQuery={searchQuery}
           isOffline={isOffline}
           activeStationId={activeStation?.id ?? null}
@@ -416,10 +507,10 @@ export function WebPlayerShell({
             </div>
 
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-slate-900">
+              <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                 {nowPlaying?.title ?? activeStation?.name ?? 'Choose a category to listen'}
               </p>
-              <p className="truncate text-xs text-slate-500">
+              <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                 {nowPlaying?.artist
                   ? `${nowPlaying.artist} · ${activeStation?.name ?? ''}`
                   : activeStation
@@ -452,7 +543,7 @@ export function WebPlayerShell({
               }}
               aria-label="Next station"
               title="Next station"
-              className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             >
               <SkipForward className="h-4 w-4" />
             </button>
@@ -465,7 +556,7 @@ export function WebPlayerShell({
               className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
                 isCurrentTrackLiked
                   ? 'bg-rose-500/12 text-rose-500'
-                  : 'text-slate-500 hover:bg-slate-900/5 hover:text-rose-500'
+                  : 'text-slate-500 hover:bg-slate-900/5 hover:text-rose-500 dark:text-slate-300 dark:hover:bg-white/10'
               }`}
             >
               <Heart className={`h-4 w-4 ${isCurrentTrackLiked ? 'fill-current' : ''}`} />
@@ -476,7 +567,7 @@ export function WebPlayerShell({
               disabled={!activeStation}
               onClick={() => setShareModalOpen(true)}
               aria-label="Share current track"
-              className="rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400"
             >
               <Share2 className="h-4 w-4" />
             </button>
@@ -486,7 +577,7 @@ export function WebPlayerShell({
                 type="button"
                 onClick={toggleMute}
                 aria-label={muted ? 'Unmute' : 'Mute'}
-                className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900"
+                className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
@@ -508,18 +599,18 @@ export function WebPlayerShell({
       {/* 10-Band EQ Drawer — Luminous Frosted Apple Glass */}
       {eqDrawerOpen ? (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/20 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/20 backdrop-blur-sm dark:bg-slate-950/60"
           role="dialog"
           aria-modal="true"
           aria-label="10-Band Equalizer"
         >
           <div className="apple-glass flex h-full w-full max-w-md flex-col p-6">
-            <div className="flex items-center justify-between border-b border-slate-900/10 pb-4">
+            <div className="flex items-center justify-between border-b border-slate-900/10 pb-4 dark:border-white/10">
               <div className="flex items-center gap-2.5">
-                <Sliders className="h-5 w-5 text-[#3b6df6]" />
+                <Sliders className="h-5 w-5 text-[#3b6df6] dark:text-sky-400" />
                 <div>
-                  <h2 className="text-base font-semibold text-slate-900">10-Band Equalizer</h2>
-                  <p className="text-xs text-slate-500">
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-white">10-Band Equalizer</h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {dspActive
                       ? '10-band DSP active on current stream'
                       : 'Active on Soundscapes & CORS streams'}
@@ -530,24 +621,24 @@ export function WebPlayerShell({
                 type="button"
                 onClick={() => setEqDrawerOpen(false)}
                 aria-label="Close equalizer"
-                className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900"
+                className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div className="mt-4">
-              <label htmlFor="eq-preset-select" className="block text-xs font-medium text-slate-600">
+              <label htmlFor="eq-preset-select" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                 Studio Preset
               </label>
               <select
                 id="eq-preset-select"
                 value={activeEqPresetId}
                 onChange={(event) => setEqPreset(event.target.value)}
-                className="mt-1.5 w-full rounded-2xl border border-slate-900/10 bg-white/80 px-3 py-2 text-sm text-slate-900 focus:outline-2 focus:outline-[#3b6df6]"
+                className="mt-1.5 w-full rounded-2xl border border-slate-900/10 bg-white/80 px-3 py-2 text-sm text-slate-900 focus:outline-2 focus:outline-[#3b6df6] dark:border-white/10 dark:bg-slate-900/80 dark:text-slate-100"
               >
                 {BUILTIN_EQ_PRESETS.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
+                  <option key={preset.id} value={preset.id} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
                     {preset.name}
                   </option>
                 ))}
@@ -557,7 +648,7 @@ export function WebPlayerShell({
             <div className="mt-5 flex-1 space-y-3 overflow-y-auto pr-1">
               {eqBands.map((band: EqBandGain) => (
                 <div key={band.frequencyHz} className="flex items-center gap-3">
-                  <span className="w-11 text-right font-mono text-xs text-slate-500">
+                  <span className="w-11 text-right font-mono text-xs text-slate-500 dark:text-slate-400">
                     {formatFreq(band.frequencyHz)}Hz
                   </span>
                   <input
@@ -570,7 +661,7 @@ export function WebPlayerShell({
                     aria-label={`${band.frequencyHz} Hz gain`}
                     className="h-1.5 flex-1 cursor-pointer accent-[#3b6df6]"
                   />
-                  <span className="w-12 text-right font-mono text-xs font-medium text-[#3b6df6]">
+                  <span className="w-12 text-right font-mono text-xs font-medium text-[#3b6df6] dark:text-sky-400">
                     {band.gainDb > 0 ? `+${band.gainDb}` : band.gainDb} dB
                   </span>
                 </div>
