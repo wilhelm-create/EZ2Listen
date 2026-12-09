@@ -23,6 +23,7 @@ import {
   MAX_TOMBSTONES,
   type CloudSyncProfile,
 } from './cloud-sync-schema';
+import { normalizeCountryCode } from './countries';
 
 export interface LoadStationsParams {
   provider?: ProviderId;
@@ -61,6 +62,7 @@ export interface WebPlayerState {
   sleepTimerEndsAt: number | null;
   sleepEndsAtMs: number | null;
   previewingKey: string | null;
+  preferredCountryCode: string | null;
 
   setStations: (stations: Station[]) => void;
   markStationOffline: (stationId: string) => void;
@@ -75,6 +77,7 @@ export interface WebPlayerState {
   setVolume: (v: number) => void;
   toggleMute: () => void;
   setStrictAdFreeOnly: (v: boolean) => void;
+  setPreferredCountryCode: (code: string | null) => void;
   setAdShieldMode: (mode: AdShieldMode) => void;
   setEqPreset: (id: string) => void;
   setEqBandGain: (freq: EqBandGain['frequencyHz'], gainDb: number) => void;
@@ -249,6 +252,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         sleepTimerEndsAt: null,
         sleepEndsAtMs: null,
         previewingKey: null,
+        preferredCountryCode: null,
 
         setStations: (stations: Station[]) => {
           set({ stations });
@@ -523,6 +527,14 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           });
         },
 
+        setPreferredCountryCode: (code: string | null): void => {
+          const normalized = code === null ? null : normalizeCountryCode(code);
+          set({
+            preferredCountryCode: normalized,
+            profileUpdatedAtIso: new Date().toISOString(),
+          });
+        },
+
         setAdShieldMode: (mode: AdShieldMode): void => {
           set({
             adShieldMode: mode,
@@ -753,6 +765,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         activeEqPresetId: state.activeEqPresetId,
         eqBands: state.eqBands,
         blockedAdsCount: state.blockedAdsCount,
+        preferredCountryCode: state.preferredCountryCode,
       }),
     },
   ),

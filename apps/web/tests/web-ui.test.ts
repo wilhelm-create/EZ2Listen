@@ -56,7 +56,10 @@ import { GET as getLlmsTxt } from '../src/app/llms.txt/route';
 import robots from '../src/app/robots';
 import sitemap from '../src/app/sitemap';
 import { EmbedPlayerWidget } from '../src/components/EmbedPlayerWidget';
+import { CountryPickerModal } from '../src/components/CountryPickerModal';
+import { StationBrowser } from '../src/components/StationBrowser';
 import { WebPlayerShell } from '../src/components/WebPlayerShell';
+import { LOCAL_RADIO_CATEGORY_ID } from '../src/lib/categories';
 import { sanitizeStayName } from '../src/lib/stay-params';
 import { useWebPlayerStore } from '../src/lib/web-store';
 
@@ -598,9 +601,214 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
         pinnedStationTimestamps: {},
         deletedStationIds: {},
         deletedSongKeys: {},
+        preferredCountryCode: null,
       });
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe('Dynamic Local Radio Country Detection, CountryPickerModal & Popularity Order', () => {
+  const makeLocalStation = (id: string, name: string, countryCode: string) => ({
+    id,
+    providerId: 'radiobrowser' as const,
+    remoteId: id,
+    name,
+    countryCode,
+    adFreeTier: 'unverified_commercial' as const,
+    tags: ['pop', 'local'],
+    streams: [
+      {
+        url: `https://stream.example.org/${id}.mp3`,
+        protocol: 'icecast' as const,
+        codec: 'MP3' as const,
+        bitrateKbps: 128,
+        label: 'MP3 128 kbps',
+      },
+    ],
+  });
+
+  it('renders the 9th category card dynamically for detected country (DE, RO, JP) and never hardcodes Romania for non-RO users', () => {
+    const baseProps = {
+      stations: [...getSoundscapeStations(), ...getRadioParadiseStations()],
+      loading: false,
+      selectedCategoryId: null,
+      onSelectCategory: vi.fn(),
+      searchQuery: '',
+      activeStationId: null,
+      isPlaying: false,
+      pinnedStationIds: [],
+      onPlayStation: vi.fn(),
+      onTogglePlayPause: vi.fn(),
+      onTogglePin: vi.fn(),
+      onSelectCountry: vi.fn(),
+    };
+
+    const { rerender } = render(
+      React.createElement(StationBrowser, {
+        ...baseProps,
+        localCountryCode: 'DE',
+        localCountryStations: [makeLocalStation('de-1', '1LIVE', 'DE')],
+      }),
+    );
+
+    expect(screen.getByRole('button', { name: /Germany/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Rom[aâ]nia/i })).toBeNull();
+
+    rerender(
+      React.createElement(StationBrowser, {
+        ...baseProps,
+        localCountryCode: 'RO',
+        localCountryStations: [makeLocalStation('ro-1', 'Radio România Cultural', 'RO')],
+      }),
+    );
+
+    expect(screen.getByRole('button', { name: /Romania/i })).toBeTruthy();
+
+    rerender(
+      React.createElement(StationBrowser, {
+        ...baseProps,
+        localCountryCode: 'JP',
+        localCountryStations: [makeLocalStation('jp-1', 'J-Wave', 'JP')],
+      }),
+    );
+
+    expect(screen.getByRole('button', { name: /Japan/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Rom[aâ]nia/i })).toBeNull();
+  });
+
+  it('CountryPickerModal searches countries, selects France (FR), and supports Auto-detect reset', () => {
+    const onSelectCountry = vi.fn();
+
+    render(
+      React.createElement(CountryPickerModal, {
+        activeCountryCode: 'DE',
+        detectedCountryCode: 'DE',
+        isManualOverride: false,
+        onSelectCountry,
+      }),
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Choose country for local radio' });
+    fireEvent.click(trigger);
+
+    expect(screen.getByRole('dialog', { name: 'Local Radio Country' })).toBeTruthy();
+
+    const searchInput = screen.getByLabelText('Search countries');
+    fireEvent.change(searchInput, { target: { value: 'France' } });
+
+    const franceBtn = screen.getByRole('button', { name: /France/i });
+    fireEvent.click(franceBtn);
+
+    expect(onSelectCountry).toHaveBeenCalledWith('FR');
+    expect(screen.queryByRole('dialog', { name: 'Local Radio Country' })).toBeNull();
+
+    // Reopen and click Auto-detect my location -> calls onSelectCountry(null)
+    fireEvent.click(trigger);
+    const autoBtn = screen.getByRole('button', { name: /Auto-detect my location/i });
+    fireEvent.click(autoBtn);
+
+    expect(onSelectCountry).toHaveBeenCalledWith(null);
+  });
+
+  it('WebPlayerShell switches country via CountryPickerModal and fetches stations for the selected country', async () => {
+    useWebPlayerStore.setState({ preferredCountryCode: null });
+
+    const germanStations = [
+      makeLocalStation('de-z', 'ZDF Radio', 'DE'),
+      makeLocalStation('de-a', 'Antenne Bayern', 'DE'),
+    ];
+    const frenchStations = [
+      makeLocalStation('fr-1', 'France Inter', 'FR'),
+      makeLocalStation('fr-2', 'FIP Paris', 'FR'),
+    ];
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/stations?country=FR')) {
+        return new Response(JSON.stringify({ stations: frenchStations }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/stations?country=DE')) {
+        return new Response(JSON.stringify({ stations: germanStations }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ stations: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      render(
+        React.createElement(WebPlayerShell, {
+          initialStations: [...getSoundscapeStations(), ...getRadioParadiseStations()],
+          initialDetectedCountryCode: 'DE',
+          initialLocalStations: germanStations,
+        }),
+      );
+
+      expect(screen.getByRole('button', { name: /Germany/i })).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Choose country for local radio' }));
+      fireEvent.change(screen.getByLabelText('Search countries'), { target: { value: 'FR' } });
+      fireEvent.click(screen.getByRole('button', { name: /France/i }));
+
+      await waitFor(() => {
+        expect(useWebPlayerStore.getState().preferredCountryCode).toBe('FR');
+        expect(screen.getByRole('button', { name: /France/i })).toBeTruthy();
+      });
+
+      // Open the Local Radio category card for France and verify French stations rendered
+      fireEvent.click(screen.getByRole('button', { name: /France/i }));
+      await waitFor(() => {
+        expect(screen.getByText('France Inter')).toBeTruthy();
+        expect(screen.getByText('FIP Paris')).toBeTruthy();
+      });
+    } finally {
+      useWebPlayerStore.setState({ preferredCountryCode: null });
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('preserves popularity order inside local-radio category with pinned stations first', () => {
+    // Popularity order from API: Zebra -> Alpha -> Beta (NOT alphabetical)
+    const localStations = [
+      makeLocalStation('loc-1', 'Zebra FM', 'DE'),
+      makeLocalStation('loc-2', 'Alpha Radio', 'DE'),
+      makeLocalStation('loc-3', 'Beta Hits', 'DE'),
+    ];
+
+    render(
+      React.createElement(StationBrowser, {
+        stations: [...getSoundscapeStations(), ...localStations],
+        loading: false,
+        selectedCategoryId: LOCAL_RADIO_CATEGORY_ID,
+        onSelectCategory: vi.fn(),
+        searchQuery: '',
+        activeStationId: null,
+        isPlaying: false,
+        pinnedStationIds: ['loc-3'],
+        onPlayStation: vi.fn(),
+        onTogglePlayPause: vi.fn(),
+        onTogglePin: vi.fn(),
+        localCountryCode: 'DE',
+        localCountryStations: localStations,
+        onSelectCountry: vi.fn(),
+      }),
+    );
+
+    const headings = screen
+      .getAllByRole('heading', { level: 3 })
+      .map((el) => el.textContent);
+
+    // Pinned 'Beta Hits' is first; remaining stations stay in API popularity order ('Zebra FM' before 'Alpha Radio')
+    expect(headings).toEqual(['Beta Hits', 'Zebra FM', 'Alpha Radio']);
   });
 });
 

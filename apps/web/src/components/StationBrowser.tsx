@@ -11,12 +11,12 @@ import {
   ArrowLeft,
   ChevronDown,
   CloudMoon,
-  Compass,
   Disc3,
   ExternalLink,
   Globe,
   Headphones,
   Loader2,
+  MapPin,
   Music2,
   Pin,
   Plane,
@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import {
   ALL_CATEGORIES,
+  LOCAL_RADIO_CATEGORY_ID,
   MORE_GENRE_CATEGORIES,
   MORE_GENRE_GROUPS,
   getCategoriesWithStations,
@@ -43,6 +44,8 @@ import {
   type MoreGenreGroup,
   type PrimaryCategoryId,
 } from '../lib/categories';
+import { countryCodeToFlag, getCountryName } from '../lib/countries';
+import { CountryPickerModal } from './CountryPickerModal';
 
 export type ArtistSearchMatch = ArtistDiscoveryMatch & { directStationCount: number };
 
@@ -67,6 +70,12 @@ export interface StationBrowserProps {
   onPlayStation: (station: Station) => void;
   onTogglePlayPause: () => void;
   onTogglePin: (station: Station) => void;
+  localCountryCode?: string;
+  detectedCountryCode?: string | null;
+  isManualCountry?: boolean;
+  localCountryStations?: Station[];
+  loadingLocalCountry?: boolean;
+  onSelectCountry?: (countryCode: string | null) => void;
 }
 
 const CATEGORY_ICONS: Record<PrimaryCategoryId, React.ComponentType<{ className?: string }>> = {
@@ -78,7 +87,7 @@ const CATEGORY_ICONS: Record<PrimaryCategoryId, React.ComponentType<{ className?
   'indie-rock': Disc3,
   'electronic-synth': Waves,
   'world-pop': Globe,
-  romania: Compass,
+  [LOCAL_RADIO_CATEGORY_ID]: MapPin,
 };
 
 function formatStationSubtitle(station: Station): string {
@@ -462,8 +471,16 @@ export function StationBrowser({
   onPlayStation,
   onTogglePlayPause,
   onTogglePin,
+  localCountryCode,
+  detectedCountryCode = null,
+  isManualCountry = false,
+  localCountryStations,
+  loadingLocalCountry = false,
+  onSelectCountry,
 }: StationBrowserProps): React.ReactElement {
   const pinnedSet = useMemo(() => new Set(pinnedStationIds), [pinnedStationIds]);
+  const localCountryName = localCountryCode ? getCountryName(localCountryCode) : 'Local Radio';
+  const localCountryFlag = localCountryCode ? countryCodeToFlag(localCountryCode) : '';
 
   const availableStations = useMemo(() => {
     if (!isOffline) return stations;
@@ -492,8 +509,13 @@ export function StationBrowser({
   }, [pinnedStationIds, favoriteStations, availableStations, isOffline]);
 
   const categoriesWithStations = useMemo(
-    () => getCategoriesWithStations(availableStations, pinnedSet),
-    [availableStations, pinnedSet],
+    () =>
+      getCategoriesWithStations(availableStations, pinnedSet, {
+        countryCode: localCountryCode,
+        countryName: localCountryName,
+        localStations: localCountryStations,
+      }),
+    [availableStations, pinnedSet, localCountryCode, localCountryName, localCountryStations],
   );
 
   const featuredStations = useMemo(
@@ -569,9 +591,33 @@ export function StationBrowser({
 
   const isSearchMode = searchQuery.trim().length > 0;
 
+  const isLocalCategory = selectedCategoryId === LOCAL_RADIO_CATEGORY_ID;
+
   const displayedStations = useMemo(() => {
     if (isSearchMode) return searchMatches;
     if (selectedCategoryId) {
+      if (selectedCategoryId === LOCAL_RADIO_CATEGORY_ID) {
+        if (localCountryStations && localCountryStations.length > 0) {
+          const seen = new Set<string>();
+          const unique: Station[] = [];
+          for (const station of localCountryStations) {
+            if (isOffline && station.providerId !== 'soundscape') continue;
+            if (!seen.has(station.id)) {
+              seen.add(station.id);
+              unique.push(station);
+            }
+          }
+          return unique.sort((a, b) => {
+            const aPinned = pinnedSet.has(a.id) ? 1 : 0;
+            const bPinned = pinnedSet.has(b.id) ? 1 : 0;
+            return bPinned - aPinned;
+          });
+        }
+        return getStationsForCategory(availableStations, LOCAL_RADIO_CATEGORY_ID, pinnedSet, {
+          countryCode: localCountryCode,
+          preserveOrder: true,
+        });
+      }
       const localCat = getStationsForCategory(availableStations, selectedCategoryId, pinnedSet);
       const shouldMergeRemote = isMoreGenreCategory(selectedCategoryId) && !isOffline;
       return shouldMergeRemote
@@ -583,6 +629,8 @@ export function StationBrowser({
     isSearchMode,
     searchMatches,
     selectedCategoryId,
+    localCountryStations,
+    localCountryCode,
     availableStations,
     remoteStations,
     pinnedSet,
@@ -742,15 +790,26 @@ export function StationBrowser({
 
         {/* Minimalist Pastel Glass Category Grid + More Genres Sheet */}
         <div>
-          <div className="mb-3.5 flex items-center justify-between gap-3 px-1">
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-1">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Browse by Category
             </h2>
-            <MoreGenresPicker
-              selectedCategoryId={selectedCategoryId}
-              onSelectCategory={(id) => onSelectCategory(id)}
-              onSearchBandOrStation={onSearchQueryChange}
-            />
+            <div className="flex items-center gap-2">
+              {localCountryCode && onSelectCountry ? (
+                <CountryPickerModal
+                  activeCountryCode={localCountryCode}
+                  detectedCountryCode={detectedCountryCode}
+                  isManualOverride={isManualCountry}
+                  onSelectCountry={onSelectCountry}
+                  compact
+                />
+              ) : null}
+              <MoreGenresPicker
+                selectedCategoryId={selectedCategoryId}
+                onSelectCategory={(id) => onSelectCategory(id)}
+                onSearchBandOrStation={onSearchQueryChange}
+              />
+            </div>
           </div>
 
           <div
@@ -760,6 +819,11 @@ export function StationBrowser({
           >
             {categoriesWithStations.map(({ category, stations: catStations }) => {
               const Icon = CATEGORY_ICONS[category.id as PrimaryCategoryId] ?? Music2;
+              const isLocalCard = category.id === LOCAL_RADIO_CATEGORY_ID;
+              const cardTitle =
+                isLocalCard && localCountryFlag
+                  ? `${localCountryFlag} ${category.title}`
+                  : category.title;
               return (
                 <div key={category.id} role="listitem">
                   <button
@@ -775,11 +839,14 @@ export function StationBrowser({
                   >
                     <div className="min-w-0">
                       <h3 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
-                        {category.title}
+                        {cardTitle}
                       </h3>
                       <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-300">
-                        {catStations.length}{' '}
-                        {catStations.length === 1 ? 'station' : 'stations'}
+                        {isLocalCard && loadingLocalCountry && catStations.length === 0
+                          ? 'Loading local stations...'
+                          : `${catStations.length} ${
+                              catStations.length === 1 ? 'station' : 'stations'
+                            }`}
                       </p>
                     </div>
 
@@ -817,14 +884,26 @@ export function StationBrowser({
           {selectedCategoryDef && !isSearchMode ? (
             <div>
               <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                {selectedCategoryDef.title}
+                {isLocalCategory && localCountryCode
+                  ? `${localCountryFlag} ${localCountryName}`.trim()
+                  : selectedCategoryDef.title}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {loadingRemote && displayedStations.length === 0
-                  ? `Discovering live ${selectedCategoryDef.title} stations...`
-                  : `${displayedStations.length} ${
-                      displayedStations.length === 1 ? 'live station' : 'live stations'
-                    }`}
+                {isLocalCategory ? (
+                  loadingLocalCountry && displayedStations.length === 0 ? (
+                    `Discovering popular stations in ${localCountryName}...`
+                  ) : (
+                    `${displayedStations.length} popular ${
+                      displayedStations.length === 1 ? 'station' : 'stations'
+                    } · ${isManualCountry ? 'Selected country' : 'Your location'}`
+                  )
+                ) : loadingRemote && displayedStations.length === 0 ? (
+                  `Discovering live ${selectedCategoryDef.title} stations...`
+                ) : (
+                  `${displayedStations.length} ${
+                    displayedStations.length === 1 ? 'live station' : 'live stations'
+                  }`
+                )}
               </p>
             </div>
           ) : (
@@ -844,11 +923,21 @@ export function StationBrowser({
         </div>
 
         <div className="flex items-center gap-2">
-          {loadingRemote ? (
+          {loadingRemote || (isLocalCategory && loadingLocalCountry) ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#3b6df6] dark:text-sky-400">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               <span className="hidden sm:inline">Searching...</span>
             </span>
+          ) : null}
+
+          {isLocalCategory && !isSearchMode && localCountryCode && onSelectCountry ? (
+            <CountryPickerModal
+              activeCountryCode={localCountryCode}
+              detectedCountryCode={detectedCountryCode}
+              isManualOverride={isManualCountry}
+              onSelectCountry={onSelectCountry}
+              compact
+            />
           ) : null}
 
           {displayedStations.length > 0 ? (
@@ -1113,7 +1202,8 @@ export function StationBrowser({
       ) : null}
 
       {/* Minimalist Apple Station Rows */}
-      {loadingRemote && displayedStations.length === 0 ? (
+      {(loadingRemote || (isLocalCategory && loadingLocalCountry)) &&
+      displayedStations.length === 0 ? (
         <div className="grid gap-3 sm:grid-cols-2">
           {Array.from({ length: 4 }).map((_, index) => (
             <div key={index} className="apple-glass-card h-20 animate-pulse rounded-2xl p-3" />
@@ -1123,10 +1213,14 @@ export function StationBrowser({
         <div className="apple-glass-card flex flex-col items-center justify-center rounded-3xl px-6 py-12 text-center">
           <Radio className="h-8 w-8 text-slate-400 dark:text-slate-500" />
           <p className="mt-3 text-sm font-semibold text-slate-800 dark:text-slate-100">
-            No live stations match.
+            {isLocalCategory && !isSearchMode
+              ? `No live local stations found for ${localCountryName}.`
+              : 'No live stations match.'}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Try another station, genre, or band name, or return to all categories.
+            {isLocalCategory && !isSearchMode
+              ? 'Try picking another country above or browsing another category.'
+              : 'Try another station, genre, or band name, or return to all categories.'}
           </p>
         </div>
       ) : (

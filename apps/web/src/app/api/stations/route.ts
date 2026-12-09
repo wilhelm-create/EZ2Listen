@@ -14,6 +14,7 @@ import {
   type Station,
 } from '@ez2listen/core';
 import { filterOnlineStations } from '../../../lib/station-health';
+import { normalizeCountryCode } from '../../../lib/countries';
 
 const VALID_PRESETS: ReadonlySet<EmbedPreset> = new Set<EmbedPreset>([
   'sleep',
@@ -56,6 +57,25 @@ function dedupeStationsById(stations: readonly Station[]): Station[] {
       seen.add(station.id);
       result.push(station);
     }
+  }
+  return result;
+}
+
+function normalizeStationName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function dedupeStationsByIdAndName(stations: readonly Station[]): Station[] {
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const result: Station[] = [];
+  for (const station of stations) {
+    if (seenIds.has(station.id)) continue;
+    const normalizedName = normalizeStationName(station.name);
+    if (normalizedName && seenNames.has(normalizedName)) continue;
+    seenIds.add(station.id);
+    if (normalizedName) seenNames.add(normalizedName);
+    result.push(station);
   }
   return result;
 }
@@ -277,6 +297,54 @@ export async function GET(request: Request): Promise<NextResponse> {
         status: 200,
         headers: {
           'Cache-Control': cacheControl,
+        },
+      },
+    );
+  }
+
+  // Fast-path for local country discovery (e.g. ?country=DE&strictAdFree=0)
+  const normalizedCountry = normalizeCountryCode(countryRaw);
+  if (
+    normalizedCountry &&
+    !strictAdFree &&
+    !preset &&
+    !queryRaw &&
+    !tagRaw &&
+    requestedProviders.length === 0
+  ) {
+    const rbStations = await fetchRadioBrowserStations({
+      countryCode: normalizedCountry,
+      strictAdFree: false,
+      limit: 24,
+    }).catch(() => []);
+
+    const curatedForCountry = [...getCuratedZeroAdStations(), ...getRadioParadiseStations()].filter(
+      (s) => s.providerId !== 'soundscape' && s.countryCode?.toUpperCase() === normalizedCountry,
+    );
+
+    const candidates = dedupeStationsByIdAndName([
+      ...rbStations,
+      ...(normalizedCountry === 'RO' ? getRomaniaFallbackStations() : []),
+      ...curatedForCountry,
+    ]).slice(0, 24);
+
+    const onlineStations = (await filterOnlineStations(candidates, { timeoutMs: 2200 })).slice(0, 16);
+
+    return NextResponse.json(
+      {
+        stations: onlineStations,
+        count: onlineStations.length,
+        country: normalizedCountry,
+        preset: null,
+        strictAdFree: false,
+      },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control':
+            onlineStations.length > 0
+              ? 'public, s-maxage=300, stale-while-revalidate=600'
+              : 'no-store',
         },
       },
     );

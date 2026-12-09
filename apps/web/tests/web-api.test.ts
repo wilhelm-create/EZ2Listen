@@ -6,9 +6,19 @@ import {
   isSafePublicHttpsUrl,
 } from '../src/lib/now-playing-fetcher';
 import { GET as healthGet } from '../src/app/api/health/route';
+import { GET as geoGet } from '../src/app/api/geo/route';
 import { GET as stationsGet } from '../src/app/api/stations/route';
 import { GET as nowPlayingGet } from '../src/app/api/now-playing/route';
 import { GET as lyricsGet } from '../src/app/api/lyrics/route';
+import {
+  COUNTRY_OPTIONS,
+  COUNTRY_REGIONS,
+  countryCodeToFlag,
+  detectCountryFromBrowserSignals,
+  detectCountryFromHeaders,
+  getCountryName,
+  normalizeCountryCode,
+} from '../src/lib/countries';
 import { clearStationHealthCache, filterOnlineStations } from '../src/lib/station-health';
 import { useWebPlayerStore } from '../src/lib/web-store';
 import { WebAudioEngine, extractSoundscapeId } from '../src/lib/web-audio-engine';
@@ -28,6 +38,102 @@ function buildIcyPayload(metaint: number, streamTitle: string): Uint8Array {
   buf.set(metaBytes, metaint + 1);
   return buf;
 }
+
+describe('Country utilities (countries.ts)', () => {
+  it('exposes regions and ~90-110 unique country options', () => {
+    expect(COUNTRY_REGIONS).toEqual([
+      'Europe',
+      'Americas',
+      'Asia & Pacific',
+      'Middle East & Africa',
+    ]);
+    expect(COUNTRY_OPTIONS.length).toBeGreaterThanOrEqual(90);
+    expect(COUNTRY_OPTIONS.length).toBeLessThanOrEqual(110);
+    const codes = new Set(COUNTRY_OPTIONS.map((c) => c.code));
+    expect(codes.size).toBe(COUNTRY_OPTIONS.length);
+  });
+
+  it('normalizes valid ISO-2 codes and rejects placeholders', () => {
+    expect(normalizeCountryCode(' ro ')).toBe('RO');
+    expect(normalizeCountryCode('de')).toBe('DE');
+    expect(normalizeCountryCode('US')).toBe('US');
+    for (const invalid of [null, undefined, '', 'USA', 'R', '12', 'XX', 'xx', 'T1', 'ZZ', '00', 'A1', 'A2', 'O1']) {
+      expect(normalizeCountryCode(invalid)).toBeNull();
+    }
+  });
+
+  it('resolves country names and flag emojis with safe fallbacks', () => {
+    expect(getCountryName('ro')).toBe('Romania');
+    expect(getCountryName('DE')).toBe('Germany');
+    expect(getCountryName('US')).toBe('United States');
+    expect(getCountryName('XX')).toBe('Local Radio');
+    expect(getCountryName(null)).toBe('Local Radio');
+
+    expect(countryCodeToFlag('RO')).toBe('🇷🇴');
+    expect(countryCodeToFlag('de')).toBe('🇩🇪');
+    expect(countryCodeToFlag('XX')).toBe('🌍');
+    expect(countryCodeToFlag('')).toBe('🌍');
+  });
+
+  it('detects country from geo headers, accept-language, and rejects invalid codes like XX', () => {
+    expect(
+      detectCountryFromHeaders(new Headers({ 'x-vercel-ip-country': 'de' })),
+    ).toEqual({ countryCode: 'DE', source: 'geo-header' });
+
+    expect(
+      detectCountryFromHeaders(new Headers({ 'cf-ipcountry': 'JP' })),
+    ).toEqual({ countryCode: 'JP', source: 'geo-header' });
+
+    expect(
+      detectCountryFromHeaders(
+        new Headers({
+          'x-vercel-ip-country': 'XX',
+          'cf-ipcountry': 'T1',
+          'accept-language': 'en;q=0.5, de-AT;q=0.9',
+        }),
+      ),
+    ).toEqual({ countryCode: 'AT', source: 'accept-language' });
+
+    expect(
+      detectCountryFromHeaders(new Headers({ 'accept-language': 'hu,en;q=0.8' })),
+    ).toEqual({ countryCode: 'HU', source: 'accept-language' });
+
+    expect(
+      detectCountryFromHeaders(new Headers({ 'x-vercel-ip-country': 'XX' })),
+    ).toEqual({ countryCode: null, source: 'none' });
+  });
+
+  it('detects country from browser timezone and falls back to navigator languages', () => {
+    const dtfSpy = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(
+      () =>
+        ({
+          resolvedOptions: () => ({ timeZone: 'Europe/Berlin' }),
+        }) as unknown as Intl.DateTimeFormat,
+    );
+    expect(detectCountryFromBrowserSignals()).toBe('DE');
+    dtfSpy.mockRestore();
+
+    const utcSpy = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(
+      () =>
+        ({
+          resolvedOptions: () => ({ timeZone: 'UTC' }),
+        }) as unknown as Intl.DateTimeFormat,
+    );
+    const origLanguages = Object.getOwnPropertyDescriptor(navigator, 'languages');
+    Object.defineProperty(navigator, 'languages', {
+      configurable: true,
+      value: ['en-GB', 'en'],
+    });
+    try {
+      expect(detectCountryFromBrowserSignals()).toBe('GB');
+    } finally {
+      utcSpy.mockRestore();
+      if (origLanguages) {
+        Object.defineProperty(navigator, 'languages', origLanguages);
+      }
+    }
+  });
+});
 
 describe('SSRF Guard (isSafePublicHttpsUrl)', () => {
   it('rejects non-HTTPS, localhost, RFC1918, link-local, metadata IPs, and IPv6 loopback', () => {
@@ -499,6 +605,60 @@ describe('Next.js API Route Handlers', () => {
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           );
         }
+        if (urlStr.includes('countrycode=DE')) {
+          return new Response(
+            JSON.stringify([
+              {
+                stationuuid: 'rb-de-1live',
+                name: '1LIVE',
+                url_resolved: 'https://de.example.org/1live.mp3',
+                tags: 'pop,rock,germany',
+                countrycode: 'DE',
+                codec: 'MP3',
+                bitrate: 128,
+                hls: 0,
+              },
+              {
+                stationuuid: 'rb-de-1live-dup',
+                name: '  1live  ',
+                url_resolved: 'https://de.example.org/1live-alt.mp3',
+                tags: 'pop,germany',
+                countrycode: 'DE',
+                codec: 'AAC',
+                bitrate: 96,
+                hls: 0,
+              },
+              {
+                stationuuid: 'rb-de-dlf',
+                name: 'Deutschlandfunk',
+                url_resolved: 'https://de.example.org/dlf.mp3',
+                tags: 'news,culture,public',
+                countrycode: 'DE',
+                codec: 'MP3',
+                bitrate: 128,
+                hls: 0,
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (urlStr.includes('countrycode=RO')) {
+          return new Response(
+            JSON.stringify([
+              {
+                stationuuid: 'rb-ro-kiss',
+                name: 'Kiss FM Romania',
+                url_resolved: 'https://ro.example.org/kiss.mp3',
+                tags: 'pop,hits,romania',
+                countrycode: 'RO',
+                codec: 'MP3',
+                bitrate: 128,
+                hls: 0,
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
         return new Response(JSON.stringify([]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -519,6 +679,10 @@ describe('Next.js API Route Handlers', () => {
         urlStr.includes('wqxr.org') ||
         urlStr.includes('dublab.out.airtime.pro') ||
         urlStr.includes('stream4.srr.ro') ||
+        urlStr.includes('live.guerrillaradio.ro') ||
+        urlStr.includes('live.tananana.ro') ||
+        urlStr.includes('de.example.org') ||
+        urlStr.includes('ro.example.org') ||
         urlStr.includes('tango.example.org') ||
         urlStr.includes('metallica.example.org') ||
         urlStr.includes('rock.example.org') ||
@@ -594,6 +758,91 @@ describe('Next.js API Route Handlers', () => {
     expect(body.stations.every((s) => s.countryCode === 'RO' || s.providerId === 'radiobrowser')).toBe(
       true,
     );
+  });
+
+  it('GET /api/geo detects country from edge headers, accept-language, or returns none', async () => {
+    const deRes = await geoGet(
+      new Request('https://ez2listen.com/api/geo', {
+        headers: { 'x-vercel-ip-country': 'de' },
+      }),
+    );
+    expect(deRes.status).toBe(200);
+    expect(deRes.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await deRes.json()).toEqual({
+      countryCode: 'DE',
+      countryName: 'Germany',
+      source: 'geo-header',
+    });
+
+    const roRes = await geoGet(
+      new Request('https://ez2listen.com/api/geo', {
+        headers: { 'x-vercel-ip-country': 'RO' },
+      }),
+    );
+    expect(roRes.status).toBe(200);
+    expect(await roRes.json()).toEqual({
+      countryCode: 'RO',
+      countryName: 'Romania',
+      source: 'geo-header',
+    });
+
+    const frRes = await geoGet(
+      new Request('https://ez2listen.com/api/geo', {
+        headers: { 'accept-language': 'fr-FR,fr;q=0.9' },
+      }),
+    );
+    expect(frRes.status).toBe(200);
+    expect(await frRes.json()).toEqual({
+      countryCode: 'FR',
+      countryName: 'France',
+      source: 'accept-language',
+    });
+
+    const emptyRes = await geoGet(new Request('https://ez2listen.com/api/geo'));
+    expect(emptyRes.status).toBe(200);
+    expect(await emptyRes.json()).toEqual({
+      countryCode: null,
+      countryName: null,
+      source: 'none',
+    });
+  });
+
+  it('GET /api/stations?country=DE&strictAdFree=0 returns deduplicated German stations without Romanian fallback', async () => {
+    const req = new Request('https://ez2listen.com/api/stations?country=DE&strictAdFree=0');
+    const res = await stationsGet(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      stations: Station[];
+      count: number;
+      country: string;
+      strictAdFree: boolean;
+    };
+    expect(body.country).toBe('DE');
+    expect(body.strictAdFree).toBe(false);
+    expect(body.count).toBe(body.stations.length);
+    expect(body.stations.length).toBeGreaterThanOrEqual(2);
+    expect(body.stations.filter((s) => s.name.trim().toLowerCase() === '1live')).toHaveLength(1);
+    expect(body.stations.some((s) => s.name === 'Deutschlandfunk')).toBe(true);
+    expect(body.stations.some((s) => s.countryCode === 'RO')).toBe(false);
+    expect(body.stations.some((s) => s.id.startsWith('radiobrowser:ro-'))).toBe(false);
+  });
+
+  it('GET /api/stations?country=RO&strictAdFree=0 returns Romanian stations with fallback resilience', async () => {
+    const req = new Request('https://ez2listen.com/api/stations?country=RO&strictAdFree=0');
+    const res = await stationsGet(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      stations: Station[];
+      count: number;
+      country: string;
+      strictAdFree: boolean;
+    };
+    expect(body.country).toBe('RO');
+    expect(body.strictAdFree).toBe(false);
+    expect(body.count).toBeGreaterThan(0);
+    expect(body.stations.every((s) => s.countryCode === 'RO')).toBe(true);
+    expect(body.stations.some((s) => s.name === 'Kiss FM Romania')).toBe(true);
+    expect(body.stations.some((s) => s.id === 'radiobrowser:ro-cultural')).toBe(true);
   });
 
   it('GET /api/stations?tag=tango discovers live Tango stations from Radio Browser', async () => {

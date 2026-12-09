@@ -1,5 +1,7 @@
 import type { Station } from '@ez2listen/core';
 
+export const LOCAL_RADIO_CATEGORY_ID = 'local-radio' as const;
+
 export type PrimaryCategoryId =
   | 'chill-lofi'
   | 'sleep-rain'
@@ -9,7 +11,7 @@ export type PrimaryCategoryId =
   | 'indie-rock'
   | 'electronic-synth'
   | 'world-pop'
-  | 'romania';
+  | typeof LOCAL_RADIO_CATEGORY_ID;
 
 export type MoreGenreId =
   | 'tango'
@@ -165,9 +167,9 @@ export const RADIO_CATEGORIES: readonly CategoryDef[] = [
     accentHex: '#BE185D',
   },
   {
-    id: 'romania',
-    title: 'România',
-    subtitle: 'Cultural, Muzical & Actualități',
+    id: LOCAL_RADIO_CATEGORY_ID,
+    title: 'Local Radio',
+    subtitle: 'Popular stations in your country',
     gradientCss:
       'linear-gradient(135deg, rgba(224, 231, 255, 0.88) 0%, rgba(219, 234, 254, 0.84) 55%, rgba(255, 255, 255, 0.8) 100%)',
     darkGradientCss:
@@ -608,7 +610,11 @@ export function getMatchingMoreGenres(query: string): CategoryDef[] {
   });
 }
 
-export function stationMatchesCategory(station: Station, categoryId: CategoryId): boolean {
+export function stationMatchesCategory(
+  station: Station,
+  categoryId: CategoryId,
+  options?: { countryCode?: string | null },
+): boolean {
   const haystack = [
     station.name,
     station.brandName ?? '',
@@ -713,12 +719,13 @@ export function stationMatchesCategory(station: Station, categoryId: CategoryId)
         haystack.includes('groove') ||
         haystack.includes('pop')
       );
-    case 'romania':
-      return (
-        station.countryCode?.toUpperCase() === 'RO' ||
-        station.providerId === 'radiobrowser' ||
-        station.tags.some((t) => t.toLowerCase() === 'romania' || t.toLowerCase() === 'ro')
-      );
+    case 'local-radio': {
+      const targetCode = options?.countryCode?.trim().toUpperCase();
+      if (!targetCode || !/^[A-Z]{2}$/.test(targetCode)) {
+        return false;
+      }
+      return station.countryCode?.trim().toUpperCase() === targetCode;
+    }
     default: {
       const def = CATEGORY_MAP.get(categoryId);
       if (!def) return false;
@@ -730,18 +737,32 @@ export function stationMatchesCategory(station: Station, categoryId: CategoryId)
   }
 }
 
+function sortStationsForCategory(
+  stations: readonly Station[],
+  pinnedSet: ReadonlySet<string>,
+  preserveOrder: boolean,
+): Station[] {
+  return [...stations].sort((a, b) => {
+    const aPinned = pinnedSet.has(a.id) ? 1 : 0;
+    const bPinned = pinnedSet.has(b.id) ? 1 : 0;
+    if (aPinned !== bPinned) return bPinned - aPinned;
+    if (preserveOrder) return 0;
+    return a.name.localeCompare(b.name);
+  });
+}
+
 export function getStationsForCategory(
   stations: readonly Station[],
   categoryId: CategoryId,
   pinnedSet: ReadonlySet<string> = new Set(),
+  options?: { countryCode?: string | null; preserveOrder?: boolean },
 ): Station[] {
-  const matched = stations.filter((station) => stationMatchesCategory(station, categoryId));
-  return [...matched].sort((a, b) => {
-    const aPinned = pinnedSet.has(a.id) ? 1 : 0;
-    const bPinned = pinnedSet.has(b.id) ? 1 : 0;
-    if (aPinned !== bPinned) return bPinned - aPinned;
-    return a.name.localeCompare(b.name);
-  });
+  const matched = stations.filter((station) =>
+    stationMatchesCategory(station, categoryId, options),
+  );
+  const preserveOrder =
+    categoryId === LOCAL_RADIO_CATEGORY_ID || Boolean(options?.preserveOrder);
+  return sortStationsForCategory(matched, pinnedSet, preserveOrder);
 }
 
 export interface CategoryWithStations {
@@ -752,11 +773,39 @@ export interface CategoryWithStations {
 export function getCategoriesWithStations(
   stations: readonly Station[],
   pinnedSet: ReadonlySet<string> = new Set(),
+  options?: {
+    countryCode?: string | null;
+    countryName?: string | null;
+    localStations?: readonly Station[];
+  },
 ): CategoryWithStations[] {
-  return RADIO_CATEGORIES.map((category) => ({
-    category,
-    stations: getStationsForCategory(stations, category.id, pinnedSet),
-  })).filter((entry) => entry.stations.length > 0);
+  return RADIO_CATEGORIES.map((category) => {
+    if (category.id === LOCAL_RADIO_CATEGORY_ID) {
+      const dynamicCategory: CategoryDef = {
+        ...category,
+        title: options?.countryName?.trim() || 'Local Radio',
+      };
+      const localList =
+        options?.localStations !== undefined
+          ? sortStationsForCategory(options.localStations, pinnedSet, true)
+          : getStationsForCategory(stations, LOCAL_RADIO_CATEGORY_ID, pinnedSet, {
+              countryCode: options?.countryCode,
+              preserveOrder: true,
+            });
+      return {
+        category: dynamicCategory,
+        stations: localList,
+      };
+    }
+
+    return {
+      category,
+      stations: getStationsForCategory(stations, category.id, pinnedSet),
+    };
+  }).filter(
+    (entry) =>
+      entry.category.id === LOCAL_RADIO_CATEGORY_ID || entry.stations.length > 0,
+  );
 }
 
 const FEATURED_STATION_IDS = [

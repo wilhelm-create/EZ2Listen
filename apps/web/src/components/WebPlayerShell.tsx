@@ -26,6 +26,10 @@ import { useWebPlayerStore } from '../lib/web-store';
 import { useGoogleDriveSync } from '../lib/use-google-drive-sync';
 import { getCategoryById, type CategoryId } from '../lib/categories';
 import {
+  detectCountryFromBrowserSignals,
+  normalizeCountryCode,
+} from '../lib/countries';
+import {
   parseWelcomePreset,
   sanitizeStayName,
   type WelcomePreset,
@@ -42,6 +46,8 @@ export interface WebPlayerShellProps {
   initialStations: Station[];
   initialStayName?: string | null;
   initialPreset?: WelcomePreset | null;
+  initialDetectedCountryCode?: string | null;
+  initialLocalStations?: Station[];
 }
 
 export type ArtistSearchMatch = ArtistDiscoveryMatch & { directStationCount: number };
@@ -92,6 +98,8 @@ export function WebPlayerShell({
   initialStations,
   initialStayName = null,
   initialPreset = null,
+  initialDetectedCountryCode = null,
+  initialLocalStations = [],
 }: WebPlayerShellProps): React.ReactElement {
   const {
     stations: storeStations,
@@ -112,6 +120,7 @@ export function WebPlayerShell({
     sleepTimerMinutes,
     sleepEndsAtMs,
     previewingKey,
+    preferredCountryCode,
     loadStations,
     playStation,
     playAdjacentStation,
@@ -120,6 +129,7 @@ export function WebPlayerShell({
     togglePinStation,
     setVolume,
     toggleMute,
+    setPreferredCountryCode,
     setEqPreset,
     setEqBandGain,
     setSleepTimer,
@@ -160,6 +170,26 @@ export function WebPlayerShell({
   const [artistMatch, setArtistMatch] = useState<ArtistSearchMatch | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
   const remoteCacheRef = useRef<Map<string, CachedRemoteDiscovery>>(new Map());
+
+  const normalizedInitialCountry = normalizeCountryCode(initialDetectedCountryCode);
+  const [detectedCountryCode, setDetectedCountryCode] = useState<string | null>(
+    normalizedInitialCountry,
+  );
+  const activeCountryCode = preferredCountryCode ?? detectedCountryCode ?? 'US';
+
+  const [localCountryStations, setLocalCountryStations] = useState<Station[]>(() =>
+    normalizedInitialCountry &&
+    (preferredCountryCode ?? normalizedInitialCountry) === normalizedInitialCountry &&
+    initialLocalStations.length > 0
+      ? initialLocalStations
+      : [],
+  );
+  const [loadingLocalCountry, setLoadingLocalCountry] = useState(false);
+  const localCountryCacheRef = useRef<Map<string, Station[]>>(
+    normalizedInitialCountry && initialLocalStations.length > 0
+      ? new Map([[normalizedInitialCountry, initialLocalStations]])
+      : new Map(),
+  );
 
   const {
     canNativeInstall,
@@ -213,6 +243,104 @@ export function WebPlayerShell({
   useEffect(() => {
     void loadStations();
   }, [loadStations]);
+
+  // Detect visitor country on client mount when server did not provide one
+  useEffect(() => {
+    if (normalizedInitialCountry) {
+      setDetectedCountryCode(normalizedInitialCountry);
+      return;
+    }
+
+    const browserSignal = detectCountryFromBrowserSignals();
+    if (browserSignal) {
+      setDetectedCountryCode(browserSignal);
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
+
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch('/api/geo', { signal: controller.signal });
+        if (!response.ok) return;
+        const data = (await response.json()) as {
+          countryCode?: string | null;
+          source?: 'geo-header' | 'accept-language' | 'none';
+        };
+        const geoCode = normalizeCountryCode(data.countryCode);
+        if (controller.signal.aborted || !geoCode) return;
+        if (data.source === 'geo-header' || !browserSignal) {
+          setDetectedCountryCode(geoCode);
+        }
+      } catch {
+        // Keep browser signal or fallback
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [normalizedInitialCountry]);
+
+  // Fetch & cache local radio stations for the active country
+  useEffect(() => {
+    const cached = localCountryCacheRef.current.get(activeCountryCode);
+    if (cached) {
+      setLocalCountryStations(cached);
+      setLoadingLocalCountry(false);
+      return;
+    }
+
+    if (isOffline) {
+      setLocalCountryStations([]);
+      setLoadingLocalCountry(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setLocalCountryStations([]);
+    setLoadingLocalCountry(true);
+
+    void (async () => {
+      try {
+        const response = await fetch(
+          `/api/stations?country=${encodeURIComponent(activeCountryCode)}&strictAdFree=0`,
+          { signal: controller.signal },
+        );
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const data = (await response.json()) as { stations?: Station[] };
+        const list = Array.isArray(data.stations) ? data.stations : [];
+        if (list.length > 0) {
+          localCountryCacheRef.current.set(activeCountryCode, list);
+        }
+        if (!controller.signal.aborted) {
+          setLocalCountryStations(list);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setLocalCountryStations([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingLocalCountry(false);
+        }
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [activeCountryCode, isOffline]);
+
+  const visibleLocalStations = useMemo(() => {
+    if (hiddenOfflineIds.length === 0) return localCountryStations;
+    const hiddenSet = new Set(hiddenOfflineIds);
+    return localCountryStations.filter((s) => !hiddenSet.has(s.id));
+  }, [localCountryStations, hiddenOfflineIds]);
 
   // Live genre tag & search discovery via /api/stations
   useEffect(() => {
@@ -553,6 +681,12 @@ export function WebPlayerShell({
             void togglePlayPause();
           }}
           onTogglePin={togglePinStation}
+          localCountryCode={activeCountryCode}
+          detectedCountryCode={detectedCountryCode}
+          isManualCountry={preferredCountryCode !== null}
+          localCountryStations={visibleLocalStations}
+          loadingLocalCountry={loadingLocalCountry}
+          onSelectCountry={(code) => setPreferredCountryCode(code)}
         />
       </main>
 
