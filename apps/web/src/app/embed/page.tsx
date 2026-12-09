@@ -4,12 +4,20 @@ import type { EmbedConfig, EmbedPreset } from '@ez2listen/core';
 import {
   getCuratedZeroAdStations,
   getRadioParadiseStations,
+  getRomaniaFallbackStations,
   getSomaFmFallbackStations,
   getSoundscapeStations,
 } from '@ez2listen/core';
 import { EmbedPlayerWidget } from '../../components/EmbedPlayerWidget';
 import { isLocale } from '../../lib/i18n/locales';
-import { sanitizeStayName } from '../../lib/stay-params';
+import {
+  parseCountryParam,
+  parseEmbedMode,
+  parseSoundscapeParam,
+  parseWelcomePreset,
+  sanitizeAffiliateParam,
+  sanitizeStayName,
+} from '../../lib/stay-params';
 
 export const metadata: Metadata = {
   title: 'EZ2Listen Embed Player',
@@ -17,31 +25,23 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const VALID_PRESETS: ReadonlySet<EmbedPreset> = new Set<EmbedPreset>([
-  'sleep',
-  'chill',
-  'jazz',
-  'classical',
-  'lobby-safe',
-]);
-
 function parsePreset(value?: string): EmbedPreset {
-  if (value && VALID_PRESETS.has(value as EmbedPreset)) {
-    return value as EmbedPreset;
-  }
-  return 'sleep';
+  return parseWelcomePreset(value) ?? 'sleep';
 }
 
-function parseTheme(value?: string): EmbedConfig['theme'] {
+function parseTheme(value?: string, mode?: EmbedConfig['mode']): EmbedConfig['theme'] {
   if (value === 'dark' || value === 'light' || value === 'guide2026') {
     return value;
   }
-  return 'guide2026';
+  return mode === 'kiosk' ? 'dark' : 'guide2026';
 }
 
 function parseLang(value?: string): EmbedConfig['lang'] {
-  if (isLocale(value)) return value;
-  if (value === 'ro') return 'ro';
+  if (!value) return 'en';
+  const normalized = value.trim().toLowerCase();
+  if (isLocale(normalized)) return normalized;
+  const base = normalized.split('-')[0];
+  if (base && isLocale(base)) return base;
   return 'en';
 }
 
@@ -52,6 +52,10 @@ interface EmbedPageProps {
     lang?: string;
     compact?: string;
     stay?: string;
+    mode?: string;
+    country?: string;
+    soundscape?: string;
+    ref?: string;
   }>;
 }
 
@@ -60,13 +64,31 @@ export default async function EmbedPage({
 }: EmbedPageProps): Promise<React.ReactElement> {
   const params = await searchParams;
   const preset = parsePreset(params.preset);
+  const mode = parseEmbedMode(params.mode);
   const stayName = sanitizeStayName(params.stay);
+  const country = parseCountryParam(params.country);
+  const soundscape = parseSoundscapeParam(params.soundscape);
+  const ref = sanitizeAffiliateParam(params.ref);
+
   const config: EmbedConfig = {
     preset,
-    theme: parseTheme(params.theme),
+    theme: parseTheme(params.theme, mode),
     lang: parseLang(params.lang),
     compact: params.compact === '1',
+    mode,
+    country,
+    soundscape,
+    ref,
   };
+
+  const countryStations =
+    preset !== 'lobby-safe' && country === 'RO'
+      ? getRomaniaFallbackStations().filter(
+          (station) =>
+            station.adFreeTier === 'verified_zero_ads' ||
+            station.adFreeTier === 'curated_protected',
+        )
+      : [];
 
   const stations =
     preset === 'lobby-safe'
@@ -76,6 +98,7 @@ export default async function EmbedPage({
           ...getRadioParadiseStations(),
           ...getSomaFmFallbackStations(),
           ...getCuratedZeroAdStations(),
+          ...countryStations,
         ];
 
   return <EmbedPlayerWidget config={config} stations={stations} stayName={stayName} />;

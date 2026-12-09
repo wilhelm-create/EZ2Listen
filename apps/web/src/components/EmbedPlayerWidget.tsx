@@ -1,14 +1,29 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import type { EmbedConfig, Station } from '@ez2listen/core';
-import { EMBED_PRESET_META } from '@ez2listen/core';
-import { Pause, Play, ShieldCheck, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { EmbedConfig, EmbedMode, EmbedPreset, Station } from '@ez2listen/core';
+import { EMBED_PRESET_META, generateQrMatrix } from '@ez2listen/core';
+import {
+  Info,
+  Pause,
+  Play,
+  QrCode,
+  ShieldCheck,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { getStationDisplayName } from '../lib/i18n/display';
-import { absoluteSiteUrl, DEFAULT_LOCALE, isLocale, publicPath } from '../lib/i18n/locales';
+import { absoluteSiteUrl, DEFAULT_LOCALE, isLocale, publicPath, type Locale } from '../lib/i18n/locales';
 import { getDictionary } from '../lib/i18n/messages';
 import { getWebAudioEngine } from '../lib/web-audio-engine';
-import { sanitizeStayName } from '../lib/stay-params';
+import {
+  parseCountryParam,
+  parseWelcomePreset,
+  sanitizeAffiliateParam,
+  sanitizeStayName,
+} from '../lib/stay-params';
 
 export interface EmbedPlayerWidgetProps {
   config: EmbedConfig;
@@ -16,101 +31,662 @@ export interface EmbedPlayerWidgetProps {
   stayName?: string | null;
 }
 
+interface KioskCopy {
+  proBadge: string;
+  proPopoverTitle: string;
+  proPopoverBody: string;
+  proPopoverClose: string;
+  receptionLabel: string;
+  qrToggleLabel: string;
+  qrCaption: string;
+  localBadgePrefix: string;
+}
+
+const KIOSK_COPY: Record<Locale, KioskCopy> = {
+  en: {
+    proBadge: '100% Royalty-Free · PRO-Exempt',
+    proPopoverTitle: 'Why Procedural Soundscapes Need No PRO License',
+    proPopoverBody:
+      'All 8 soundscapes are synthesized mathematically in real time inside your browser via Web Audio API. Zero copyrighted recordings, zero third-party broadcasts, and zero UCMR-ADA / CREDIDAM / UPFR or PRO public-performance repertoire.',
+    proPopoverClose: 'Close licensing info',
+    receptionLabel: 'Reception & Lobby Kiosk',
+    qrToggleLabel: 'Guest QR',
+    qrCaption: 'Scan for free sleep & travel audio',
+    localBadgePrefix: 'Local',
+  },
+  ro: {
+    proBadge: '100% Fără Taxe UCMR-ADA / Royalty-Free',
+    proPopoverTitle: 'De ce sunt scutite de taxe UCMR-ADA / CREDIDAM',
+    proPopoverBody:
+      'Toate cele 8 peisaje sonore sunt sintetizate matematic în timp real direct în browser prin Web Audio API. Zero înregistrări protejate de drepturi de autor, zero retransmisii radio comerciale și zero repertoriu UCMR-ADA, CREDIDAM sau UPFR.',
+    proPopoverClose: 'Închide informațiile legale',
+    receptionLabel: 'Kiosk Recepție & Lobby',
+    qrToggleLabel: 'QR Oaspeți',
+    qrCaption: 'Scanează pentru audio gratuit de somn și călătorie',
+    localBadgePrefix: 'Local',
+  },
+  es: {
+    proBadge: '100 % libre de derechos · Sin canon',
+    proPopoverTitle: 'Por qué los paisajes sonoros procedurales están exentos',
+    proPopoverBody:
+      'Los 8 paisajes sonoros se sintetizan matemáticamente en tiempo real en tu navegador mediante Web Audio API. Sin grabaciones protegidas ni emisiones de terceros.',
+    proPopoverClose: 'Cerrar información legal',
+    receptionLabel: 'Kiosco de Recepción y Lobby',
+    qrToggleLabel: 'QR Huéspedes',
+    qrCaption: 'Escanea para audio gratuito de descanso y viaje',
+    localBadgePrefix: 'Local',
+  },
+  de: {
+    proBadge: '100 % Lizenzfrei · Ohne GEMA-Gebühren',
+    proPopoverTitle: 'Warum prozedurale Klangwelten lizenzfrei sind',
+    proPopoverBody:
+      'Alle 8 Klangwelten werden mathematisch in Echtzeit im Browser über die Web Audio API erzeugt. Keine urheberrechtlich geschützten Aufnahmen, keine Fremdsendungen.',
+    proPopoverClose: 'Lizenzinfo schließen',
+    receptionLabel: 'Empfangs- & Lobby-Kiosk',
+    qrToggleLabel: 'Gäste-QR',
+    qrCaption: 'Scannen für kostenloses Schlaf- & Reise-Audio',
+    localBadgePrefix: 'Lokal',
+  },
+};
+
+export const EMBED_MIN_HEIGHT = 64;
+export const EMBED_MAX_HEIGHT = 420;
+
+export function clampEmbedHeight(height: number): number {
+  if (!Number.isFinite(height)) return EMBED_MIN_HEIGHT;
+  return Math.min(EMBED_MAX_HEIGHT, Math.max(EMBED_MIN_HEIGHT, Math.round(height)));
+}
+
+export function isAllowedEmbedOrigin(origin: string): boolean {
+  if (!origin || typeof origin !== 'string') return false;
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol === 'https:' &&
+      (host === 'ez2stay.com' ||
+        host.endsWith('.ez2stay.com') ||
+        host === 'ez2stay.site' ||
+        host.endsWith('.ez2stay.site'))
+    ) {
+      return true;
+    }
+    if (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (host === 'localhost' || host === '127.0.0.1')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function resolveEmbedTargetOrigin(
+  referrer?: string,
+  ancestorOrigin?: string,
+): string | null {
+  const candidates = [referrer, ancestorOrigin];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const origin = new URL(candidate).origin;
+      if (isAllowedEmbedOrigin(origin)) {
+        return origin;
+      }
+    } catch {
+      // Ignore malformed referrer/ancestor strings.
+    }
+  }
+  return null;
+}
+
 export function EmbedPlayerWidget({
   config,
   stations,
   stayName,
 }: EmbedPlayerWidgetProps): React.ReactElement {
-  const [activeStationId, setActiveStationId] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const isLockedLobbySafe = config.preset === 'lobby-safe';
+  const [activePreset, setActivePreset] = useState<EmbedPreset>(config.preset);
+  const [activeStationId, setActiveStationId] = useState<string | null>(() => {
+    if (config.soundscape) {
+      return `soundscape:${config.soundscape}`;
+    }
+    return null;
+  });
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [proInfoOpen, setProInfoOpen] = useState(false);
+  const [showKioskQr, setShowKioskQr] = useState(true);
+
+  useEffect(() => {
+    setActivePreset(config.preset);
+  }, [config.preset]);
+
+  useEffect(() => {
+    if (config.soundscape) {
+      setActiveStationId(`soundscape:${config.soundscape}`);
+    }
+  }, [config.soundscape]);
 
   const safeStayName = useMemo(() => sanitizeStayName(stayName), [stayName]);
-  const presetMeta = EMBED_PRESET_META[config.preset] ?? EMBED_PRESET_META.sleep;
+  const safeCountry = useMemo(() => parseCountryParam(config.country), [config.country]);
+  const safeRef = useMemo(() => sanitizeAffiliateParam(config.ref), [config.ref]);
+  const mode: EmbedMode = config.mode ?? 'card';
+  const effectivePreset: EmbedPreset = isLockedLobbySafe ? 'lobby-safe' : activePreset;
+  const presetMeta = EMBED_PRESET_META[effectivePreset] ?? EMBED_PRESET_META.sleep;
 
-  const embedLocale = isLocale(config.lang) ? config.lang : DEFAULT_LOCALE;
+  const embedLocale: Locale = isLocale(config.lang) ? config.lang : DEFAULT_LOCALE;
   const dict = getDictionary(embedLocale);
+  const kioskCopy = KIOSK_COPY[embedLocale];
 
   // Enforce strict lobby-safe filtering: preset="lobby-safe" ONLY exposes lobbySafe === true stations.
   const visibleStations = useMemo(() => {
     const base =
-      config.preset === 'lobby-safe' || presetMeta.lobbySafeOnly
+      isLockedLobbySafe || effectivePreset === 'lobby-safe' || presetMeta.lobbySafeOnly
         ? stations.filter((s) => s.lobbySafe === true)
         : stations.filter(
-            (s) => s.adFreeTier === 'verified_zero_ads' || s.adFreeTier === 'royalty_free_safe',
+            (s) =>
+              s.adFreeTier === 'verified_zero_ads' ||
+              s.adFreeTier === 'royalty_free_safe' ||
+              (safeCountry &&
+                s.countryCode?.toUpperCase() === safeCountry &&
+                s.adFreeTier === 'curated_protected'),
           );
 
     const preferredOrder = new Map<string, number>();
     presetMeta.preferredStationIds.forEach((id, idx) => preferredOrder.set(id, idx));
 
-    const prioritized = base.filter((s) => preferredOrder.has(s.id));
+    const prioritized = base.filter(
+      (s) =>
+        preferredOrder.has(s.id) ||
+        (safeCountry ? s.countryCode?.toUpperCase() === safeCountry : false) ||
+        (config.soundscape ? s.id === `soundscape:${config.soundscape}` : false),
+    );
     const list = prioritized.length > 0 ? prioritized : base;
 
     return [...list].sort((a, b) => {
+      if (config.soundscape) {
+        const targetId = `soundscape:${config.soundscape}`;
+        if (a.id === targetId && b.id !== targetId) return -1;
+        if (b.id === targetId && a.id !== targetId) return 1;
+      }
+      if (safeCountry && !isLockedLobbySafe) {
+        const aLocal = a.countryCode?.toUpperCase() === safeCountry;
+        const bLocal = b.countryCode?.toUpperCase() === safeCountry;
+        if (aLocal !== bLocal) return aLocal ? -1 : 1;
+      }
       const aRank = preferredOrder.get(a.id) ?? 999;
       const bRank = preferredOrder.get(b.id) ?? 999;
       if (aRank !== bRank) return aRank - bRank;
       return a.name.localeCompare(b.name);
     });
-  }, [stations, config.preset, presetMeta]);
+  }, [stations, isLockedLobbySafe, effectivePreset, presetMeta, safeCountry, config.soundscape]);
 
   const activeStation = useMemo(
     () => visibleStations.find((s) => s.id === activeStationId) ?? visibleStations[0] ?? null,
     [visibleStations, activeStationId],
   );
 
-  // CRITICAL: Audio is ONLY started on explicit user click — never on mount!
-  const handleSelectAndPlay = async (station: Station): Promise<void> => {
-    if (config.preset === 'lobby-safe' && station.lobbySafe !== true) {
-      return;
-    }
+  const activeStationDisplayName = activeStation ? getStationDisplayName(activeStation, dict) : '';
 
-    const engine = getWebAudioEngine();
+  // CRITICAL: Audio is ONLY started on explicit user click (or explicit parent command) — never on mount!
+  const handleSelectAndPlay = useCallback(
+    async (station: Station): Promise<void> => {
+      if ((isLockedLobbySafe || effectivePreset === 'lobby-safe') && station.lobbySafe !== true) {
+        return;
+      }
 
-    if (activeStationId === station.id && isPlaying) {
-      engine.pause();
-      setIsPlaying(false);
-      return;
-    }
+      const engine = getWebAudioEngine();
 
-    setActiveStationId(station.id);
-    await engine.playStation(station);
-    setIsPlaying(true);
-  };
+      if (activeStationId === station.id && isPlaying) {
+        engine.pause();
+        setIsPlaying(false);
+        return;
+      }
 
-  const handleTogglePlay = async (): Promise<void> => {
+      setActiveStationId(station.id);
+      await engine.playStation(station);
+      setIsPlaying(true);
+    },
+    [isLockedLobbySafe, effectivePreset, activeStationId, isPlaying],
+  );
+
+  const handleTogglePlay = useCallback(async (): Promise<void> => {
     if (!activeStation) return;
     await handleSelectAndPlay(activeStation);
-  };
+  }, [activeStation, handleSelectAndPlay]);
 
-  const handleToggleMute = (): void => {
+  const handleToggleMute = useCallback((): void => {
     const engine = getWebAudioEngine();
-    const nextMuted = !muted;
-    engine.setMuted(nextMuted);
-    setMuted(nextMuted);
-  };
+    setMuted((prev) => {
+      const next = !prev;
+      engine.setMuted(next);
+      return next;
+    });
+  }, []);
 
-  const isGuide2026 = config.theme === 'guide2026';
-  const isLight = config.theme === 'light';
+  const getTargetOrigin = useCallback((): string | null => {
+    if (typeof window === 'undefined') return null;
+    const ancestor = window.location?.ancestorOrigins?.[0];
+    return resolveEmbedTargetOrigin(
+      typeof document !== 'undefined' ? document.referrer : '',
+      ancestor,
+    );
+  }, []);
 
-  const presetText = dict.embed.presets[config.preset] ?? dict.embed.presets.sleep;
+  // Outbound playback state postMessage
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.parent === window) return;
+    const targetOrigin = getTargetOrigin();
+    if (!targetOrigin) return;
+
+    window.parent.postMessage(
+      {
+        type: 'ez2listen:state',
+        isPlaying,
+        muted,
+        preset: effectivePreset,
+        stationId: activeStation?.id ?? null,
+        stationName: activeStationDisplayName || null,
+      },
+      targetOrigin,
+    );
+  }, [isPlaying, muted, effectivePreset, activeStation?.id, activeStationDisplayName, getTargetOrigin]);
+
+  // Outbound ResizeObserver postMessage (height clamped 64..420)
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.parent === window) return;
+    if (typeof ResizeObserver !== 'function') return;
+    const node = rootRef.current;
+    if (!node) return;
+
+    const postHeight = (measured: number): void => {
+      const targetOrigin = getTargetOrigin();
+      if (!targetOrigin) return;
+      window.parent.postMessage(
+        {
+          type: 'ez2listen:resize',
+          height: clampEmbedHeight(measured),
+        },
+        targetOrigin,
+      );
+    };
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      const measured = entry?.contentRect?.height ?? node.getBoundingClientRect().height;
+      postHeight(measured);
+    });
+    observer.observe(node);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [getTargetOrigin]);
+
+  // Inbound parent command listener with strict origin check
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleMessage = (event: MessageEvent): void => {
+      if (!isAllowedEmbedOrigin(event.origin)) return;
+      if (window.parent !== window && event.source && event.source !== window.parent) return;
+
+      const data = event.data as
+        | { type?: unknown; action?: unknown; preset?: unknown }
+        | null
+        | undefined;
+      if (!data || typeof data !== 'object' || data.type !== 'ez2listen:command') return;
+
+      switch (data.action) {
+        case 'togglePlay':
+          void handleTogglePlay();
+          break;
+        case 'pause':
+          getWebAudioEngine().pause();
+          setIsPlaying(false);
+          break;
+        case 'toggleMute':
+          handleToggleMute();
+          break;
+        case 'setPreset': {
+          if (isLockedLobbySafe) return;
+          const nextPreset =
+            typeof data.preset === 'string' ? parseWelcomePreset(data.preset) : null;
+          if (nextPreset && nextPreset !== 'lobby-safe') {
+            setActivePreset(nextPreset);
+          }
+          break;
+        }
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+    };
+  }, [handleTogglePlay, handleToggleMute, isLockedLobbySafe]);
+
+  const isKioskLobbySafe = mode === 'kiosk' && effectivePreset === 'lobby-safe';
+  const isMini = mode === 'mini';
+  const isGuide2026 = config.theme === 'guide2026' && !isKioskLobbySafe;
+  const isLight = config.theme === 'light' && !isKioskLobbySafe;
+
+  const presetText = dict.embed.presets[effectivePreset] ?? dict.embed.presets.sleep;
   const heading = presetText.label;
   const subtitle = presetText.description;
   const tapToPlayLabel = dict.embed.tapToPlay;
   const playingLabel = dict.embed.playing;
   const zeroAdsBadge =
-    config.preset === 'lobby-safe' ? dict.embed.lobbySafeBadge : dict.embed.zeroAdsBadge;
+    effectivePreset === 'lobby-safe' ? dict.embed.lobbySafeBadge : dict.embed.zeroAdsBadge;
 
   const fullAppHref = useMemo(() => {
     const params = new URLSearchParams();
     if (safeStayName) params.set('stay', safeStayName);
-    if (config.preset !== 'lobby-safe') params.set('preset', config.preset);
+    if (effectivePreset !== 'lobby-safe') params.set('preset', effectivePreset);
+    if (safeRef) params.set('ref', safeRef);
     const qs = params.toString();
     const basePath = publicPath(embedLocale, '');
     const baseUrl = `https://ez2listen.com${basePath === '/' ? '' : basePath}`;
     if (!qs) return absoluteSiteUrl(embedLocale, '');
     return `${baseUrl}${basePath === '/' ? '/' : ''}?${qs}`;
-  }, [safeStayName, config.preset, embedLocale]);
+  }, [safeStayName, effectivePreset, safeRef, embedLocale]);
+
+  const kioskQrHref = useMemo(() => {
+    const params = new URLSearchParams();
+    if (safeStayName) params.set('stay', safeStayName);
+    const qs = params.toString();
+    return qs ? `https://ez2listen.com/?${qs}` : 'https://ez2listen.com/';
+  }, [safeStayName]);
+
+  const kioskQrMatrix = useMemo(() => {
+    if (!isKioskLobbySafe) return null;
+    try {
+      return generateQrMatrix(kioskQrHref, { ecc: 'M' });
+    } catch {
+      return null;
+    }
+  }, [isKioskLobbySafe, kioskQrHref]);
+
+  if (isMini) {
+    return (
+      <div
+        ref={rootRef}
+        className={
+          isGuide2026
+            ? 'theme-guide2026 w-full px-3 py-2'
+            : isLight
+              ? 'w-full bg-slate-50 px-3 py-2 text-slate-900'
+              : 'ez-mesh-bg w-full px-3 py-2 text-slate-100'
+        }
+        data-theme={config.theme}
+        data-preset={effectivePreset}
+        data-mode="mini"
+      >
+        <div
+          className={`mx-auto flex max-w-xl items-center justify-between gap-2.5 rounded-2xl px-3 py-2 ${
+            isGuide2026
+              ? 'g26-glass shadow-sm'
+              : isLight
+                ? 'border border-slate-200 bg-white shadow-sm'
+                : 'ez-glass shadow-lg'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                void handleTogglePlay();
+              }}
+              aria-label={isPlaying ? dict.embed.pauseAudioAria : dict.embed.playAudioAria}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full shadow-sm transition ${
+                isGuide2026 ? 'g26-pill hover:opacity-90' : 'bg-blue-600 text-white hover:bg-blue-500'
+              }`}
+            >
+              {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 translate-x-0.5" />}
+            </button>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold">
+                {activeStationDisplayName || heading}
+              </p>
+              <p
+                className={`truncate text-[11px] ${
+                  isGuide2026 ? 'text-slate-600' : isLight ? 'text-slate-500' : 'text-slate-400'
+                }`}
+              >
+                {isPlaying ? playingLabel : tapToPlayLabel} · {zeroAdsBadge}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              aria-label={muted ? dict.embed.unmuteAria : dict.embed.muteAria}
+              className={`rounded-full p-2 transition ${
+                isGuide2026 || isLight
+                  ? 'border border-slate-900/10 bg-white/80 text-slate-700 hover:bg-white'
+                  : 'border border-slate-700 bg-slate-900/80 text-slate-300 hover:text-white'
+              }`}
+            >
+              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isKioskLobbySafe) {
+    return (
+      <div
+        ref={rootRef}
+        className="relative flex min-h-screen w-full flex-col justify-between bg-slate-950 p-5 text-slate-100 sm:p-8"
+        data-theme="dark"
+        data-preset="lobby-safe"
+        data-mode="kiosk"
+      >
+        <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-between gap-6">
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setProInfoOpen((prev) => !prev)}
+                aria-expanded={proInfoOpen}
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                <ShieldCheck className="h-4 w-4 text-emerald-300" />
+                <span>{kioskCopy.proBadge}</span>
+                <Info className="h-3.5 w-3.5 opacity-80" />
+              </button>
+              <span className="text-xs font-medium text-slate-400">
+                {kioskCopy.receptionLabel}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowKioskQr((prev) => !prev)}
+                aria-pressed={showKioskQr}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500"
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                <span>{kioskCopy.qrToggleLabel}</span>
+              </button>
+            </div>
+          </header>
+
+          {proInfoOpen ? (
+            <div
+              role="dialog"
+              aria-label={kioskCopy.proPopoverTitle}
+              className="rounded-2xl border border-emerald-400/30 bg-slate-900/95 p-4 text-xs leading-relaxed text-slate-200 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-emerald-300">
+                    {kioskCopy.proPopoverTitle}
+                  </h2>
+                  <p className="mt-1.5 text-slate-300">{kioskCopy.proPopoverBody}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setProInfoOpen(false)}
+                  aria-label={kioskCopy.proPopoverClose}
+                  className="rounded-full p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {safeStayName ? (
+            <div
+              role="status"
+              className="rounded-2xl border border-sky-400/25 bg-slate-900/80 px-4 py-3 text-sm text-sky-100"
+            >
+              {dict.embed.welcomePrefix} <strong className="font-semibold">{safeStayName}</strong>{' '}
+              {dict.embed.welcomeSuffix}
+            </div>
+          ) : null}
+
+          <div className="rounded-3xl border border-white/10 bg-slate-900/75 p-6 shadow-2xl backdrop-blur-xl">
+            <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                  {heading}
+                </h1>
+                <p className="mt-1.5 text-sm text-slate-300">{subtitle}</p>
+                <p className="mt-3 text-xs font-medium text-sky-300">
+                  {isPlaying && activeStation
+                    ? `${playingLabel}: ${activeStationDisplayName}`
+                    : tapToPlayLabel}
+                </p>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleToggleMute}
+                  aria-label={muted ? dict.embed.unmuteAria : dict.embed.muteAria}
+                  className="flex h-14 w-14 items-center justify-center rounded-full border border-slate-700 bg-slate-800 text-slate-200 transition hover:border-slate-500 hover:text-white"
+                >
+                  {muted ? <VolumeX className="h-6 w-6" /> : <Volume2 className="h-6 w-6" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleTogglePlay();
+                  }}
+                  aria-label={isPlaying ? dict.embed.pauseAudioAria : dict.embed.playAudioAria}
+                  className="flex h-16 w-16 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-500"
+                >
+                  {isPlaying ? (
+                    <Pause className="h-7 w-7" />
+                  ) : (
+                    <Play className="h-7 w-7 translate-x-0.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div
+              className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+              role="list"
+              aria-label={dict.embed.presetStationsAria}
+            >
+              {visibleStations.map((station) => {
+                const isSelected = activeStation?.id === station.id;
+                const isActivePlaying = isSelected && isPlaying;
+                const displayName = getStationDisplayName(station, dict);
+                return (
+                  <button
+                    key={station.id}
+                    type="button"
+                    role="listitem"
+                    onClick={() => {
+                      void handleSelectAndPlay(station);
+                    }}
+                    className={`flex items-center gap-2.5 rounded-2xl px-4 py-3.5 text-left text-sm font-semibold transition ${
+                      isActivePlaying
+                        ? 'bg-blue-600 text-white shadow-md'
+                        : isSelected
+                          ? 'border border-blue-400/60 bg-blue-500/20 text-blue-100'
+                          : 'border border-slate-800 bg-slate-950/70 text-slate-200 hover:border-blue-500/50 hover:text-white'
+                    }`}
+                  >
+                    <Sparkles className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{displayName}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <footer className="flex flex-wrap items-end justify-between gap-4">
+            <div className="text-xs text-slate-400">
+              <span className="font-semibold text-slate-200">EZ2Listen</span> ·{' '}
+              <a
+                href={kioskQrHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sky-400 hover:underline"
+              >
+                ez2listen.com
+              </a>
+            </div>
+
+            {showKioskQr && kioskQrMatrix ? (
+              <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-slate-900/90 p-2.5">
+                <div className="rounded-xl bg-white p-1.5">
+                  <svg
+                    width={64}
+                    height={64}
+                    viewBox={`0 0 ${kioskQrMatrix.length} ${kioskQrMatrix.length}`}
+                    shapeRendering="crispEdges"
+                    aria-label={kioskCopy.qrCaption}
+                    role="img"
+                  >
+                    <rect
+                      x={0}
+                      y={0}
+                      width={kioskQrMatrix.length}
+                      height={kioskQrMatrix.length}
+                      fill="#FFFFFF"
+                    />
+                    {kioskQrMatrix.map((row, r) =>
+                      row.map((dark, c) =>
+                        dark ? (
+                          <rect
+                            key={`${r}-${c}`}
+                            x={c}
+                            y={r}
+                            width={1}
+                            height={1}
+                            fill="#0F172A"
+                          />
+                        ) : null,
+                      ),
+                    )}
+                  </svg>
+                </div>
+                <div className="max-w-[140px] text-[11px] leading-snug text-slate-300">
+                  {kioskCopy.qrCaption}
+                </div>
+              </div>
+            ) : null}
+          </footer>
+        </div>
+      </div>
+    );
+  }
 
   const containerClass = isGuide2026
     ? 'theme-guide2026 min-h-screen w-full p-3 sm:p-4'
@@ -130,14 +706,19 @@ export function EmbedPlayerWidget({
       ? 'text-slate-500'
       : 'text-slate-400';
 
-  const welcomeBannerClass = isGuide2026 || isLight
-    ? 'mb-3 rounded-2xl border border-blue-500/20 bg-blue-50/85 px-3 py-2 text-xs text-slate-800'
-    : 'mb-3 rounded-2xl border border-sky-400/30 bg-blue-950/45 px-3 py-2 text-xs text-sky-100';
-
-  const activeStationDisplayName = activeStation ? getStationDisplayName(activeStation, dict) : '';
+  const welcomeBannerClass =
+    isGuide2026 || isLight
+      ? 'mb-3 rounded-2xl border border-blue-500/20 bg-blue-50/85 px-3 py-2 text-xs text-slate-800'
+      : 'mb-3 rounded-2xl border border-sky-400/30 bg-blue-950/45 px-3 py-2 text-xs text-sky-100';
 
   return (
-    <div className={containerClass} data-theme={config.theme} data-preset={config.preset}>
+    <div
+      ref={rootRef}
+      className={containerClass}
+      data-theme={config.theme}
+      data-preset={effectivePreset}
+      data-mode={mode}
+    >
       <div className={`mx-auto max-w-xl ${cardClass}`}>
         {safeStayName ? (
           <div role="status" className={welcomeBannerClass}>
@@ -161,6 +742,11 @@ export function EmbedPlayerWidget({
                 <ShieldCheck className="h-3 w-3" />
                 <span>{zeroAdsBadge}</span>
               </span>
+              {safeCountry && !isLockedLobbySafe ? (
+                <span className={`text-[11px] font-medium ${mutedTextClass}`}>
+                  {kioskCopy.localBadgePrefix} · {safeCountry}
+                </span>
+              ) : null}
               <span className={`text-[11px] font-medium ${mutedTextClass}`}>EZ2Listen</span>
             </div>
 
@@ -191,9 +777,7 @@ export function EmbedPlayerWidget({
               }}
               aria-label={isPlaying ? dict.embed.pauseAudioAria : dict.embed.playAudioAria}
               className={`flex h-10 w-10 items-center justify-center rounded-full shadow-md transition ${
-                isGuide2026
-                  ? 'g26-pill hover:opacity-90'
-                  : 'bg-blue-600 text-white hover:bg-blue-500'
+                isGuide2026 ? 'g26-pill hover:opacity-90' : 'bg-blue-600 text-white hover:bg-blue-500'
               }`}
             >
               {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 translate-x-0.5" />}
@@ -201,7 +785,11 @@ export function EmbedPlayerWidget({
           </div>
         </div>
 
-        <div className="mt-3.5 flex flex-wrap gap-2" role="list" aria-label={dict.embed.presetStationsAria}>
+        <div
+          className="mt-3.5 flex flex-wrap gap-2"
+          role="list"
+          aria-label={dict.embed.presetStationsAria}
+        >
           {visibleStations.map((station) => {
             const isSelected = activeStation?.id === station.id;
             const isActivePlaying = isSelected && isPlaying;

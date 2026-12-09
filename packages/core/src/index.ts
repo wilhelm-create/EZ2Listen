@@ -12,9 +12,19 @@ export {
   isAdUrl,
 } from './ad-classifier';
 export {
+  MAX_SOUNDSCAPE_MIX_LAYERS,
+  VALID_SOUNDSCAPE_IDS,
+  isSoundscapeId,
+  parseSoundscapeMix,
+  serializeSoundscapeMix,
   getSoundscapeStations,
   SoundscapeGenerator,
 } from './soundscapes';
+export {
+  generateQrMatrix,
+  type QrErrorCorrectionLevel,
+  type QrMatrixOptions,
+} from './qr-matrix';
 export {
   getRadioParadiseStations,
   fetchRadioParadiseNowPlaying,
@@ -48,6 +58,7 @@ export {
   buildShareText,
   buildSocialShareUrls,
   renderShareCardToCanvas,
+  type RenderShareCardPayload,
 } from './share-utils';
 export {
   dedupeLikedSongs,

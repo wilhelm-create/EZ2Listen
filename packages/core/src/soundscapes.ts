@@ -1,5 +1,87 @@
 import { SOUNDSCAPE_CONFIGS } from './constants';
-import type { SoundscapeId, Station } from './types';
+import type { SoundscapeId, SoundscapeMixLayer, Station } from './types';
+
+export const MAX_SOUNDSCAPE_MIX_LAYERS = 3;
+
+export const VALID_SOUNDSCAPE_IDS: ReadonlySet<SoundscapeId> = new Set<SoundscapeId>(
+  SOUNDSCAPE_CONFIGS.map((config) => config.id),
+);
+
+export function isSoundscapeId(value: string): value is SoundscapeId {
+  return VALID_SOUNDSCAPE_IDS.has(value as SoundscapeId);
+}
+
+function clampMixGain(gain: number): number {
+  if (!Number.isFinite(gain)) return 75;
+  return Math.round(Math.min(100, Math.max(0, gain)));
+}
+
+function normalizeMixLayers(layers: readonly SoundscapeMixLayer[]): SoundscapeMixLayer[] {
+  const seen = new Set<SoundscapeId>();
+  const normalized: SoundscapeMixLayer[] = [];
+
+  for (const layer of layers) {
+    if (!layer || typeof layer.id !== 'string') continue;
+    const candidateId = layer.id.trim().toLowerCase();
+    if (!isSoundscapeId(candidateId) || seen.has(candidateId)) continue;
+    seen.add(candidateId);
+    normalized.push({
+      id: candidateId,
+      gain: clampMixGain(layer.gain),
+    });
+    if (normalized.length >= MAX_SOUNDSCAPE_MIX_LAYERS) {
+      break;
+    }
+  }
+
+  return normalized;
+}
+
+/**
+ * Parses a soundscape mix query string such as
+ * `brown-noise:75,soft-rain:45,warm-fireplace:30` into at most 3 unique layers.
+ */
+export function parseSoundscapeMix(raw: string | null | undefined): SoundscapeMixLayer[] {
+  if (!raw || typeof raw !== 'string') return [];
+  const entries = raw.split(',');
+  const parsed: SoundscapeMixLayer[] = [];
+
+  for (const entry of entries) {
+    const trimmed = entry
+      .trim()
+      .replace(/^(?:procedural:\/\/soundscape\/|soundscape:)/i, '');
+    if (!trimmed) continue;
+
+    const colonIndex = trimmed.indexOf(':');
+    const rawId = (colonIndex === -1 ? trimmed : trimmed.slice(0, colonIndex))
+      .trim()
+      .toLowerCase();
+    if (!isSoundscapeId(rawId)) continue;
+
+    let gain = 75;
+    if (colonIndex !== -1) {
+      const rawGain = trimmed.slice(colonIndex + 1).trim();
+      if (rawGain.length > 0) {
+        const numeric = Number(rawGain);
+        if (!Number.isFinite(numeric)) continue;
+        gain = clampMixGain(numeric);
+      }
+    }
+
+    parsed.push({ id: rawId, gain });
+  }
+
+  return normalizeMixLayers(parsed);
+}
+
+/**
+ * Serializes up to 3 soundscape mix layers into a canonical `?mix=` query value.
+ */
+export function serializeSoundscapeMix(layers: readonly SoundscapeMixLayer[]): string {
+  return normalizeMixLayers(layers)
+    .map((layer) => `${layer.id}:${layer.gain}`)
+    .join(',');
+}
 
 export function getSoundscapeStations(): Station[] {
   return SOUNDSCAPE_CONFIGS.map((config) => ({
@@ -91,12 +173,19 @@ function createNoiseBuffer(
 
 export class SoundscapeGenerator {
   private activeId: SoundscapeId | null = null;
+  private activeLayers: SoundscapeMixLayer[] = [];
+  private layerGains: Map<SoundscapeId, GainNode> = new Map();
+  private layerHeadroom = 1;
   private running = false;
   private activeNodes: AudioNode[] = [];
   private stoppableSources: StoppableAudioNode[] = [];
 
   public getActiveId(): SoundscapeId | null {
     return this.activeId;
+  }
+
+  public getActiveLayers(): SoundscapeMixLayer[] {
+    return this.activeLayers.map((layer) => ({ ...layer }));
   }
 
   public isRunning(): boolean {
@@ -120,47 +209,90 @@ export class SoundscapeGenerator {
     }
     this.stoppableSources = [];
     this.activeNodes = [];
+    this.layerGains.clear();
+    this.activeLayers = [];
+    this.layerHeadroom = 1;
     this.activeId = null;
     this.running = false;
   }
 
   public start(id: SoundscapeId, ctx: AudioContext, destination: AudioNode): void {
+    this.startMix([{ id, gain: 100 }], ctx, destination);
+  }
+
+  public startMix(
+    layers: readonly SoundscapeMixLayer[],
+    ctx: AudioContext,
+    destination: AudioNode,
+  ): void {
     this.stop();
+
+    const normalized = normalizeMixLayers(layers);
+    if (normalized.length === 0) {
+      return;
+    }
 
     const masterGain = ctx.createGain();
     masterGain.gain.value = 0.7;
     masterGain.connect(destination);
     this.activeNodes.push(masterGain);
 
-    switch (id) {
-      case 'brown-noise':
-        this.buildBrownNoise(ctx, masterGain);
-        break;
-      case 'soft-rain':
-        this.buildSoftRain(ctx, masterGain);
-        break;
-      case 'ocean-waves':
-        this.buildOceanWaves(ctx, masterGain);
-        break;
-      case 'warm-fireplace':
-        this.buildWarmFireplace(ctx, masterGain);
-        break;
-      case 'binaural-40hz':
-        this.buildBinaural40Hz(ctx, masterGain);
-        break;
-      case 'pink-noise':
-        this.buildPinkNoise(ctx, masterGain);
-        break;
-      case 'cabin-flight':
-        this.buildCabinFlight(ctx, masterGain);
-        break;
-      case 'mountain-creek':
-        this.buildMountainCreek(ctx, masterGain);
-        break;
+    // Scale per-layer headroom gently so 2-3 concurrent layers remain warm without clipping.
+    this.layerHeadroom = 1 / Math.sqrt(normalized.length);
+
+    for (const layer of normalized) {
+      const layerGain = ctx.createGain();
+      layerGain.gain.value = (layer.gain / 100) * this.layerHeadroom;
+      layerGain.connect(masterGain);
+      this.activeNodes.push(layerGain);
+      this.layerGains.set(layer.id, layerGain);
+      this.buildLayer(layer.id, ctx, layerGain);
     }
 
-    this.activeId = id;
+    this.activeLayers = normalized;
+    this.activeId = normalized[0]?.id ?? null;
     this.running = true;
+  }
+
+  public setLayerGain(id: SoundscapeId, gain: number): void {
+    const clamped = clampMixGain(gain);
+    const layerGain = this.layerGains.get(id);
+    if (layerGain) {
+      layerGain.gain.value = (clamped / 100) * this.layerHeadroom;
+    }
+    const existing = this.activeLayers.find((layer) => layer.id === id);
+    if (existing) {
+      existing.gain = clamped;
+    }
+  }
+
+  private buildLayer(id: SoundscapeId, ctx: AudioContext, output: AudioNode): void {
+    switch (id) {
+      case 'brown-noise':
+        this.buildBrownNoise(ctx, output);
+        break;
+      case 'soft-rain':
+        this.buildSoftRain(ctx, output);
+        break;
+      case 'ocean-waves':
+        this.buildOceanWaves(ctx, output);
+        break;
+      case 'warm-fireplace':
+        this.buildWarmFireplace(ctx, output);
+        break;
+      case 'binaural-40hz':
+        this.buildBinaural40Hz(ctx, output);
+        break;
+      case 'pink-noise':
+        this.buildPinkNoise(ctx, output);
+        break;
+      case 'cabin-flight':
+        this.buildCabinFlight(ctx, output);
+        break;
+      case 'mountain-creek':
+        this.buildMountainCreek(ctx, output);
+        break;
+    }
   }
 
   private buildBrownNoise(ctx: AudioContext, output: AudioNode): void {

@@ -88,13 +88,67 @@ function truncateLine(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
   return `${output.trimEnd()}…`;
 }
 
+export interface RenderShareCardPayload {
+  track: NowPlayingTrack | null;
+  station: Station | null;
+  artworkImage?: HTMLImageElement | null;
+  shareUrl?: string;
+  qrMatrix?: boolean[][] | null;
+  badgeText?: string;
+  hostGiftQrMatrix?: boolean[][] | null;
+  hostGiftLabel?: string;
+}
+
+function drawQrMatrixBlock(
+  ctx: CanvasRenderingContext2D,
+  matrix: readonly (readonly boolean[])[],
+  x: number,
+  y: number,
+  boxSize: number,
+  caption?: string,
+): void {
+  const count = matrix.length;
+  if (count === 0) return;
+
+  ctx.save();
+  drawRoundedRect(ctx, x, y, boxSize, boxSize, 16);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+
+  const pad = Math.max(8, Math.floor(boxSize * 0.08));
+  const innerSize = boxSize - pad * 2;
+  const moduleSize = innerSize / count;
+
+  ctx.fillStyle = '#0F172A';
+  for (let row = 0; row < count; row += 1) {
+    const line = matrix[row];
+    if (!line) continue;
+    for (let col = 0; col < line.length; col += 1) {
+      if (line[col]) {
+        ctx.fillRect(
+          x + pad + col * moduleSize,
+          y + pad + row * moduleSize,
+          Math.ceil(moduleSize),
+          Math.ceil(moduleSize),
+        );
+      }
+    }
+  }
+
+  if (caption && caption.trim().length > 0) {
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.9)';
+    ctx.font = '600 18px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(truncateLine(ctx, caption.trim(), boxSize + 100), x + boxSize / 2, y + boxSize + 22);
+  }
+
+  ctx.restore();
+}
+
 export function renderShareCardToCanvas(
   canvas: HTMLCanvasElement,
-  payload: {
-    track: NowPlayingTrack | null;
-    station: Station | null;
-    artworkImage?: HTMLImageElement | null;
-  },
+  payload: RenderShareCardPayload,
 ): string {
   const size = 1080;
   canvas.width = size;
@@ -124,6 +178,29 @@ export function renderShareCardToCanvas(
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.restore();
+
+  // Optional top badge pill
+  if (payload.badgeText && payload.badgeText.trim().length > 0) {
+    const cleanBadge = truncateLine(ctx, payload.badgeText.trim(), 680);
+    ctx.save();
+    ctx.font = '600 22px system-ui, -apple-system, sans-serif';
+    const textWidth =
+      typeof ctx.measureText === 'function' ? ctx.measureText(cleanBadge).width : cleanBadge.length * 12;
+    const pillWidth = Math.min(720, Math.max(220, textWidth + 44));
+    const pillX = (size - pillWidth) / 2;
+    drawRoundedRect(ctx, pillX, 94, pillWidth, 38, 19);
+    ctx.fillStyle = 'rgba(59, 130, 246, 0.22)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(147, 197, 253, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#E0F2FE';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(cleanBadge, size / 2, 113);
+    ctx.restore();
+  }
 
   // Artwork area
   const artSize = 440;
@@ -170,10 +247,42 @@ export function renderShareCardToCanvas(
   ctx.font = '500 34px system-ui, -apple-system, sans-serif';
   ctx.fillText(truncateLine(ctx, artistText, 840), size / 2, 804);
 
+  const hasCornerQr =
+    (payload.qrMatrix && payload.qrMatrix.length > 0) ||
+    (payload.hostGiftQrMatrix && payload.hostGiftQrMatrix.length > 0);
+
+  // Optional share URL line above footer
+  if (payload.shareUrl && isSafeExternalUrl(payload.shareUrl)) {
+    const cleanShareUrl = payload.shareUrl.trim().replace(/^https:\/\//i, '');
+    ctx.fillStyle = 'rgba(147, 197, 253, 0.9)';
+    ctx.font = '500 20px system-ui, -apple-system, sans-serif';
+    ctx.fillText(truncateLine(ctx, cleanShareUrl, hasCornerQr ? 540 : 820), size / 2, 892);
+  }
+
+  // Optional corner QR codes
+  if (payload.qrMatrix && payload.qrMatrix.length > 0) {
+    drawQrMatrixBlock(ctx, payload.qrMatrix, 856, 836, 128, 'SCAN TO LISTEN');
+  }
+  if (payload.hostGiftQrMatrix && payload.hostGiftQrMatrix.length > 0) {
+    drawQrMatrixBlock(
+      ctx,
+      payload.hostGiftQrMatrix,
+      96,
+      836,
+      128,
+      payload.hostGiftLabel?.trim() || 'Host Gift QR',
+    );
+  }
+
   // Footer branding
   ctx.fillStyle = 'rgba(148, 163, 184, 0.92)';
   ctx.font = '600 24px system-ui, -apple-system, sans-serif';
-  ctx.fillText('ez2listen.com · Free Zero-Ad Radio & Travel Soundscapes', size / 2, 948);
+  const footerText = 'ez2listen.com · Free Zero-Ad Radio & Travel Soundscapes';
+  ctx.fillText(
+    hasCornerQr ? truncateLine(ctx, footerText, 560) : footerText,
+    size / 2,
+    948,
+  );
 
   return canvas.toDataURL('image/png');
 }

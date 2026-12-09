@@ -2,11 +2,13 @@
  * NEVER caches live audio streams or /api/now-playing metadata.
  */
 
-const SHELL_CACHE = 'ez2listen-shell-v3';
-const API_CACHE = 'ez2listen-api-v3';
+const SHELL_CACHE = 'ez2listen-shell-v4';
+const API_CACHE = 'ez2listen-api-v4';
 
 const APP_SHELL_ASSETS = [
   '/',
+  '/embed',
+  '/download',
   '/manifest.webmanifest',
   '/icons/icon.svg',
   '/icons/icon-192.svg',
@@ -94,6 +96,8 @@ async function networkFirst(request, cacheName, fallbackPath) {
       const fallback = await cache.match(fallbackPath);
       if (fallback) return fallback;
     }
+    const rootFallback = await cache.match('/');
+    if (rootFallback) return rootFallback;
     return Response.error();
   }
 }
@@ -128,9 +132,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell navigations: network-first so deployments take effect immediately, offline fallback to cached '/'
+  // App shell navigations: network-first so deployments take effect immediately, offline fallback to shell routes
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, SHELL_CACHE, '/'));
+    const fallbackPath =
+      url.pathname === '/embed'
+        ? '/embed'
+        : url.pathname === '/download'
+          ? '/download'
+          : '/';
+    event.respondWith(networkFirst(request, SHELL_CACHE, fallbackPath));
     return;
   }
 

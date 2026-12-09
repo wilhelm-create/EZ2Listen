@@ -24,6 +24,7 @@ export type AdShieldMode = 'music_bridge' | 'auto_mute' | 'off';
 export type StreamProtocol = 'icecast' | 'hls' | 'direct' | 'procedural';
 export type AudioCodec = 'FLAC' | 'AAC' | 'MP3' | 'OGG' | 'WEBAUDIO' | 'UNKNOWN';
 export type EmbedPreset = 'sleep' | 'chill' | 'jazz' | 'classical' | 'lobby-safe';
+export type EmbedMode = 'card' | 'kiosk' | 'mini';
 
 export interface StreamEndpoint {
   url: string;
@@ -150,6 +151,11 @@ export type SoundscapeId =
   | 'cabin-flight'
   | 'mountain-creek';
 
+export interface SoundscapeMixLayer {
+  id: SoundscapeId;
+  gain: number;
+}
+
 export interface SoundscapeConfig {
   id: SoundscapeId;
   name: string;
@@ -164,6 +170,10 @@ export interface EmbedConfig {
   theme: 'guide2026' | 'dark' | 'light';
   lang: 'en' | 'ro' | 'es' | 'de' | 'fr' | 'it' | 'pt' | 'pl' | 'el' | 'cs' | 'hr';
   compact: boolean;
+  mode?: EmbedMode;
+  country?: string | null;
+  soundscape?: SoundscapeId | null;
+  ref?: string | null;
 }
 
 export interface AdDetectionResult {

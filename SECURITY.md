@@ -4,9 +4,9 @@
 
 EZ2Listen is designed from the ground up to be transparent, auditable, and strictly private:
 
-- **Zero Telemetry & Zero Analytics**: Neither the web PWA (`https://ez2listen.com`) nor the Windows 11 Desktop Studio (`EZ2Listen.exe`) sends usage telemetry, crash analytics, tracking pixels, or advertising beacons.
-- **Zero User Accounts**: No registration, login, email collection, cookies, or cloud sync profiles exist.
-- **Local-Only Persistence**: Favorites, liked tracks, custom station URLs, EQ presets, and app preferences are stored exclusively on your device (`localStorage` in the web PWA; an atomic local JSON file in Electron `userData` on Windows 11 Desktop).
+- **Zero Telemetry & Zero Ads**: Neither the web PWA (`https://ez2listen.com`) nor the Windows 11 Desktop Studio (`EZ2Listen.exe`) sends usage telemetry, behavioral profiling, tracking pixels, or advertising beacons.
+- **No Mandatory Accounts & Zero Server Database**: You can use EZ2Listen completely without signing in. EZ2Listen operates zero server-side user databases or cloud profiles.
+- **Local-First Persistence & Optional User-Owned Google Drive Sync**: Favorites, liked tracks, custom station URLs, EQ presets, and app preferences are stored locally on your device (`localStorage` in the web PWA; an atomic local JSON file in Electron `userData` on Windows 11 Desktop). On the web PWA, you may optionally sign in with Google (`openid email profile` and `https://www.googleapis.com/auth/drive.appdata`) to sync a single `ez2listen-profile-v1.json` file inside your own private Google Drive `appDataFolder` — EZ2Listen cannot access any other Drive files and uses encrypted `HttpOnly` session cookies with zero server-side storage.
 - **Direct-Origin Streaming (`$0` Audio Proxy, Zero User IP Logging)**: Audio streams connect directly from your browser or desktop client to the official broadcaster origin servers. EZ2Listen does not relay or re-host audio streams through a proxy server and does not log listener IP addresses.
 - **Offline Procedural Soundscapes**: All 8 Travel & Sleep Soundscapes are synthesized locally in your browser/desktop Web Audio engine with zero network traffic.
 - **Verified Desktop Releases**: Official Windows x64 binaries (`EZ2Listen-Setup-*-x64.exe` and `EZ2Listen-Portable-*-x64.exe`) are built via GitHub Actions from this public repository and published alongside `SHA256SUMS.txt` checksums.
