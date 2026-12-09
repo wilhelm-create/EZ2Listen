@@ -1,261 +1,148 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import type { ProviderId, Station } from '@ez2listen/core';
-import { PROVIDER_METADATA } from '@ez2listen/core';
+import type { Station } from '@ez2listen/core';
 import {
+  ArrowLeft,
+  CloudMoon,
   Compass,
   Disc3,
-  ExternalLink,
+  Globe,
   Headphones,
-  Moon,
+  Music2,
+  Pause,
   Pin,
+  Plane,
   Play,
   Radio,
-  ShieldCheck,
   Sparkles,
-  Volume2,
   Waves,
 } from 'lucide-react';
-
-export type QuickModeId = 'sleep-shield' | 'hifi-flac' | 'focus-nomad' | 'world-local';
-
-export type ProviderTabId =
-  | 'all-zero-ad'
-  | 'soundscape'
-  | 'hifi-flac'
-  | 'somafm'
-  | 'curated-world'
-  | 'romania';
-
-export interface QuickModePill {
-  id: QuickModeId;
-  label: string;
-  subtitle: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
-
-export const QUICK_MODE_PILLS: readonly QuickModePill[] = [
-  {
-    id: 'sleep-shield',
-    label: 'Sleep & Stay Shield',
-    subtitle: 'Offline 0 MB soundscapes & calm night audio',
-    icon: Moon,
-  },
-  {
-    id: 'hifi-flac',
-    label: 'Zero-Ad Hi-Fi & FLAC',
-    subtitle: 'Radio Paradise, Mother Earth & JB Radio-2',
-    icon: Waves,
-  },
-  {
-    id: 'focus-nomad',
-    label: 'Focus & Nomad Work',
-    subtitle: '40Hz, cabin mask, ambient, chill & instrumental',
-    icon: Headphones,
-  },
-  {
-    id: 'world-local',
-    label: 'World & Local (RO)',
-    subtitle: 'FIP, Swiss, KEXP, WQXR, Dublab, NTS & RO',
-    icon: Compass,
-  },
-] as const;
-
-export interface ProviderTab {
-  id: ProviderTabId;
-  label: string;
-  shortLabel: string;
-}
-
-export const PROVIDER_TABS: readonly ProviderTab[] = [
-  { id: 'all-zero-ad', label: 'All Zero-Ad', shortLabel: 'All Zero-Ad' },
-  { id: 'soundscape', label: 'Soundscapes (0 MB)', shortLabel: 'Soundscapes' },
-  { id: 'hifi-flac', label: 'FLAC & Hi-Fi', shortLabel: 'FLAC Hi-Fi' },
-  { id: 'somafm', label: 'SomaFM', shortLabel: 'SomaFM' },
-  {
-    id: 'curated-world',
-    label: 'FIP · Swiss · KEXP · WQXR · Dublab · NTS',
-    shortLabel: 'World Public',
-  },
-  { id: 'romania', label: 'Romania (RO)', shortLabel: 'Romania (RO)' },
-] as const;
-
-const HIFI_FLAC_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>([
-  'radioparadise',
-  'motherearth',
-  'jbradio2',
-]);
-
-const CURATED_WORLD_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>([
-  'fip',
-  'swiss',
-  'kexp',
-  'wqxr',
-  'dublab',
-  'nts',
-  'nightride',
-]);
-
-const FOCUS_TAG_HINTS: readonly string[] = [
-  'focus',
-  'ambient',
-  'chill',
-  'lofi',
-  'lo-fi',
-  'instrumental',
-  'drone',
-  'downtempo',
-  'space',
-  'binaural',
-  'cabin',
-  'study',
-  'synthwave',
-];
-
-const SLEEP_TAG_HINTS: readonly string[] = [
-  'sleep',
-  'noise',
-  'rain',
-  'ocean',
-  'cabin',
-  'creek',
-  'fireplace',
-  'ambient',
-  'calm',
-  'drone',
-];
+import {
+  getCategoriesWithStations,
+  getFeaturedStations,
+  getStationsForCategory,
+  type CategoryId,
+} from '../lib/categories';
 
 export interface StationBrowserProps {
   stations: Station[];
   loading: boolean;
-  quickMode: QuickModeId | null;
-  onQuickModeChange: (mode: QuickModeId | null) => void;
-  activeTab: ProviderTabId;
-  onTabChange: (tab: ProviderTabId) => void;
+  selectedCategoryId: CategoryId | null;
+  onSelectCategory: (categoryId: CategoryId | null) => void;
   searchQuery: string;
-  strictAdFreeOnly: boolean;
   isOffline?: boolean;
   activeStationId: string | null;
   isPlaying: boolean;
   pinnedStationIds: string[];
   onPlayStation: (station: Station) => void;
+  onTogglePlayPause: () => void;
   onTogglePin: (stationId: string) => void;
 }
 
-function stationHasFlacOrHiFi(station: Station): boolean {
-  if (HIFI_FLAC_PROVIDERS.has(station.providerId)) return true;
-  return station.streams.some(
-    (stream) => stream.codec === 'FLAC' || (stream.bitrateKbps ?? 0) >= 256,
+const CATEGORY_ICONS: Record<CategoryId, React.ComponentType<{ className?: string }>> = {
+  'chill-lofi': Headphones,
+  'sleep-rain': CloudMoon,
+  'jazz-lounge': Music2,
+  'classical-piano': Sparkles,
+  'travel-flight': Plane,
+  'indie-rock': Disc3,
+  'electronic-synth': Waves,
+  'world-pop': Globe,
+  romania: Compass,
+};
+
+function formatStationSubtitle(station: Station): string {
+  const brand = station.brandName || station.providerId;
+  const primary = station.streams[0];
+  if (primary?.codec === 'FLAC') {
+    return `${brand} · FLAC Lossless`;
+  }
+  if (primary?.codec === 'WEBAUDIO') {
+    return 'Offline Soundscape · 0 MB';
+  }
+  if (station.providerId === 'swiss') {
+    return `${brand} · 0% Talk`;
+  }
+  return brand;
+}
+
+function StationArtworkTile({
+  station,
+  isActive,
+  isPlaying,
+}: {
+  station: Station;
+  isActive: boolean;
+  isPlaying: boolean;
+}): React.ReactElement {
+  const primary = station.accentPrimary ?? '#60A5FA';
+  const secondary = station.accentSecondary ?? '#818CF8';
+  const tileGradient = `linear-gradient(135deg, ${primary}, ${secondary})`;
+
+  return (
+    <div
+      className="relative flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
+      style={{ background: tileGradient }}
+    >
+      {isActive && isPlaying ? (
+        <div className="flex h-4 items-end gap-0.5" aria-hidden="true">
+          <span className="ez-eq-bar h-4 w-1 rounded-full bg-white" />
+          <span className="ez-eq-bar ez-eq-bar-2 h-3 w-1 rounded-full bg-white/90" />
+          <span className="ez-eq-bar ez-eq-bar-3 h-4 w-1 rounded-full bg-white" />
+        </div>
+      ) : station.providerId === 'soundscape' ? (
+        <Sparkles className="h-5 w-5" />
+      ) : (
+        <Play className="h-5 w-5 translate-x-0.5 fill-current" />
+      )}
+    </div>
   );
-}
-
-function matchesQuickMode(station: Station, mode: QuickModeId): boolean {
-  const haystack = [
-    station.name,
-    station.description ?? '',
-    ...station.tags,
-    ...(station.moods ?? []),
-  ]
-    .join(' ')
-    .toLowerCase();
-
-  switch (mode) {
-    case 'sleep-shield':
-      return (
-        station.providerId === 'soundscape' ||
-        station.lobbySafe === true ||
-        SLEEP_TAG_HINTS.some((hint) => haystack.includes(hint))
-      );
-    case 'hifi-flac':
-      return stationHasFlacOrHiFi(station);
-    case 'focus-nomad':
-      return (
-        station.id === 'soundscape:binaural-40hz' ||
-        station.id === 'soundscape:cabin-flight' ||
-        station.id === 'soundscape:mountain-creek' ||
-        station.id === 'soundscape:soft-rain' ||
-        station.providerId === 'somafm' ||
-        station.providerId === 'dublab' ||
-        station.providerId === 'nightride' ||
-        FOCUS_TAG_HINTS.some((hint) => haystack.includes(hint))
-      );
-    case 'world-local':
-      return (
-        CURATED_WORLD_PROVIDERS.has(station.providerId) ||
-        station.countryCode?.toUpperCase() === 'RO' ||
-        station.providerId === 'radiobrowser' ||
-        station.tags.some((t) => t.toLowerCase() === 'romania' || t.toLowerCase() === 'ro')
-      );
-  }
-}
-
-function matchesTab(station: Station, tab: ProviderTabId): boolean {
-  switch (tab) {
-    case 'all-zero-ad':
-      return (
-        station.adFreeTier === 'verified_zero_ads' || station.adFreeTier === 'royalty_free_safe'
-      );
-    case 'soundscape':
-      return station.providerId === 'soundscape';
-    case 'hifi-flac':
-      return stationHasFlacOrHiFi(station);
-    case 'somafm':
-      return station.providerId === 'somafm';
-    case 'curated-world':
-      return CURATED_WORLD_PROVIDERS.has(station.providerId);
-    case 'romania':
-      return (
-        station.countryCode?.toUpperCase() === 'RO' ||
-        station.providerId === 'radiobrowser' ||
-        station.tags.some((t) => t.toLowerCase() === 'romania' || t.toLowerCase() === 'ro')
-      );
-  }
 }
 
 export function StationBrowser({
   stations,
   loading,
-  quickMode,
-  onQuickModeChange,
-  activeTab,
-  onTabChange,
+  selectedCategoryId,
+  onSelectCategory,
   searchQuery,
-  strictAdFreeOnly,
   isOffline = false,
   activeStationId,
   isPlaying,
   pinnedStationIds,
   onPlayStation,
+  onTogglePlayPause,
   onTogglePin,
 }: StationBrowserProps): React.ReactElement {
   const pinnedSet = useMemo(() => new Set(pinnedStationIds), [pinnedStationIds]);
 
-  const filteredStations = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+  const availableStations = useMemo(() => {
+    if (!isOffline) return stations;
+    return stations.filter((s) => s.providerId === 'soundscape');
+  }, [stations, isOffline]);
 
-    const list = stations.filter((station) => {
-      if (isOffline && station.providerId !== 'soundscape') {
-        return false;
-      }
+  const categoriesWithStations = useMemo(
+    () => getCategoriesWithStations(availableStations, pinnedSet),
+    [availableStations, pinnedSet],
+  );
 
-      const allowProtected =
-        activeTab === 'romania' || quickMode === 'world-local';
-      if (strictAdFreeOnly && !allowProtected) {
-        const isZeroAd =
-          station.adFreeTier === 'verified_zero_ads' ||
-          station.adFreeTier === 'royalty_free_safe';
-        if (!isZeroAd) return false;
-      }
+  const featuredStations = useMemo(
+    () => getFeaturedStations(availableStations),
+    [availableStations],
+  );
 
-      if (quickMode) {
-        if (!matchesQuickMode(station, quickMode)) return false;
-      } else if (!matchesTab(station, activeTab)) {
-        return false;
-      }
+  const selectedCategoryEntry = useMemo(
+    () =>
+      selectedCategoryId
+        ? categoriesWithStations.find((c) => c.category.id === selectedCategoryId) ?? null
+        : null,
+    [categoriesWithStations, selectedCategoryId],
+  );
 
-      if (!query) return true;
-
+  const searchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const matched = availableStations.filter((station) => {
       const haystack = [
         station.name,
         station.brandName ?? '',
@@ -265,232 +152,280 @@ export function StationBrowser({
       ]
         .join(' ')
         .toLowerCase();
-
-      return haystack.includes(query);
+      return haystack.includes(q);
     });
-
-    return [...list].sort((a, b) => {
+    return [...matched].sort((a, b) => {
       const aPinned = pinnedSet.has(a.id) ? 1 : 0;
       const bPinned = pinnedSet.has(b.id) ? 1 : 0;
       if (aPinned !== bPinned) return bPinned - aPinned;
-      // When in sleep-shield mode, float procedural soundscapes to the top
-      if (quickMode === 'sleep-shield') {
-        const aSoundscape = a.providerId === 'soundscape' ? 1 : 0;
-        const bSoundscape = b.providerId === 'soundscape' ? 1 : 0;
-        if (aSoundscape !== bSoundscape) return bSoundscape - aSoundscape;
-      }
       return a.name.localeCompare(b.name);
     });
-  }, [stations, quickMode, activeTab, searchQuery, strictAdFreeOnly, isOffline, pinnedSet]);
+  }, [availableStations, searchQuery, pinnedSet]);
 
+  const isSearchMode = searchQuery.trim().length > 0;
+  const displayedStations = useMemo(() => {
+    if (isSearchMode) return searchMatches;
+    if (selectedCategoryId) {
+      return getStationsForCategory(availableStations, selectedCategoryId, pinnedSet);
+    }
+    return [];
+  }, [isSearchMode, searchMatches, selectedCategoryId, availableStations, pinnedSet]);
+
+  const handleStationClick = (station: Station): void => {
+    if (activeStationId === station.id) {
+      onTogglePlayPause();
+      return;
+    }
+    onPlayStation(station);
+  };
+
+  if (loading && availableStations.length === 0) {
+    return (
+      <section aria-label="Station Browser" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <div key={index} className="apple-glass-card h-28 animate-pulse rounded-3xl p-5" />
+        ))}
+      </section>
+    );
+  }
+
+  // Category-First Home View (no category opened & no active search)
+  if (!isSearchMode && !selectedCategoryEntry) {
+    return (
+      <section aria-label="Radio Categories" className="space-y-8">
+        {/* Featured Live Strip — inspired by Apple Music Radio flagship stations */}
+        {featuredStations.length > 0 ? (
+          <div>
+            <h2 className="mb-3 px-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Featured Live
+            </h2>
+            <div className="grid gap-3.5 sm:grid-cols-3">
+              {featuredStations.map((station) => {
+                const isActive = activeStationId === station.id;
+                const isLivePlaying = isActive && isPlaying;
+                return (
+                  <button
+                    key={station.id}
+                    type="button"
+                    onClick={() => handleStationClick(station)}
+                    className={`apple-glass-card group flex items-center justify-between gap-3 rounded-3xl p-3.5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${
+                      isActive ? 'ring-2 ring-[#3b6df6]/45' : ''
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <StationArtworkTile
+                        station={station}
+                        isActive={isActive}
+                        isPlaying={isPlaying}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">
+                          {station.name}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                          {formatStationSubtitle(station)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <span
+                      className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                        isLivePlaying
+                          ? 'bg-[#3b6df6] text-white'
+                          : 'bg-slate-900/5 text-slate-700 group-hover:bg-[#3b6df6] group-hover:text-white'
+                      }`}
+                    >
+                      {isLivePlaying ? 'Live' : 'Listen'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Minimalist Pastel Glass Category Grid */}
+        <div>
+          <h2 className="mb-3.5 px-1 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Browse by Category
+          </h2>
+          <div
+            role="list"
+            aria-label="Radio categories"
+            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+          >
+            {categoriesWithStations.map(({ category, stations: catStations }) => {
+              const Icon = CATEGORY_ICONS[category.id];
+              return (
+                <div key={category.id} role="listitem">
+                  <button
+                    type="button"
+                    onClick={() => onSelectCategory(category.id)}
+                    style={{ background: category.gradientCss }}
+                    className="apple-glass group flex w-full items-center justify-between gap-4 rounded-3xl p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6]"
+                  >
+                    <div className="min-w-0">
+                      <h3 className="text-lg font-semibold tracking-tight text-slate-900">
+                        {category.title}
+                      </h3>
+                      <p className="mt-0.5 text-xs font-medium text-slate-500">
+                        {catStations.length}{' '}
+                        {catStations.length === 1 ? 'station' : 'stations'}
+                      </p>
+                    </div>
+
+                    <div
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm transition-transform duration-200 group-hover:scale-105"
+                      style={{ background: category.iconBgCss }}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // Opened Category View OR Search Results View
   return (
     <section aria-label="Station Browser" className="space-y-5">
-      {/* 4 Quick-Mode Pills above the station grid */}
-      <div
-        role="group"
-        aria-label="Quick listening modes"
-        className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
-      >
-        {QUICK_MODE_PILLS.map((pill) => {
-          const Icon = pill.icon;
-          const isSelected = quickMode === pill.id;
-          return (
-            <button
-              key={pill.id}
-              type="button"
-              aria-pressed={isSelected}
-              onClick={() => onQuickModeChange(isSelected ? null : pill.id)}
-              className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition ${
-                isSelected
-                  ? 'border-blue-400/70 bg-blue-600/25 text-white shadow-md shadow-blue-600/20'
-                  : 'border-slate-800/90 bg-slate-900/65 text-slate-200 hover:border-blue-500/45 hover:bg-slate-900/90'
-              }`}
-            >
-              <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+      {/* Top Back + Category Switcher Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onSelectCategory(null)}
+            className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Categories</span>
+          </button>
+
+          {selectedCategoryEntry && !isSearchMode ? (
+            <div>
+              <h2 className="text-xl font-bold tracking-tight text-slate-900">
+                {selectedCategoryEntry.category.title}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {displayedStations.length}{' '}
+                {displayedStations.length === 1 ? 'live station' : 'live stations'}
+              </p>
+            </div>
+          ) : (
+            <div>
+              <h2 className="text-xl font-bold tracking-tight text-slate-900">Search Results</h2>
+              <p className="text-xs text-slate-500">
+                {displayedStations.length}{' '}
+                {displayedStations.length === 1 ? 'match' : 'matches'}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {displayedStations.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => onPlayStation(displayedStations[0]!)}
+            className="inline-flex items-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            <span>Play</span>
+          </button>
+        ) : null}
+      </div>
+
+      {/* Horizontal Category Switcher Pills */}
+      {!isSearchMode ? (
+        <div
+          role="tablist"
+          aria-label="Categories"
+          className="flex items-center gap-2 overflow-x-auto pb-1"
+        >
+          {categoriesWithStations.map(({ category }) => {
+            const isSelected = selectedCategoryId === category.id;
+            return (
+              <button
+                key={category.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => onSelectCategory(category.id)}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                   isSelected
-                    ? 'bg-blue-500 text-white'
-                    : 'bg-blue-500/15 text-sky-300'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'apple-glass-pill text-slate-700 hover:bg-white'
                 }`}
               >
-                <Icon className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <span className="block truncate text-xs font-semibold text-white sm:text-sm">
-                  {pill.label}
-                </span>
-                <span className="block truncate text-[11px] text-slate-400">{pill.subtitle}</span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Provider category tabs */}
-      <div
-        role="tablist"
-        aria-label="Provider categories"
-        className="flex items-center gap-2 overflow-x-auto pb-1"
-      >
-        {PROVIDER_TABS.map((tab) => {
-          const isSelected = quickMode === null && tab.id === activeTab;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              onClick={() => {
-                onQuickModeChange(null);
-                onTabChange(tab.id);
-              }}
-              className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition sm:text-sm ${
-                isSelected
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                  : 'border border-slate-800 bg-slate-900/70 text-slate-300 hover:border-blue-500/40 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {loading && filteredStations.length === 0 ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <div key={index} className="ez-glass-card h-36 animate-pulse rounded-2xl p-4" />
-          ))}
+                {category.title}
+              </button>
+            );
+          })}
         </div>
-      ) : filteredStations.length === 0 ? (
-        <div className="ez-glass-card flex flex-col items-center justify-center rounded-2xl px-6 py-12 text-center">
-          <Radio className="h-8 w-8 text-slate-500" />
-          <p className="mt-3 text-sm font-medium text-slate-200">
-            No stations match your current filter.
-          </p>
-          <p className="mt-1 text-xs text-slate-400">
-            Try clearing your search query or switching quick modes / provider tabs.
+      ) : null}
+
+      {/* Minimalist Apple Station Rows */}
+      {displayedStations.length === 0 ? (
+        <div className="apple-glass-card flex flex-col items-center justify-center rounded-3xl px-6 py-12 text-center">
+          <Radio className="h-8 w-8 text-slate-400" />
+          <p className="mt-3 text-sm font-semibold text-slate-800">No live stations match.</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Try another keyword or return to all categories.
           </p>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredStations.map((station) => {
+        <div className="grid gap-3 sm:grid-cols-2">
+          {displayedStations.map((station) => {
             const isActive = activeStationId === station.id;
             const isPinned = pinnedSet.has(station.id);
-            const providerMeta = PROVIDER_METADATA[station.providerId];
-            const primaryStream = station.streams[0];
-            const accentPrimary = station.accentPrimary ?? '#3B82F6';
-            const accentSecondary = station.accentSecondary ?? '#1E3A8A';
 
             return (
               <article
                 key={station.id}
-                className={`ez-glass-card group relative flex flex-col justify-between rounded-2xl p-4 transition ${
-                  isActive
-                    ? 'border-blue-500/70 ring-1 ring-blue-500/40'
-                    : 'hover:border-blue-500/40'
+                className={`apple-glass-card group flex items-center justify-between gap-3 rounded-2xl p-3 transition hover:-translate-y-0.5 hover:shadow-md ${
+                  isActive ? 'ring-2 ring-[#3b6df6]/50' : ''
                 }`}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => onPlayStation(station)}
-                      className="flex min-w-0 flex-1 items-start gap-3 text-left"
-                    >
-                      <div
-                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white shadow-inner"
-                        style={{
-                          background: `linear-gradient(135deg, ${accentPrimary}, ${accentSecondary})`,
-                        }}
-                      >
-                        {isActive && isPlaying ? (
-                          <Volume2 className="h-5 w-5 animate-pulse" />
-                        ) : station.providerId === 'soundscape' ? (
-                          <Sparkles className="h-5 w-5" />
-                        ) : (
-                          <Play className="h-5 w-5 translate-x-0.5" />
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <h3 className="truncate text-sm font-semibold text-white group-hover:text-blue-300">
-                          {station.name}
-                        </h3>
-                        <p className="mt-0.5 truncate text-xs text-slate-400">
-                          {providerMeta?.name ?? station.providerId}
-                        </p>
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onTogglePin(station.id)}
-                      aria-label={isPinned ? `Unpin ${station.name}` : `Pin ${station.name}`}
-                      title={isPinned ? 'Unpin station' : 'Pin station'}
-                      className={`rounded-lg p-1.5 transition ${
-                        isPinned
-                          ? 'bg-blue-500/20 text-blue-300'
-                          : 'text-slate-500 hover:bg-slate-800 hover:text-slate-200'
-                      }`}
-                    >
-                      <Pin className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  {station.description ? (
-                    <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-slate-400">
-                      {station.description}
+                <button
+                  type="button"
+                  onClick={() => handleStationClick(station)}
+                  className="flex min-w-0 flex-1 items-center gap-3.5 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
+                >
+                  <StationArtworkTile
+                    station={station}
+                    isActive={isActive}
+                    isPlaying={isPlaying}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="truncate text-sm font-semibold text-slate-900">
+                      {station.name}
+                    </h3>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">
+                      {formatStationSubtitle(station)}
                     </p>
-                  ) : null}
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/70 pt-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {station.adFreeTier === 'verified_zero_ads' ||
-                    station.adFreeTier === 'royalty_free_safe' ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-500/15 px-2 py-0.5 text-[11px] font-medium text-blue-300">
-                        <ShieldCheck className="h-3 w-3" />
-                        <span>0% Ads</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-                        Ad-Shield
-                      </span>
-                    )}
-
-                    {station.lobbySafe ? (
-                      <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-300">
-                        Offline · Lobby Safe
-                      </span>
-                    ) : null}
-
-                    {primaryStream ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-900/90 px-2 py-0.5 font-mono text-[11px] text-sky-300">
-                        <Disc3 className="h-3 w-3" />
-                        <span>
-                          {primaryStream.codec === 'WEBAUDIO'
-                            ? '0 MB'
-                            : primaryStream.bitrateKbps
-                              ? `${primaryStream.codec} ${primaryStream.bitrateKbps}k`
-                              : primaryStream.codec}
-                        </span>
-                      </span>
-                    ) : null}
                   </div>
+                </button>
 
-                  {station.externalWebUrl && station.externalWebUrl.startsWith('https://') ? (
-                    <a
-                      href={station.externalWebUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={`Visit ${station.name} website`}
-                      className="inline-flex items-center gap-1 text-[11px] text-slate-400 transition hover:text-blue-300"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  ) : null}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onTogglePin(station.id)}
+                  aria-label={isPinned ? `Unpin ${station.name}` : `Pin ${station.name}`}
+                  title={isPinned ? 'Unpin station' : 'Pin station'}
+                  className={`shrink-0 rounded-xl p-2 transition ${
+                    isPinned
+                      ? 'bg-[#3b6df6]/12 text-[#3b6df6]'
+                      : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700'
+                  }`}
+                >
+                  {isActive && isPlaying ? (
+                    <Pause className="h-4 w-4 text-[#3b6df6]" />
+                  ) : (
+                    <Pin className="h-4 w-4" />
+                  )}
+                </button>
               </article>
             );
           })}

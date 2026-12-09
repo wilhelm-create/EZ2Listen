@@ -82,7 +82,7 @@ test.describe('EZ2Listen Web PWA & Embed E2E', () => {
     webProcess = null;
   });
 
-  test('home page renders zero-ad web player, soundscapes, footer ez2stay.com link, zero legacy provider, and zero pageerrors', async ({
+  test('home page renders Apple pastel category-first UI, clicking a category opens stations, footer ez2stay.com link, zero legacy provider, and zero pageerrors', async ({
     page,
   }) => {
     const pageErrors: Error[] = [];
@@ -94,7 +94,13 @@ test.describe('EZ2Listen Web PWA & Embed E2E', () => {
     expect(response?.status()).toBe(200);
 
     await expect(page.getByText('EZ2Listen', { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: /0% Ads/i })).toBeVisible();
+    await expect(page.getByText('Browse by Category')).toBeVisible();
+    await expect(page.getByText('Sleep & Rain').first()).toBeVisible();
+    await expect(page.getByText('Jazz & Lounge').first()).toBeVisible();
+
+    // Click category to reveal its stations
+    await page.getByRole('button', { name: /Sleep & Rain/i }).click();
+    await expect(page.getByRole('button', { name: /Categories/i })).toBeVisible();
     await expect(page.getByText('Brown Noise').first()).toBeVisible();
     await expect(page.getByText('Soft Rain').first()).toBeVisible();
 
@@ -221,7 +227,8 @@ test.describe('EZ2Listen Web PWA & Embed E2E', () => {
       stations: Array<{ id: string; providerId: string }>;
     };
     expect(stationsPayload.stations.length).toBeGreaterThan(20);
-    expect(stationsPayload.stations.some((s) => s.providerId === 'motherearth')).toBe(true);
+    expect(stationsPayload.stations.some((s) => s.providerId === 'rondo')).toBe(true);
+    expect(stationsPayload.stations.some((s) => s.providerId === 'fluxfm')).toBe(true);
     expect(stationsPayload.stations.some((s) => s.providerId === 'kexp')).toBe(true);
     expect(
       stationsPayload.stations.every((s) => !FORBIDDEN_LEGACY_PROVIDER_REGEX.test(s.providerId)),

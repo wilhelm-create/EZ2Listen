@@ -52,18 +52,18 @@ export function LikedSongsDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/70 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex justify-end bg-slate-900/20 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Liked Songs"
     >
-      <div className="ez-glass flex h-full w-full max-w-md flex-col border-l border-slate-800 bg-slate-950/95">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+      <div className="apple-glass flex h-full w-full max-w-md flex-col">
+        <div className="flex items-center justify-between border-b border-slate-900/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <Heart className="h-5 w-5 text-rose-400" />
+            <Heart className="h-5 w-5 text-rose-500" />
             <div>
-              <h2 className="text-base font-semibold text-white">Liked Songs</h2>
-              <p className="text-xs text-slate-400">
+              <h2 className="text-base font-semibold text-slate-900">Liked Songs</h2>
+              <p className="text-xs text-slate-500">
                 {likedSongs.length} {likedSongs.length === 1 ? 'track' : 'tracks'} saved locally
               </p>
             </div>
@@ -72,26 +72,26 @@ export function LikedSongsDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close liked songs drawer"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+            className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="space-y-3 border-b border-slate-800/80 px-5 py-3.5">
+        <div className="space-y-3 border-b border-slate-900/10 px-5 py-3.5">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search liked songs..."
-              className="w-full rounded-xl border border-slate-800 bg-slate-900/90 py-2 pl-9 pr-3 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+              className="w-full rounded-full border border-slate-900/10 bg-white/80 py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6]"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+            <span className="inline-flex items-center gap-1 text-xs text-slate-500">
               <Download className="h-3.5 w-3.5" />
               Export:
             </span>
@@ -101,7 +101,7 @@ export function LikedSongsDrawer({
                 type="button"
                 disabled={filteredSongs.length === 0}
                 onClick={() => handleExport(format)}
-                className="rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1 text-xs font-semibold uppercase text-sky-300 transition hover:border-blue-500/60 hover:bg-blue-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+                className="rounded-full border border-slate-900/10 bg-white/80 px-2.5 py-1 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
               >
                 .{format}
               </button>
@@ -112,8 +112,8 @@ export function LikedSongsDrawer({
         <div className="flex-1 overflow-y-auto px-5 py-4">
           {filteredSongs.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
-              <Heart className="h-8 w-8 text-slate-600" />
-              <p className="mt-3 text-sm font-medium text-slate-300">
+              <Heart className="h-8 w-8 text-slate-300" />
+              <p className="mt-3 text-sm font-medium text-slate-700">
                 {likedSongs.length === 0 ? 'No liked songs yet' : 'No matching songs'}
               </p>
               <p className="mt-1 text-xs text-slate-500">
@@ -127,12 +127,12 @@ export function LikedSongsDrawer({
                 return (
                   <li
                     key={song.canonicalKey}
-                    className="rounded-xl border border-slate-800/80 bg-slate-900/70 p-3.5"
+                    className="rounded-2xl border border-slate-900/10 bg-white/70 p-3.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-white">{song.title}</p>
-                        <p className="truncate text-xs text-slate-300">{song.artist}</p>
+                        <p className="truncate text-sm font-semibold text-slate-900">{song.title}</p>
+                        <p className="truncate text-xs text-slate-600">{song.artist}</p>
                         <p className="mt-1 truncate text-[11px] text-slate-500">
                           {song.stationName}
                         </p>
@@ -141,7 +141,7 @@ export function LikedSongsDrawer({
                         type="button"
                         onClick={() => onRemoveSong(song)}
                         aria-label={`Remove ${song.title}`}
-                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-800 hover:text-rose-400"
+                        className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-900/5 hover:text-rose-500"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -152,10 +152,10 @@ export function LikedSongsDrawer({
                         <button
                           type="button"
                           onClick={() => (isPreviewing ? onStopPreview() : onPlayPreview(song))}
-                          className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
                             isPreviewing
-                              ? 'bg-blue-600 text-white'
-                              : 'border border-blue-500/30 bg-blue-500/15 text-blue-300 hover:bg-blue-500/25'
+                              ? 'bg-[#3b6df6] text-white'
+                              : 'bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20'
                           }`}
                         >
                           {isPreviewing ? (

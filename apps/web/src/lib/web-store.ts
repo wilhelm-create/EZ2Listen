@@ -28,6 +28,7 @@ export interface LoadStationsParams {
 
 export interface WebPlayerState {
   stations: Station[];
+  hiddenOfflineIds: string[];
   loadingStations: boolean;
   activeStation: Station | null;
   nowPlaying: NowPlayingTrack | null;
@@ -51,6 +52,7 @@ export interface WebPlayerState {
   previewingKey: string | null;
 
   setStations: (stations: Station[]) => void;
+  markStationOffline: (stationId: string) => void;
   loadStations: (params?: LoadStationsParams) => Promise<Station[]>;
   playStation: (station: Station) => Promise<void>;
   playAdjacentStation: (direction: -1 | 1) => Promise<void>;
@@ -183,6 +185,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
 
       return {
         stations: getSoundscapeStations(),
+        hiddenOfflineIds: [],
         loadingStations: false,
         activeStation: null,
         nowPlaying: null,
@@ -209,6 +212,15 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           set({ stations });
         },
 
+        markStationOffline: (stationId: string) => {
+          set((prev) => ({
+            hiddenOfflineIds: prev.hiddenOfflineIds.includes(stationId)
+              ? prev.hiddenOfflineIds
+              : [...prev.hiddenOfflineIds, stationId],
+            stations: prev.stations.filter((s) => s.id !== stationId),
+          }));
+        },
+
         loadStations: async (params?: LoadStationsParams): Promise<Station[]> => {
           set({ loadingStations: true });
           const strictAdFree = params?.strictAdFree ?? get().strictAdFreeOnly;
@@ -226,13 +238,18 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             }
             const data = (await response.json()) as { stations?: Station[] };
             const loaded = Array.isArray(data.stations) ? data.stations : [];
-            set({ stations: loaded, loadingStations: false });
-            return loaded;
+            const hiddenSet = new Set(get().hiddenOfflineIds);
+            const visible = loaded.filter((s) => !hiddenSet.has(s.id));
+            set({ stations: visible, loadingStations: false });
+            return visible;
           } catch {
-            const fallback = buildFallbackStations();
-            const filtered = params?.preset === 'lobby-safe'
-              ? fallback.filter((s) => s.lobbySafe === true)
-              : fallback;
+            const isOffline =
+              typeof navigator !== 'undefined' && navigator.onLine === false;
+            const fallback = isOffline ? getSoundscapeStations() : buildFallbackStations();
+            const filtered =
+              params?.preset === 'lobby-safe'
+                ? fallback.filter((s) => s.lobbySafe === true)
+                : fallback;
             set({ stations: filtered, loadingStations: false });
             return filtered;
           }
@@ -254,7 +271,22 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             adShieldReason: undefined,
           });
 
-          await engine.playStation(station);
+          try {
+            await engine.playStation(station);
+          } catch {
+            const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+            if (isOnline && station.providerId !== 'soundscape') {
+              get().markStationOffline(station.id);
+              const remaining = get().stations.filter(
+                (s) => s.id !== station.id && !get().hiddenOfflineIds.includes(s.id),
+              );
+              const nextFallback = remaining[0];
+              if (nextFallback) {
+                await get().playStation(nextFallback);
+              }
+            }
+            return;
+          }
 
           clearNowPlayingPoll();
           void get().refreshNowPlaying();

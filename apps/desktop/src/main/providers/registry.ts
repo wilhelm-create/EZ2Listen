@@ -62,8 +62,8 @@ function dedupeStations(stations: Station[]): Station[] {
 
 /**
  * Unified desktop station & metadata registry combining:
- * - `@ez2listen/core` zero-ad providers (Soundscapes, Radio Paradise FLAC, Mother Earth Hi-Res FLAC,
- *   JB Radio-2, SomaFM, FIP, Radio Swiss, KEXP, WQXR, Dublab, NTS, Nightride/Plaza, Radio Browser)
+ * - `@ez2listen/core` zero-ad providers (Soundscapes, Radio Paradise FLAC, Rondo Classic FLAC,
+ *   FluxFM 320k, SomaFM, FIP, Radio Swiss, KEXP, WQXR, Dublab, NTS, Nightride/Plaza, Radio Browser)
  * - User-managed `CustomStreamProvider`
  */
 export class ProviderRegistry {
@@ -263,8 +263,8 @@ export class ProviderRegistry {
         return getRadioParadiseStations();
       case 'somafm':
         return this.loadSomaFmStations();
-      case 'motherearth':
-      case 'jbradio2':
+      case 'rondo':
+      case 'fluxfm':
       case 'fip':
       case 'swiss':
       case 'kexp':

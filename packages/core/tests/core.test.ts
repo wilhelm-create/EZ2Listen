@@ -166,13 +166,13 @@ describe('ad-classifier', () => {
     expect(classifyAdFreeTier({ providerId: 'swiss' })).toBe('verified_zero_ads');
     expect(classifyAdFreeTier({ providerId: 'nts' })).toBe('verified_zero_ads');
     expect(classifyAdFreeTier({ providerId: 'nightride' })).toBe('verified_zero_ads');
-    expect(classifyAdFreeTier({ providerId: 'motherearth' })).toBe('verified_zero_ads');
-    expect(classifyAdFreeTier({ providerId: 'jbradio2' })).toBe('verified_zero_ads');
+    expect(classifyAdFreeTier({ providerId: 'rondo' })).toBe('verified_zero_ads');
+    expect(classifyAdFreeTier({ providerId: 'fluxfm' })).toBe('verified_zero_ads');
     expect(classifyAdFreeTier({ providerId: 'kexp' })).toBe('verified_zero_ads');
     expect(classifyAdFreeTier({ providerId: 'wqxr' })).toBe('verified_zero_ads');
     expect(classifyAdFreeTier({ providerId: 'dublab' })).toBe('verified_zero_ads');
     expect('youradio' in PROVIDER_METADATA).toBe(false);
-    for (const id of ['motherearth', 'jbradio2', 'kexp', 'wqxr', 'dublab'] as const) {
+    for (const id of ['rondo', 'fluxfm', 'kexp', 'wqxr', 'dublab'] as const) {
       expect(PROVIDER_METADATA[id].desktopOnly).toBe(false);
       expect(PROVIDER_METADATA[id].defaultAdFreeTier).toBe('verified_zero_ads');
     }
@@ -410,8 +410,8 @@ describe('providers/fip-swiss-nts', () => {
     expect(nightride.some((s) => s.id === 'nightride:plaza')).toBe(true);
 
     // Audiophile & public zero-ad networks included automatically
-    expect(stations.filter((s) => s.providerId === 'motherearth')).toHaveLength(4);
-    expect(stations.filter((s) => s.providerId === 'jbradio2')).toHaveLength(1);
+    expect(stations.filter((s) => s.providerId === 'rondo')).toHaveLength(1);
+    expect(stations.filter((s) => s.providerId === 'fluxfm')).toHaveLength(4);
     expect(stations.filter((s) => s.providerId === 'kexp')).toHaveLength(1);
     expect(stations.filter((s) => s.providerId === 'wqxr')).toHaveLength(1);
     expect(stations.filter((s) => s.providerId === 'dublab')).toHaveLength(1);
@@ -460,32 +460,28 @@ describe('providers/fip-swiss-nts', () => {
 });
 
 describe('providers/audiophile-public', () => {
-  it('exposes Mother Earth (4), JB Radio-2 (1), KEXP (1), WQXR (1), and dublab (1)', () => {
+  it('exposes Rondo Classic FLAC (1), FluxFM 320k (4), KEXP (1), WQXR (1), and dublab (1)', () => {
     const stations = getAudiophilePublicStations();
     expect(stations).toHaveLength(8);
     expect(stations.every((s) => s.adFreeTier === 'verified_zero_ads')).toBe(true);
 
     const byId = new Map(stations.map((s) => [s.id, s]));
-    expect(byId.get('motherearth:main')?.streams.map((s) => s.url)).toEqual([
-      'https://motherearth.streamserver24.com/listen/motherearth/motherearth.flac',
-      'https://motherearth.streamserver24.com/listen/motherearth/motherearth.aac',
+    expect(byId.get('rondo:klasu-pro')?.streams.map((s) => s.url)).toEqual([
+      'https://iradio.fi/klasupro.flac',
+      'https://iradio.fi/klasu.flac',
     ]);
-    expect(byId.get('motherearth:klassik')?.streams.map((s) => s.url)).toEqual([
-      'https://motherearth.streamserver24.com/listen/motherearth_klassik/motherearth.klassik.flac',
-      'https://motherearth.streamserver24.com/listen/motherearth_klassik/motherearth.klassik.aac',
-    ]);
-    expect(byId.get('motherearth:instrumental')?.streams.map((s) => s.url)).toEqual([
-      'https://motherearth.streamserver24.com/listen/motherearth_instrumental/motherearth.instrumental.flac',
-      'https://motherearth.streamserver24.com/listen/motherearth_instrumental/motherearth.instrumental.aac',
-    ]);
-    expect(byId.get('motherearth:jazz')?.streams.map((s) => s.url)).toEqual([
-      'https://motherearth.streamserver24.com/listen/motherearth_jazz/motherearth.jazz.flac',
-      'https://motherearth.streamserver24.com/listen/motherearth_jazz/motherearth.jazz.aac',
-    ]);
-    expect(byId.get('jbradio2:main')?.streams.map((s) => s.url)).toEqual([
-      'https://maggie.torontocast.com:8076/flac',
-      'https://maggie.torontocast.com:8076/aac',
-    ]);
+    expect(byId.get('fluxfm:chillhop')?.streams[0]?.url).toBe(
+      'https://streams.fluxfm.de/chillhop/mp3-320/audio/',
+    );
+    expect(byId.get('fluxfm:lofi')?.streams[0]?.url).toBe(
+      'https://streams.fluxfm.de/lofi/mp3-320/audio/',
+    );
+    expect(byId.get('fluxfm:jazzradio')?.streams[0]?.url).toBe(
+      'https://streams.fluxfm.de/jazzradio/mp3-320/audio/',
+    );
+    expect(byId.get('fluxfm:neoklassik')?.streams[0]?.url).toBe(
+      'https://streams.fluxfm.de/neoklassik/mp3-320/audio/',
+    );
     expect(byId.get('kexp:seattle')?.streams.map((s) => s.url)).toEqual([
       'https://kexp.streamguys1.com/kexp160.aac',
       'https://kexp-mp3-128.streamguys1.com/kexp128.mp3',

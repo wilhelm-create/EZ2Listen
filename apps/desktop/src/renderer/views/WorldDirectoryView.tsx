@@ -24,8 +24,8 @@ const CATEGORIES: ReadonlyArray<{ id: DirectoryCategory; label: string }> = [
   { id: 'custom', label: 'Custom URLs' },
 ];
 
-const FLAC_PROVIDERS: readonly ProviderId[] = ['radioparadise', 'motherearth', 'jbradio2'];
-const PUBLIC_PROVIDERS: readonly ProviderId[] = ['fip', 'swiss', 'kexp', 'wqxr', 'dublab'];
+const FLAC_PROVIDERS: readonly ProviderId[] = ['radioparadise', 'rondo'];
+const PUBLIC_PROVIDERS: readonly ProviderId[] = ['fip', 'swiss', 'fluxfm', 'kexp', 'wqxr', 'dublab'];
 const INDIE_PROVIDERS: readonly ProviderId[] = ['nts', 'nightride'];
 
 export function WorldDirectoryView() {
@@ -99,7 +99,7 @@ export function WorldDirectoryView() {
             Hi-Res FLAC &amp; World Directory
           </h1>
           <p className="mt-1 text-xs text-slate-400">
-            Radio Paradise &amp; Mother Earth Hi-Res FLAC, JB Radio-2, Travel &amp; Sleep Soundscapes,
+            Radio Paradise &amp; Rondo Classic FLAC, FluxFM 320k, Travel &amp; Sleep Soundscapes,
             SomaFM, FIP, Radio Swiss, KEXP, WQXR, Dublab, Radio Browser, and Custom URLs.
           </p>
         </div>

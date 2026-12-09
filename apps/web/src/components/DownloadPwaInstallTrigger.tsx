@@ -13,7 +13,7 @@ export function DownloadPwaInstallTrigger(): React.ReactElement {
       <button
         type="button"
         onClick={() => setModalOpen(true)}
-        className="inline-flex items-center gap-2 rounded-xl border border-sky-400/40 bg-sky-500/15 px-5 py-3.5 text-sm font-semibold text-sky-200 transition hover:border-sky-300/70 hover:bg-sky-500/25 hover:text-white"
+        className="apple-glass-pill inline-flex items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold text-slate-800 transition hover:bg-white"
       >
         <Smartphone className="h-4 w-4" />
         <span>

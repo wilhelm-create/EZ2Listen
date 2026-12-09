@@ -7,16 +7,16 @@ export const metadata: Metadata = {
   metadataBase: new URL('https://ez2listen.com'),
   applicationName: 'EZ2Listen',
   title: {
-    default: 'EZ2Listen — Zero-Ad World Radio & Travel Soundscapes',
+    default: 'EZ2Listen — Ad-Free World Radio & Sleep Soundscapes',
     template: '%s | EZ2Listen',
   },
   description:
-    'Lossless FLAC world radio at your desk, focus on the move, and offline sleep soundscapes in any bed or flight. 100% free, open-source & ad-free.',
+    'Minimalist ad-free world radio, lossless FLAC stations, and offline travel & sleep soundscapes — free for everyone on iOS, Android, macOS, and Windows 11.',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     title: 'EZ2Listen',
-    statusBarStyle: 'black-translucent',
+    statusBarStyle: 'default',
   },
   icons: {
     icon: [
@@ -30,21 +30,21 @@ export const metadata: Metadata = {
     type: 'website',
     url: 'https://ez2listen.com',
     siteName: 'EZ2Listen',
-    title: 'EZ2Listen — Zero-Ad World Radio & Travel Soundscapes',
+    title: 'EZ2Listen — Ad-Free World Radio & Sleep Soundscapes',
     description:
-      'Lossless FLAC world radio, non-profit public stations, and 100% offline procedural travel & sleep soundscapes — free, open-source & ad-free.',
+      'Minimalist ad-free world radio, lossless FLAC stations, and 100% offline travel & sleep soundscapes — free & open-source.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'EZ2Listen — Zero-Ad World Radio & Travel Soundscapes',
+    title: 'EZ2Listen — Ad-Free World Radio & Sleep Soundscapes',
     description:
-      'Lossless FLAC world radio and offline travel & sleep soundscapes — 100% free, open-source & ad-free.',
+      'Minimalist ad-free world radio and offline travel & sleep soundscapes — free & open-source.',
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: '#020617',
-  colorScheme: 'dark',
+  themeColor: '#eef2ff',
+  colorScheme: 'light',
   width: 'device-width',
   initialScale: 1,
 };
@@ -60,7 +60,7 @@ if ('serviceWorker' in navigator) {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-[#020617] text-slate-100 antialiased">
+      <body className="min-h-screen bg-[#f6f8fd] text-slate-900 antialiased">
         {children}
         <Script id="ez2listen-sw-register" strategy="afterInteractive">
           {SW_REGISTER_SCRIPT}

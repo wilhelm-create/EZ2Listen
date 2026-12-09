@@ -14,7 +14,7 @@ type SourceTab =
 
 const TABS: ReadonlyArray<{ id: SourceTab; label: string }> = [
   { id: 'all', label: 'All Zero-Ad' },
-  { id: 'flac', label: 'FLAC Lossless (RP · Mother Earth · JB)' },
+  { id: 'flac', label: 'FLAC Lossless (RP · Rondo Classic)' },
   { id: 'somafm', label: 'SomaFM' },
   { id: 'curated', label: 'FIP / Swiss / KEXP / WQXR / Dublab / NTS / Nightride' },
   { id: 'romania', label: 'Romania RO' },
@@ -54,7 +54,7 @@ export function MultiSourcesView() {
     return combinedStations.filter((station) => {
       if (tab === 'all') return true;
       if (tab === 'flac') {
-        const flacIds: readonly ProviderId[] = ['radioparadise', 'motherearth', 'jbradio2'];
+        const flacIds: readonly ProviderId[] = ['radioparadise', 'rondo'];
         return flacIds.includes(station.providerId);
       }
       if (tab === 'somafm') return station.providerId === 'somafm';
@@ -118,7 +118,7 @@ export function MultiSourcesView() {
           Multi-Source Radio &amp; Soundscapes
         </h1>
         <p className="mt-1 text-xs text-slate-400">
-          Radio Paradise &amp; Mother Earth Hi-Res FLAC, JB Radio-2, SomaFM, FIP, Radio Swiss, KEXP,
+          Radio Paradise &amp; Rondo Classic FLAC, FluxFM 320k, SomaFM, FIP, Radio Swiss, KEXP,
           WQXR, Dublab, NTS, Nightride FM, Romania RO, procedural Soundscapes, and custom streams.
         </p>
       </header>

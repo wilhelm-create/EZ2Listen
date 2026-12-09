@@ -115,8 +115,8 @@ const ROMANIA_FALLBACK_STATIONS: readonly Station[] = [
     countryCode: 'RO',
     adFreeTier: 'unverified_commercial',
     tags: ['romania', 'indie', 'alternative', 'rock'],
-    accentPrimary: '#06B6D4',
-    accentSecondary: '#164E63',
+    accentPrimary: '#818CF8',
+    accentSecondary: '#312E81',
     externalWebUrl: 'https://tananana.ro',
     streams: [
       {

@@ -531,8 +531,8 @@ describe('CustomStreamProvider & ProviderRegistry', () => {
     expect(strictStations.every((s) => s.adFreeTier !== 'unverified_commercial')).toBe(true);
     expect(strictStations.some((s) => s.providerId === 'soundscape')).toBe(true);
     expect(strictStations.some((s) => s.providerId === 'radioparadise')).toBe(true);
-    expect(strictStations.some((s) => s.providerId === 'motherearth')).toBe(true);
-    expect(strictStations.some((s) => s.providerId === 'jbradio2')).toBe(true);
+    expect(strictStations.some((s) => s.providerId === 'rondo')).toBe(true);
+    expect(strictStations.some((s) => s.providerId === 'fluxfm')).toBe(true);
     expect(strictStations.some((s) => s.providerId === 'somafm')).toBe(true);
     expect(strictStations.some((s) => s.providerId === 'fip')).toBe(true);
     expect(strictStations.some((s) => s.providerId === 'kexp')).toBe(true);

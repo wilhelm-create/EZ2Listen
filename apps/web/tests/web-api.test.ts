@@ -9,6 +9,7 @@ import { GET as healthGet } from '../src/app/api/health/route';
 import { GET as stationsGet } from '../src/app/api/stations/route';
 import { GET as nowPlayingGet } from '../src/app/api/now-playing/route';
 import { GET as lyricsGet } from '../src/app/api/lyrics/route';
+import { clearStationHealthCache, filterOnlineStations } from '../src/lib/station-health';
 import { useWebPlayerStore } from '../src/lib/web-store';
 import { WebAudioEngine, extractSoundscapeId } from '../src/lib/web-audio-engine';
 
@@ -264,10 +265,11 @@ describe('Next.js API Route Handlers', () => {
   const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
+    clearStationHealthCache();
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 
-      if (urlStr.includes('api.somafm.com/channels.json')) {
+      if (urlStr.includes('somafm.com/channels.json')) {
         return new Response(
           JSON.stringify({
             channels: [
@@ -340,6 +342,27 @@ describe('Next.js API Route Handlers', () => {
         });
       }
 
+      if (
+        urlStr.includes('stream.radioparadise.com') ||
+        urlStr.includes('somafm.com/') ||
+        urlStr.includes('radiofrance.fr') ||
+        urlStr.includes('srg-ssr.ch') ||
+        urlStr.includes('ntslive.net') ||
+        urlStr.includes('nightride.fm') ||
+        urlStr.includes('plaza.one') ||
+        urlStr.includes('iradio.fi') ||
+        urlStr.includes('fluxfm.de') ||
+        urlStr.includes('streamguys1.com') ||
+        urlStr.includes('wqxr.org') ||
+        urlStr.includes('dublab.out.airtime.pro') ||
+        urlStr.includes('stream4.srr.ro')
+      ) {
+        return new Response('', {
+          status: 200,
+          headers: { 'Content-Type': 'audio/mpeg' },
+        });
+      }
+
       return new Response(JSON.stringify({}), { status: 404 });
     });
   });
@@ -371,8 +394,8 @@ describe('Next.js API Route Handlers', () => {
     expect(body.stations.some((s) => s.providerId === 'soundscape')).toBe(true);
     expect(body.stations.some((s) => s.providerId === 'radioparadise')).toBe(true);
     expect(body.stations.some((s) => s.providerId === 'somafm')).toBe(true);
-    expect(body.stations.some((s) => s.providerId === 'motherearth')).toBe(true);
-    expect(body.stations.some((s) => s.providerId === 'jbradio2')).toBe(true);
+    expect(body.stations.some((s) => s.providerId === 'rondo')).toBe(true);
+    expect(body.stations.some((s) => s.providerId === 'fluxfm')).toBe(true);
     expect(body.stations.some((s) => s.providerId === 'kexp')).toBe(true);
     expect(body.stations.some((s) => s.providerId === 'wqxr')).toBe(true);
     expect(body.stations.some((s) => s.providerId === 'dublab')).toBe(true);
@@ -761,5 +784,70 @@ describe('useWebPlayerStore & WebAudioEngine', () => {
         Object.defineProperty(navigator, 'mediaSession', originalMediaSessionDescriptor);
       }
     }
+  });
+});
+
+describe('filterOnlineStations live health checker', () => {
+  it('excludes offline 404/HTML stations, promotes working fallback stream, and keeps procedural soundscapes', async () => {
+    clearStationHealthCache();
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('dead.example.com')) {
+        return new Response('Not Found', { status: 404 });
+      }
+      if (url.includes('html-error.example.com')) {
+        return new Response('<html>blocked</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        });
+      }
+      return new Response('', {
+        status: 200,
+        headers: { 'Content-Type': 'audio/aac' },
+      });
+    }) as unknown as typeof fetch;
+
+    const stations: Station[] = [
+      {
+        id: 'soundscape:brown-noise',
+        providerId: 'soundscape',
+        remoteId: 'brown-noise',
+        name: 'Brown Noise',
+        adFreeTier: 'royalty_free_safe',
+        lobbySafe: true,
+        tags: ['sleep'],
+        streams: [{ url: 'procedural://soundscape/brown-noise', protocol: 'procedural', codec: 'WEBAUDIO' }],
+      },
+      {
+        id: 'offline:station',
+        providerId: 'custom',
+        remoteId: 'offline',
+        name: 'Offline Station',
+        adFreeTier: 'verified_zero_ads',
+        tags: ['test'],
+        streams: [
+          { url: 'https://dead.example.com/1', protocol: 'icecast', codec: 'MP3' },
+          { url: 'https://html-error.example.com/2', protocol: 'icecast', codec: 'MP3' },
+        ],
+      },
+      {
+        id: 'partial:station',
+        providerId: 'somafm',
+        remoteId: 'partial',
+        name: 'Partial Failover Station',
+        adFreeTier: 'verified_zero_ads',
+        tags: ['chill'],
+        streams: [
+          { url: 'https://dead.example.com/primary', protocol: 'icecast', codec: 'AAC' },
+          { url: 'https://live.example.com/backup', protocol: 'icecast', codec: 'MP3' },
+        ],
+      },
+    ];
+
+    const online = await filterOnlineStations(stations, { fetchImpl: mockFetch, bypassCache: true });
+    expect(online.map((s) => s.id)).toEqual(['soundscape:brown-noise', 'partial:station']);
+    expect(online[1]?.streams).toEqual([
+      { url: 'https://live.example.com/backup', protocol: 'icecast', codec: 'MP3' },
+    ]);
   });
 });

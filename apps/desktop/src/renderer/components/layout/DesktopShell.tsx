@@ -77,7 +77,7 @@ function DiscoverHomeView() {
               Zero-Ad Internet Radio &amp; Procedural Soundscapes
             </h1>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-              Radio Paradise &amp; Mother Earth Hi-Res FLAC lossless, JB Radio-2, SomaFM, FIP,
+              Radio Paradise &amp; Rondo Classic FLAC lossless, FluxFM 320k, SomaFM, FIP,
               Radio Swiss, KEXP, WQXR, Dublab, and 8 procedural 0-MB Travel &amp; Sleep Soundscapes
               — with Stream Continuity &amp; Break Music Bridge for community streams.
             </p>

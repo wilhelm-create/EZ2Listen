@@ -12,6 +12,7 @@ import {
   type ProviderId,
   type Station,
 } from '@ez2listen/core';
+import { filterOnlineStations } from '../../../lib/station-health';
 
 const VALID_PRESETS: ReadonlySet<EmbedPreset> = new Set<EmbedPreset>([
   'sleep',
@@ -23,8 +24,8 @@ const VALID_PRESETS: ReadonlySet<EmbedPreset> = new Set<EmbedPreset>([
 
 const VALID_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>([
   'radioparadise',
-  'motherearth',
-  'jbradio2',
+  'rondo',
+  'fluxfm',
   'kexp',
   'wqxr',
   'dublab',
@@ -241,6 +242,8 @@ export async function GET(request: Request): Promise<NextResponse> {
     const qLower = queryRaw.toLowerCase();
     stations = stations.filter((station) => matchesSearchQuery(station, qLower));
   }
+
+  stations = await filterOnlineStations(stations);
 
   return NextResponse.json(
     {

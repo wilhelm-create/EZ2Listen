@@ -5,7 +5,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
 > Zero-Ad World Radio & Travel Soundscapes — Free for Everyone. Lossless FLAC world radio, focus streams, offline Airplane Mode sleep soundscapes, and native Windows 11 desktop studio. 100% free, open-source (Apache-2.0) & ad-free.
 
 ## Core Capabilities
-- Verified Zero-Ad & Lossless World Radio: Radio Paradise (FLAC Lossless & AAC 320k), Mother Earth Radio (Hi-Res FLAC & AAC), JB Radio-2 (FLAC & AAC 320k), SomaFM, FIP (Radio France), Radio Swiss (Jazz, Classic, Pop), KEXP 90.3 FM Seattle, WQXR New York Classical, Dublab Los Angeles, NTS Radio, Nightride FM & Nightwave Plaza, plus Romanian public & cultural streams.
+- Verified Zero-Ad & Lossless World Radio: Radio Paradise (FLAC Lossless & AAC 320k), Rondo Classic Klasu Pro (FLAC Lossless), FluxFM Berlin (320k Chillhop, Lo-Fi, Jazz, Neo-Klassik), SomaFM, FIP (Radio France), Radio Swiss (Jazz, Classic, Pop), KEXP 90.3 FM Seattle, WQXR New York Classical, Dublab Los Angeles, NTS Radio, Nightride FM & Nightwave Plaza, plus Romanian public & cultural streams.
 - 8 Procedural Offline Travel & Sleep Soundscapes (0 MB network traffic, works in Airplane Mode, 100% royalty-free & lobby-safe): Brown Noise (Dorm Sleep Shield), Pink Noise (Hotel & Light-Sleeper Balance), Airplane Cabin Mask (In-Flight Focus & Sleep), Alpine Creek & Breeze (Cabin & Glamping), Soft Rain, Ocean Waves, Warm Fireplace, and 40Hz Binaural Focus.
 - Mobile & Desktop PWA: Installable on iOS, Android, macOS, and Windows with lock-screen MediaSession controls, 10-second smooth Sleep Timer fade-out, and 100% offline procedural audio on flights.
 - Direct Origin Streaming: Browsers connect directly to official public stream origins with zero audio re-streaming.

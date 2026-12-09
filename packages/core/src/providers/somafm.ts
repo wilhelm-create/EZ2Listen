@@ -80,8 +80,8 @@ const SOMAFM_FALLBACK_SEEDS: readonly SomaFmChannelSeed[] = [
     name: 'SomaFM — Beat Blender',
     description: 'A late night blend of deep-house and downtempo chill.',
     tags: ['deep-house', 'downtempo', 'chill', 'ad-free'],
-    accentPrimary: '#06B6D4',
-    accentSecondary: '#164E63',
+    accentPrimary: '#818CF8',
+    accentSecondary: '#312E81',
   },
   {
     id: 'indiepop',
@@ -119,11 +119,18 @@ function buildSomaFmStation(input: {
     externalWebUrl: `https://somafm.com/${input.slug}/`,
     streams: [
       {
-        url: `https://ice2.somafm.com/${input.slug}-128-aac`,
+        url: `https://ice1.somafm.com/${input.slug}-128-aac`,
         protocol: 'icecast',
         codec: 'AAC',
         bitrateKbps: 128,
         label: 'AAC 128 kbps',
+      },
+      {
+        url: `https://ice4.somafm.com/${input.slug}-128-aac`,
+        protocol: 'icecast',
+        codec: 'AAC',
+        bitrateKbps: 128,
+        label: 'AAC 128 kbps (Mirror)',
       },
       {
         url: `https://ice2.somafm.com/${input.slug}-128-mp3`,
@@ -159,8 +166,12 @@ function readString(value: unknown): string | undefined {
 
 export async function fetchSomaFmStations(fetchImpl: typeof fetch = fetch): Promise<Station[]> {
   try {
-    const response = await fetchImpl('https://api.somafm.com/channels.json', {
-      headers: { Accept: 'application/json' },
+    const response = await fetchImpl('https://somafm.com/channels.json', {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
     });
     if (!response.ok) {
       return getSomaFmFallbackStations();

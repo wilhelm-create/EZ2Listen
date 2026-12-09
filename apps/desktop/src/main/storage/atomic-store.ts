@@ -33,8 +33,8 @@ const writeFileAtomic = require('write-file-atomic') as WriteFileAtomicModule;
 
 export const ProviderIdSchema = z.enum([
   'radioparadise',
-  'motherearth',
-  'jbradio2',
+  'rondo',
+  'fluxfm',
   'somafm',
   'fip',
   'swiss',

@@ -1,16 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --ez-bg: #090d16;
-  --ez-surface: #0f172a;
-  --ez-surface-elevated: rgba(15, 23, 42, 0.78);
-  --ez-border: rgba(148, 163, 184, 0.16);
-  --ez-ink: #f8fafc;
-  --ez-ink-muted: #94a3b8;
-  --ez-accent: #3b82f6;
-  --ez-accent-strong: #2563eb;
-  --ez-accent-soft: rgba(59, 130, 246, 0.16);
-  --ez-indigo: #6366f1;
+  /* Luminous Apple Pastel Liquid-Glass tokens (OKLCH, strictly zero green) */
+  --ez-bg: oklch(0.975 0.01 255);
+  --ez-surface: oklch(0.99 0.004 255);
+  --ez-surface-soft: oklch(0.955 0.014 255);
+  --ez-border: rgba(30, 41, 59, 0.08);
+  --ez-ink: oklch(0.22 0.025 260);
+  --ez-ink-muted: oklch(0.46 0.025 260);
+  --ez-accent: oklch(0.55 0.18 258);
+  --ez-accent-strong: oklch(0.48 0.2 258);
+  --ez-accent-soft: oklch(0.93 0.04 255);
+  --ez-lavender: oklch(0.62 0.16 286);
 }
 
 /* EZ2Stay 2026 Guide aesthetic for /embed?theme=guide2026 (zero orange, zero green) */
@@ -18,8 +19,8 @@
   --g26-bg-start: #eff6ff;
   --g26-bg-mid: #e0f2fe;
   --g26-bg-end: #eef2ff;
-  --g26-glass: rgba(255, 255, 255, 0.76);
-  --g26-glass-strong: rgba(255, 255, 255, 0.9);
+  --g26-glass: rgba(255, 255, 255, 0.78);
+  --g26-glass-strong: rgba(255, 255, 255, 0.92);
   --g26-border: rgba(30, 58, 138, 0.12);
   --g26-ink: #0f172a;
   --g26-ink-muted: #475569;
@@ -29,33 +30,102 @@
   --g26-accent-soft: rgba(37, 99, 235, 0.12);
 
   background:
-    radial-gradient(circle at 12% 18%, rgba(56, 189, 248, 0.24), transparent 46%),
-    radial-gradient(circle at 86% 12%, rgba(99, 102, 241, 0.2), transparent 44%),
-    radial-gradient(circle at 72% 88%, rgba(59, 130, 246, 0.18), transparent 48%),
+    radial-gradient(circle at 12% 18%, rgba(125, 211, 252, 0.26), transparent 46%),
+    radial-gradient(circle at 86% 12%, rgba(167, 139, 250, 0.22), transparent 44%),
+    radial-gradient(circle at 72% 88%, rgba(244, 114, 182, 0.14), transparent 48%),
     linear-gradient(145deg, var(--g26-bg-start), var(--g26-bg-mid) 52%, var(--g26-bg-end));
   color: var(--g26-ink);
 }
 
+/* Main Pastel Liquid-Glass Canvas (3-stop soft Sky + Lavender + Rose washes, zero green) */
+.ez-pastel-canvas,
 .ez-mesh-bg {
   background:
-    radial-gradient(circle at 14% 12%, rgba(59, 130, 246, 0.18), transparent 42%),
-    radial-gradient(circle at 88% 18%, rgba(99, 102, 241, 0.16), transparent 40%),
-    radial-gradient(circle at 50% 100%, rgba(14, 165, 233, 0.1), transparent 48%),
+    radial-gradient(62% 48% at 10% 8%, oklch(0.91 0.055 235 / 0.68), transparent 65%),
+    radial-gradient(56% 46% at 88% 12%, oklch(0.90 0.06 285 / 0.58), transparent 65%),
+    radial-gradient(60% 50% at 52% 96%, oklch(0.92 0.05 355 / 0.50), transparent 68%),
     var(--ez-bg);
+  color: var(--ez-ink);
 }
 
+.apple-glass,
 .ez-glass {
-  background: var(--ez-surface-elevated);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border: 1px solid var(--ez-border);
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.78),
+    rgba(255, 255, 255, 0.54)
+  );
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.94) inset,
+    0 12px 36px -12px rgba(30, 41, 59, 0.1),
+    0 1px 3px rgba(30, 41, 59, 0.05);
 }
 
+.apple-glass-card,
 .ez-glass-card {
-  background: rgba(15, 23, 42, 0.64);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.74),
+    rgba(255, 255, 255, 0.50)
+  );
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 10px 28px -10px rgba(30, 41, 59, 0.08);
+}
+
+.apple-glass-pill {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset,
+    0 4px 14px -4px rgba(30, 41, 59, 0.08);
+}
+
+.apple-glass-dock {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.86),
+    rgba(248, 250, 255, 0.74)
+  );
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.98) inset,
+    0 20px 44px -14px rgba(30, 41, 59, 0.16),
+    0 2px 8px rgba(30, 41, 59, 0.06);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .apple-glass,
+  .ez-glass,
+  .apple-glass-card,
+  .ez-glass-card,
+  .apple-glass-pill,
+  .apple-glass-dock {
+    background: rgba(255, 255, 255, 0.94);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .apple-glass,
+  .ez-glass,
+  .apple-glass-card,
+  .ez-glass-card,
+  .apple-glass-pill,
+  .apple-glass-dock {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(255, 255, 255, 0.95);
+  }
 }
 
 .g26-glass {
@@ -70,27 +140,56 @@
   color: var(--g26-pill-ink);
 }
 
-html,
-body {
-  background-color: var(--ez-bg);
-  color: var(--ez-ink);
+/* Subtle 3-bar equalizer in pastel blue/lavender (zero green) */
+@keyframes ez-eq-bounce {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }
 
-/* Custom thin slate scrollbars */
+.ez-eq-bar {
+  transform-origin: bottom;
+  animation: ez-eq-bounce 0.9s ease-in-out infinite;
+}
+
+.ez-eq-bar-2 {
+  animation-delay: 0.2s;
+}
+
+.ez-eq-bar-3 {
+  animation-delay: 0.4s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ez-eq-bar {
+    animation: none;
+  }
+}
+
+html,
+body {
+  background-color: #f6f8fd;
+  color: #141b2d;
+}
+
+/* Subtle light scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.4);
+  background: rgba(148, 163, 184, 0.12);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.45);
+  background: rgba(100, 116, 139, 0.3);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(59, 130, 246, 0.65);
+  background: rgba(59, 109, 246, 0.48);
 }

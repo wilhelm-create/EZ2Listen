@@ -13,7 +13,6 @@ import {
   Radio,
   Search,
   Share2,
-  ShieldCheck,
   SkipForward,
   Sliders,
   Smartphone,
@@ -24,16 +23,13 @@ import {
   X,
 } from 'lucide-react';
 import { useWebPlayerStore } from '../lib/web-store';
+import type { CategoryId } from '../lib/categories';
 import {
   parseWelcomePreset,
   sanitizeStayName,
   type WelcomePreset,
 } from '../lib/stay-params';
-import {
-  StationBrowser,
-  type ProviderTabId,
-  type QuickModeId,
-} from './StationBrowser';
+import { StationBrowser } from './StationBrowser';
 import { LikedSongsDrawer } from './LikedSongsDrawer';
 import { WebShareModal } from './WebShareModal';
 import { InstallAppModal, useInstallPwa } from './InstallAppModal';
@@ -67,21 +63,18 @@ function formatRemainingSleep(endsAtMs: number | null, nowMs: number): string | 
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-function presetToInitialFilters(preset: WelcomePreset | null | undefined): {
-  quickMode: QuickModeId | null;
-  searchQuery: string;
-} {
+function presetToCategory(preset: WelcomePreset | null | undefined): CategoryId | null {
   switch (preset) {
     case 'sleep':
-      return { quickMode: 'sleep-shield', searchQuery: '' };
+      return 'sleep-rain';
     case 'chill':
-      return { quickMode: 'focus-nomad', searchQuery: '' };
+      return 'chill-lofi';
     case 'jazz':
-      return { quickMode: null, searchQuery: 'jazz' };
+      return 'jazz-lounge';
     case 'classical':
-      return { quickMode: null, searchQuery: 'classical' };
+      return 'classical-piano';
     default:
-      return { quickMode: null, searchQuery: '' };
+      return null;
   }
 }
 
@@ -92,20 +85,17 @@ export function WebPlayerShell({
 }: WebPlayerShellProps): React.ReactElement {
   const {
     stations: storeStations,
+    hiddenOfflineIds,
     loadingStations,
     activeStation,
     nowPlaying,
     isPlaying,
     isBuffering,
     dspActive,
-    adShieldActive,
-    adShieldReason,
-    blockedAdsCount,
     likedSongs,
     pinnedStationIds,
     volume,
     muted,
-    strictAdFreeOnly,
     activeEqPresetId,
     eqBands,
     sleepTimerMinutes,
@@ -113,13 +103,12 @@ export function WebPlayerShell({
     previewingKey,
     loadStations,
     playStation,
+    playAdjacentStation,
     togglePlayPause,
-    triggerManualAdSkip,
     toggleLikeSong,
     togglePinStation,
     setVolume,
     toggleMute,
-    setStrictAdFreeOnly,
     setEqPreset,
     setEqBandGain,
     setSleepTimer,
@@ -128,10 +117,10 @@ export function WebPlayerShell({
     refreshNowPlaying,
   } = useWebPlayerStore();
 
-  const initialFilterState = presetToInitialFilters(initialPreset);
-  const [quickMode, setQuickMode] = useState<QuickModeId | null>(initialFilterState.quickMode);
-  const [activeTab, setActiveTab] = useState<ProviderTabId>('all-zero-ad');
-  const [searchQuery, setSearchQuery] = useState(initialFilterState.searchQuery);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryId | null>(() =>
+    presetToCategory(initialPreset),
+  );
+  const [searchQuery, setSearchQuery] = useState('');
   const [stayName, setStayName] = useState<string | null>(sanitizeStayName(initialStayName));
   const [likedDrawerOpen, setLikedDrawerOpen] = useState(false);
   const [eqDrawerOpen, setEqDrawerOpen] = useState(false);
@@ -148,12 +137,19 @@ export function WebPlayerShell({
     triggerNativeInstall,
   } = useInstallPwa();
 
-  const stations = useMemo(
-    () => (storeStations.length > initialStations.length ? storeStations : initialStations.length > 0 ? initialStations : storeStations),
-    [storeStations, initialStations],
-  );
+  const stations = useMemo(() => {
+    const raw =
+      storeStations.length > initialStations.length
+        ? storeStations
+        : initialStations.length > 0
+          ? initialStations
+          : storeStations;
+    if (hiddenOfflineIds.length === 0) return raw;
+    const hiddenSet = new Set(hiddenOfflineIds);
+    return raw.filter((s) => !hiddenSet.has(s.id));
+  }, [storeStations, initialStations, hiddenOfflineIds]);
 
-  // Sync `?stay=` and `?preset=` from browser URL on mount (supports client/offline navigation too)
+  // Sync `?stay=` and `?preset=` from browser URL on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -163,11 +159,7 @@ export function WebPlayerShell({
     }
     const presetFromUrl = parseWelcomePreset(params.get('preset'));
     if (presetFromUrl && !initialPreset) {
-      const mapped = presetToInitialFilters(presetFromUrl);
-      setQuickMode(mapped.quickMode);
-      if (mapped.searchQuery) {
-        setSearchQuery(mapped.searchQuery);
-      }
+      setSelectedCategoryId(presetToCategory(presetFromUrl));
     }
   }, [initialPreset]);
 
@@ -222,27 +214,32 @@ export function WebPlayerShell({
   };
 
   return (
-    <div className="ez-mesh-bg flex min-h-screen flex-col pb-28 text-slate-100">
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-6">
-            <Link href="/" className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-md shadow-blue-600/30">
-                <Radio className="h-5 w-5" />
+    <div className="ez-pastel-canvas flex min-h-screen flex-col pb-32 text-slate-900">
+      {/* Minimalist Frosted Apple Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-white/70 bg-white/65 backdrop-blur-2xl">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-6 sm:py-3">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategoryId(null);
+                setSearchQuery('');
+              }}
+              className="flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
+            >
+              <div
+                className="flex h-8 w-8 items-center justify-center rounded-2xl text-white shadow-sm sm:h-9 sm:w-9"
+                style={{ background: 'linear-gradient(135deg, #60A5FA, #818CF8)' }}
+              >
+                <Radio className="h-4 w-4" />
               </div>
-              <div>
-                <span className="block text-sm font-bold tracking-tight text-white">EZ2Listen</span>
-                <span className="block text-[11px] text-sky-300">Zero-Ad Radio · Travel Soundscapes</span>
-              </div>
-            </Link>
+              <span className="text-base font-bold tracking-tight text-slate-900">EZ2Listen</span>
+            </button>
 
-            <nav className="hidden items-center gap-4 text-sm text-slate-300 md:flex">
-              <Link href="/" className="font-medium text-white">
-                Player
-              </Link>
+            <nav className="hidden items-center gap-4 text-xs font-medium text-slate-600 md:flex">
               <Link
                 href="/download"
-                className="inline-flex items-center gap-1 transition hover:text-blue-400"
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition hover:bg-slate-900/5 hover:text-slate-900"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Download</span>
@@ -250,48 +247,22 @@ export function WebPlayerShell({
             </nav>
           </div>
 
-          <div className="flex flex-1 flex-wrap items-center justify-end gap-2 sm:flex-initial">
-            <div className="relative w-full max-w-xs sm:w-56">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+            <div className="relative order-last w-full sm:order-none sm:w-48 md:w-52">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search stations, genres..."
+                placeholder="Search stations..."
                 aria-label="Search stations"
-                className="w-full rounded-xl border border-slate-800 bg-slate-900/90 py-2 pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none sm:text-sm"
+                className="apple-glass-pill w-full rounded-full py-1.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] sm:text-sm"
               />
             </div>
 
-            {!isStandalone ? (
-              <button
-                type="button"
-                onClick={() => setInstallModalOpen(true)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-blue-500/50 bg-blue-600/20 px-3 py-2 text-xs font-semibold text-sky-200 transition hover:bg-blue-600/35 hover:text-white"
-              >
-                <Smartphone className="h-3.5 w-3.5 text-sky-300" />
-                <span>Install App</span>
-              </button>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => setStrictAdFreeOnly(!strictAdFreeOnly)}
-              aria-pressed={strictAdFreeOnly}
-              title="Show only verified zero-ad and royalty-free stations"
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                strictAdFreeOnly
-                  ? 'border-blue-500/60 bg-blue-600/20 text-blue-200'
-                  : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <ShieldCheck className="h-4 w-4 text-blue-400" />
-              <span className="hidden sm:inline">0% Ads</span>
-            </button>
-
-            {/* Sleep Timer — visible on Mobile (< 1024px) AND Desktop */}
-            <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-2.5 py-1.5 text-xs text-slate-300">
-              <Clock className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            {/* Sleep Timer — visible on Mobile & Desktop */}
+            <div className="apple-glass-pill flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-slate-700">
+              <Clock className="h-3.5 w-3.5 shrink-0 text-[#3b6df6]" />
               <select
                 aria-label="Sleep Timer"
                 value={sleepTimerMinutes ?? ''}
@@ -299,14 +270,10 @@ export function WebPlayerShell({
                   const raw = event.target.value;
                   setSleepTimer(raw ? Number(raw) : null);
                 }}
-                className="bg-transparent text-xs font-medium text-slate-200 focus:outline-none"
+                className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none"
               >
                 {SLEEP_TIMER_OPTIONS.map((opt) => (
-                  <option
-                    key={opt.label}
-                    value={opt.minutes ?? ''}
-                    className="bg-slate-950 text-slate-100"
-                  >
+                  <option key={opt.label} value={opt.minutes ?? ''} className="bg-white text-slate-900">
                     {opt.label}
                   </option>
                 ))}
@@ -314,7 +281,7 @@ export function WebPlayerShell({
               {sleepCountdown ? (
                 <span
                   aria-live="polite"
-                  className="rounded-md bg-blue-500/20 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sky-300"
+                  className="rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#3b6df6]"
                 >
                   {sleepCountdown}
                 </span>
@@ -325,129 +292,123 @@ export function WebPlayerShell({
               type="button"
               onClick={() => setEqDrawerOpen(true)}
               aria-label="Open 10-band Equalizer"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-blue-500/50 hover:text-white"
+              className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full p-2 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900"
             >
-              <Sliders className="h-4 w-4 text-sky-400" />
-              <span className="hidden xl:inline">EQ</span>
+              <Sliders className="h-4 w-4 text-[#3b6df6]" />
             </button>
 
             <button
               type="button"
               onClick={() => setLikedDrawerOpen(true)}
               aria-label="Open Liked Songs"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-blue-500/50 hover:text-white"
+              className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900"
             >
-              <Heart className="h-4 w-4 text-rose-400" />
+              <Heart className="h-4 w-4 text-rose-500" />
               <span>{likedSongs.length}</span>
             </button>
+
+            {!isStandalone ? (
+              <button
+                type="button"
+                onClick={() => setInstallModalOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800"
+              >
+                <Smartphone className="h-3.5 w-3.5" />
+                <span>Install App</span>
+              </button>
+            ) : null}
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
-        {/* Hero Positioning */}
-        <section className="mb-6 rounded-3xl border border-blue-500/20 bg-slate-950/55 px-5 py-5 backdrop-blur-md sm:px-7 sm:py-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="max-w-3xl">
-              <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-                Zero-Ad World Radio &amp; Travel Soundscapes — Free for Everyone
-              </h1>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-300 sm:text-sm">
-                Lossless FLAC world radio at your desk, focus on the move, and offline sleep soundscapes in any bed or
-                flight. 100% free, open-source &amp; ad-free.
-              </p>
-            </div>
-
-            {isOffline ? (
-              <div
-                role="status"
-                className="inline-flex items-center gap-2 rounded-2xl border border-sky-400/40 bg-sky-950/55 px-3.5 py-2 text-xs font-semibold text-sky-200"
-              >
-                <WifiOff className="h-4 w-4 shrink-0 text-sky-300" />
-                <span>Offline / Airplane Mode — Procedural Travel &amp; Sleep Soundscapes Active</span>
-              </div>
-            ) : null}
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-7 sm:px-6">
+        {/* Refined 1-Line Apple Radio Header */}
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3 px-1">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+              Radio
+            </h1>
+            <p className="mt-1 text-sm text-slate-500">
+              Zero-ad world stations &amp; offline sleep soundscapes — free for everyone.
+            </p>
           </div>
-        </section>
 
-        {/* Warm ?stay=<property> Guest Welcome Banner */}
+          {isOffline ? (
+            <div
+              role="status"
+              className="apple-glass-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#2563eb]"
+            >
+              <WifiOff className="h-3.5 w-3.5" />
+              <span>Offline / Airplane Mode — Procedural Soundscapes Active</span>
+            </div>
+          ) : null}
+        </div>
+
+        {/* Discreet Pastel Glass ?stay=<property> Welcome Pill */}
         {stayName ? (
           <div
             role="status"
-            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/35 bg-gradient-to-r from-blue-950/60 via-indigo-950/50 to-slate-950/60 px-4 py-3.5 text-xs text-sky-100 sm:text-sm"
+            className="apple-glass mb-6 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-slate-700 sm:text-sm"
           >
             <div className="flex items-center gap-2.5">
-              <Sparkles className="h-4 w-4 shrink-0 text-sky-300" />
+              <Sparkles className="h-4 w-4 shrink-0 text-[#3b6df6]" />
               <p>
-                Welcome, guest of <strong className="font-semibold text-white">{stayName}</strong> — Enjoy free,
-                ad-free travel &amp; sleep audio during your stay and on every trip.
+                Welcome, guest of <strong className="font-semibold text-slate-900">{stayName}</strong> — Enjoy
+                free, ad-free audio during your stay.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setStayName(null)}
               aria-label="Dismiss welcome message"
-              className="rounded-lg p-1 text-sky-300/80 transition hover:bg-slate-800/70 hover:text-white"
+              className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
         ) : null}
 
-        {adShieldActive ? (
-          <div className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-indigo-500/40 bg-indigo-950/40 px-4 py-3 text-xs text-indigo-100">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-sky-300" />
-              <span>
-                <strong>Ad-Shield Bridge Active:</strong>{' '}
-                {adShieldReason ?? 'Break masked with calm soundscape.'}
-                {blockedAdsCount > 0 ? ` (${blockedAdsCount} shielded)` : ''}
-              </span>
-            </div>
-          </div>
-        ) : null}
-
         <StationBrowser
           stations={stations}
           loading={loadingStations}
-          quickMode={quickMode}
-          onQuickModeChange={setQuickMode}
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
+          selectedCategoryId={selectedCategoryId}
+          onSelectCategory={setSelectedCategoryId}
           searchQuery={searchQuery}
-          strictAdFreeOnly={strictAdFreeOnly}
           isOffline={isOffline}
           activeStationId={activeStation?.id ?? null}
           isPlaying={isPlaying}
           pinnedStationIds={pinnedStationIds}
           onPlayStation={handlePlayStation}
+          onTogglePlayPause={() => {
+            void togglePlayPause();
+          }}
           onTogglePin={togglePinStation}
         />
       </main>
 
-      {/* Brand & Open-Source Footer (above fixed player bar) */}
+      {/* Whisper-Minimal Apple Brand & Open-Source Footer */}
       <SiteBrandFooter />
 
-      {/* Bottom Persistent Player Bar */}
+      {/* Floating Apple Liquid-Glass Capsule Player Dock */}
       <footer
         aria-label="Audio Player Controls"
-        className="ez-glass fixed inset-x-0 bottom-0 z-40 border-t border-slate-800/90 bg-slate-950/92"
+        className="pointer-events-none fixed inset-x-3 bottom-4 z-40 sm:inset-x-6"
       >
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-3xl px-4 py-2.5">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <div
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-inner"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
               style={{
                 background: activeStation
-                  ? `linear-gradient(135deg, ${activeStation.accentPrimary ?? '#3B82F6'}, ${activeStation.accentSecondary ?? '#1E3A8A'})`
-                  : 'linear-gradient(135deg, #1E293B, #0F172A)',
+                  ? `linear-gradient(135deg, ${activeStation.accentPrimary ?? '#60A5FA'}, ${activeStation.accentSecondary ?? '#818CF8'})`
+                  : 'linear-gradient(135deg, #93C5FD, #A5B4FC)',
               }}
             >
               {nowPlaying?.artworkUrl ? (
                 <img
                   src={nowPlaying.artworkUrl}
                   alt={nowPlaying.title}
-                  className="h-11 w-11 rounded-xl object-cover"
+                  className="h-11 w-11 rounded-2xl object-cover"
                 />
               ) : (
                 <Radio className="h-5 w-5" />
@@ -455,22 +416,22 @@ export function WebPlayerShell({
             </div>
 
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-white">
-                {nowPlaying?.title ?? activeStation?.name ?? 'Select a station to listen'}
+              <p className="truncate text-sm font-semibold text-slate-900">
+                {nowPlaying?.title ?? activeStation?.name ?? 'Choose a category to listen'}
               </p>
-              <p className="truncate text-xs text-slate-400">
+              <p className="truncate text-xs text-slate-500">
                 {nowPlaying?.artist
                   ? `${nowPlaying.artist} · ${activeStation?.name ?? ''}`
                   : activeStation
                     ? isBuffering
-                      ? 'Connecting to direct origin stream...'
-                      : activeStation.description ?? activeStation.providerId
-                    : 'Direct HTTPS streaming · Zero ads · Offline travel & sleep soundscapes'}
+                      ? 'Connecting...'
+                      : activeStation.brandName ?? activeStation.providerId
+                    : 'Ad-free world radio & offline sleep soundscapes'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               disabled={!activeStation}
@@ -478,20 +439,22 @@ export function WebPlayerShell({
                 void togglePlayPause();
               }}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg shadow-blue-600/30 transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#3b6df6] text-white shadow-sm transition hover:bg-[#2b5ce6] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 translate-x-0.5" />}
+              {isPlaying ? <Pause className="h-4.5 w-4.5" /> : <Play className="h-4.5 w-4.5 translate-x-0.5 fill-current" />}
             </button>
 
             <button
               type="button"
               disabled={!activeStation}
-              onClick={triggerManualAdSkip}
-              title="Manually bridge over an ad break with calm soundscape"
-              className="hidden items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-blue-500/60 hover:text-blue-300 disabled:cursor-not-allowed disabled:opacity-40 sm:inline-flex"
+              onClick={() => {
+                void playAdjacentStation(1);
+              }}
+              aria-label="Next station"
+              title="Next station"
+              className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <SkipForward className="h-3.5 w-3.5" />
-              <span>Skip Ad</span>
+              <SkipForward className="h-4 w-4" />
             </button>
 
             <button
@@ -499,10 +462,10 @@ export function WebPlayerShell({
               disabled={!activeStation}
               onClick={() => toggleLikeSong()}
               aria-label="Like current track"
-              className={`rounded-xl border p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
+              className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
                 isCurrentTrackLiked
-                  ? 'border-rose-500/50 bg-rose-500/15 text-rose-400'
-                  : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:border-rose-500/40 hover:text-rose-300'
+                  ? 'bg-rose-500/12 text-rose-500'
+                  : 'text-slate-500 hover:bg-slate-900/5 hover:text-rose-500'
               }`}
             >
               <Heart className={`h-4 w-4 ${isCurrentTrackLiked ? 'fill-current' : ''}`} />
@@ -513,17 +476,17 @@ export function WebPlayerShell({
               disabled={!activeStation}
               onClick={() => setShareModalOpen(true)}
               aria-label="Share current track"
-              className="rounded-xl border border-slate-800 bg-slate-900/90 p-2 text-slate-300 transition hover:border-blue-500/50 hover:text-blue-300 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Share2 className="h-4 w-4" />
             </button>
 
-            <div className="hidden items-center gap-2 pl-2 md:flex">
+            <div className="hidden items-center gap-1.5 pl-1 md:flex">
               <button
                 type="button"
                 onClick={toggleMute}
                 aria-label={muted ? 'Unmute' : 'Mute'}
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+                className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900"
               >
                 {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
@@ -535,31 +498,31 @@ export function WebPlayerShell({
                 value={muted ? 0 : volume}
                 onChange={(event) => setVolume(Number(event.target.value))}
                 aria-label="Volume"
-                className="h-1.5 w-24 cursor-pointer accent-blue-500"
+                className="h-1.5 w-20 cursor-pointer accent-[#3b6df6]"
               />
             </div>
           </div>
         </div>
       </footer>
 
-      {/* 10-Band EQ Drawer */}
+      {/* 10-Band EQ Drawer — Luminous Frosted Apple Glass */}
       {eqDrawerOpen ? (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-950/70 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/20 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-label="10-Band Equalizer"
         >
-          <div className="ez-glass flex h-full w-full max-w-md flex-col border-l border-slate-800 bg-slate-950/95 p-5">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-              <div className="flex items-center gap-2">
-                <Sliders className="h-5 w-5 text-blue-400" />
+          <div className="apple-glass flex h-full w-full max-w-md flex-col p-6">
+            <div className="flex items-center justify-between border-b border-slate-900/10 pb-4">
+              <div className="flex items-center gap-2.5">
+                <Sliders className="h-5 w-5 text-[#3b6df6]" />
                 <div>
-                  <h2 className="text-base font-semibold text-white">10-Band Equalizer</h2>
-                  <p className="text-xs text-slate-400">
+                  <h2 className="text-base font-semibold text-slate-900">10-Band Equalizer</h2>
+                  <p className="text-xs text-slate-500">
                     {dspActive
                       ? '10-band DSP active on current stream'
-                      : '10-band DSP active on Soundscapes & CORS streams'}
+                      : 'Active on Soundscapes & CORS streams'}
                   </p>
                 </div>
               </div>
@@ -567,31 +530,24 @@ export function WebPlayerShell({
                 type="button"
                 onClick={() => setEqDrawerOpen(false)}
                 aria-label="Close equalizer"
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+                className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="mt-4 rounded-xl border border-blue-500/25 bg-blue-950/25 p-3 text-xs text-slate-300">
-              <span className="font-semibold text-sky-300">DSP Status:</span>{' '}
-              {dspActive
-                ? 'Active (Web Audio 10-band BiquadFilter chain engaged).'
-                : 'Active on procedural Soundscapes & CORS-enabled streams. For universal EQ on all Icecast/HLS streams, use EZ2Listen for Windows 11.'}
-            </div>
-
             <div className="mt-4">
-              <label htmlFor="eq-preset-select" className="block text-xs font-medium text-slate-400">
+              <label htmlFor="eq-preset-select" className="block text-xs font-medium text-slate-600">
                 Studio Preset
               </label>
               <select
                 id="eq-preset-select"
                 value={activeEqPresetId}
                 onChange={(event) => setEqPreset(event.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
+                className="mt-1.5 w-full rounded-2xl border border-slate-900/10 bg-white/80 px-3 py-2 text-sm text-slate-900 focus:outline-2 focus:outline-[#3b6df6]"
               >
                 {BUILTIN_EQ_PRESETS.map((preset) => (
-                  <option key={preset.id} value={preset.id} className="bg-slate-950">
+                  <option key={preset.id} value={preset.id}>
                     {preset.name}
                   </option>
                 ))}
@@ -601,7 +557,7 @@ export function WebPlayerShell({
             <div className="mt-5 flex-1 space-y-3 overflow-y-auto pr-1">
               {eqBands.map((band: EqBandGain) => (
                 <div key={band.frequencyHz} className="flex items-center gap-3">
-                  <span className="w-11 text-right font-mono text-xs text-slate-400">
+                  <span className="w-11 text-right font-mono text-xs text-slate-500">
                     {formatFreq(band.frequencyHz)}Hz
                   </span>
                   <input
@@ -612,9 +568,9 @@ export function WebPlayerShell({
                     value={band.gainDb}
                     onChange={(event) => setEqBandGain(band.frequencyHz, Number(event.target.value))}
                     aria-label={`${band.frequencyHz} Hz gain`}
-                    className="h-1.5 flex-1 cursor-pointer accent-blue-500"
+                    className="h-1.5 flex-1 cursor-pointer accent-[#3b6df6]"
                   />
-                  <span className="w-12 text-right font-mono text-xs text-sky-300">
+                  <span className="w-12 text-right font-mono text-xs font-medium text-[#3b6df6]">
                     {band.gainDb > 0 ? `+${band.gainDb}` : band.gainDb} dB
                   </span>
                 </div>

@@ -96,22 +96,22 @@ export function WebShareModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/20 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Share Now Playing"
     >
-      <div className="ez-glass w-full max-w-lg rounded-3xl border border-slate-800 bg-slate-950/95 p-6 shadow-2xl">
+      <div className="apple-glass w-full max-w-lg rounded-3xl p-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Share2 className="h-5 w-5 text-blue-400" />
-            <h2 className="text-base font-semibold text-white">Share Now Playing Card</h2>
+            <Share2 className="h-5 w-5 text-[#3b6df6]" />
+            <h2 className="text-base font-semibold text-slate-900">Share Now Playing Card</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close share modal"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+            className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900"
           >
             <X className="h-5 w-5" />
           </button>
@@ -122,11 +122,11 @@ export function WebShareModal({
             ref={canvasRef}
             width={1080}
             height={1080}
-            className="h-64 w-64 rounded-2xl border border-slate-800 bg-slate-900 shadow-lg"
+            className="h-64 w-64 rounded-2xl border border-slate-900/10 bg-slate-900 shadow-lg"
           />
         </div>
 
-        <p className="mt-3 rounded-xl border border-slate-800/80 bg-slate-900/70 px-3 py-2 text-xs text-slate-300">
+        <p className="mt-3 rounded-2xl border border-slate-900/10 bg-white/75 px-3 py-2 text-xs text-slate-700">
           {shareText}
         </p>
 
@@ -136,7 +136,7 @@ export function WebShareModal({
             onClick={() => {
               void handleCopyPng();
             }}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500"
+            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#2b5ce6]"
           >
             {copyStatus !== 'idle' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
             <span>
@@ -152,15 +152,15 @@ export function WebShareModal({
             type="button"
             onClick={handleDownloadPng}
             disabled={!dataUrl}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-blue-500/60 hover:text-white disabled:opacity-40"
+            className="apple-glass-pill inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-white disabled:opacity-40"
           >
             <Download className="h-4 w-4" />
             <span>Download PNG</span>
           </button>
         </div>
 
-        <div className="mt-4 border-t border-slate-800/80 pt-4">
-          <p className="text-xs font-medium text-slate-400">Share directly via</p>
+        <div className="mt-4 border-t border-slate-900/10 pt-4">
+          <p className="text-xs font-medium text-slate-500">Share directly via</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             {shareButtons.map((item) => (
               <a
@@ -168,7 +168,7 @@ export function WebShareModal({
                 href={item.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-blue-500/50 hover:text-blue-300"
+                className="apple-glass-pill rounded-full px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-[#3b6df6]"
               >
                 {item.label}
               </a>

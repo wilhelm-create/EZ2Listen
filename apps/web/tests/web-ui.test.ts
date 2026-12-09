@@ -101,8 +101,8 @@ describe('SEO & GEO routes (llms.txt, robots.ts, sitemap.ts)', () => {
     expect(body).toContain('47591744');
     expect(body).toContain('J40/2298/2023');
     expect(body).toContain('contact@ez2listen.com');
-    expect(body).toContain('Mother Earth Radio');
-    expect(body).toContain('JB Radio-2');
+    expect(body).toContain('Rondo Classic Klasu Pro');
+    expect(body).toContain('FluxFM Berlin');
     expect(body).toContain('KEXP');
     expect(body).toContain('WQXR');
     expect(body).toContain('Dublab');
@@ -224,8 +224,8 @@ describe('EmbedPlayerWidget & ?stay= sanitization', () => {
   });
 });
 
-describe('WebPlayerShell positioning, Quick-Mode Pills, Install App Modal & Mobile Sleep Timer', () => {
-  it('renders hero positioning, 4 quick-mode pills, ?stay= welcome banner, Install App modal, mobile Sleep Timer, and SiteBrandFooter', () => {
+describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mobile Sleep Timer', () => {
+  it('renders categories first, opens stations when clicking a category, supports ?stay=, Install App modal, mobile Sleep Timer, and SiteBrandFooter', () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ stations: [] }), {
@@ -245,22 +245,32 @@ describe('WebPlayerShell positioning, Quick-Mode Pills, Install App Modal & Mobi
         React.createElement(WebPlayerShell, {
           initialStations,
           initialStayName: 'Serene Studio',
-          initialPreset: 'sleep',
         }),
       );
 
       const text = container.textContent ?? '';
-      expect(text).toContain('Zero-Ad World Radio & Travel Soundscapes — Free for Everyone');
-      expect(text).toContain('Sleep & Stay Shield');
-      expect(text).toContain('Zero-Ad Hi-Fi & FLAC');
-      expect(text).toContain('Focus & Nomad Work');
-      expect(text).toContain('World & Local (RO)');
+      expect(text).toContain('Zero-ad world stations & offline sleep soundscapes');
+      expect(text).toContain('Browse by Category');
+      expect(text).toContain('Chill & Lo-Fi');
+      expect(text).toContain('Sleep & Rain');
+      expect(text).toContain('Jazz & Lounge');
       expect(text).toContain('Welcome, guest of Serene Studio');
       expect(text).toContain('Built & sponsored by EZ2Stay');
       expect(text).toContain('Open Source (Apache-2.0)');
       expect(text).not.toMatch(FORBIDDEN_ADDRESS_REGEX);
       expect(text).not.toMatch(FORBIDDEN_PRICE_POINTS_REGEX);
       expect(text).not.toMatch(FORBIDDEN_YOURADIO_REGEX);
+
+      // Category-first: clicking "Jazz & Lounge" opens its stations
+      expect(screen.queryByRole('button', { name: /Categories/i })).toBeNull();
+      const jazzCategory = screen.getByRole('button', { name: /Jazz & Lounge/i });
+      fireEvent.click(jazzCategory);
+      expect(screen.getByRole('button', { name: /Categories/i })).toBeTruthy();
+      expect(screen.getByText('Radio Swiss Jazz')).toBeTruthy();
+
+      // Clicking "Categories" returns to the categories grid
+      fireEvent.click(screen.getByRole('button', { name: /Categories/i }));
+      expect(screen.getByText('Browse by Category')).toBeTruthy();
 
       // Mobile-visible Sleep Timer (parent wrapper must not have "hidden" class)
       const sleepSelect = screen.getByLabelText('Sleep Timer');
@@ -277,9 +287,7 @@ describe('WebPlayerShell positioning, Quick-Mode Pills, Install App Modal & Mobi
       Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
       fireEvent(window, new Event('offline'));
       expect(
-        screen.getByText(
-          /Offline \/ Airplane Mode — Procedural Travel & Sleep Soundscapes Active/i,
-        ),
+        screen.getByText(/Offline \/ Airplane Mode — Procedural Soundscapes Active/i),
       ).toBeTruthy();
       Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     } finally {
@@ -329,8 +337,8 @@ describe('PWA assets & Next.js CSP headers', () => {
       icons: { src: string; type: string }[];
     };
     expect(manifest.display).toBe('standalone');
-    expect(manifest.background_color).toBe('#020617');
-    expect(manifest.theme_color).toBe('#020617');
+    expect(manifest.background_color).toBe('#f6f8fd');
+    expect(manifest.theme_color).toBe('#eef2ff');
     expect(manifest.icons.some((i) => i.src === '/icons/icon-192.png' && i.type === 'image/png')).toBe(
       true,
     );

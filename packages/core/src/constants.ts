@@ -240,23 +240,23 @@ export const PROVIDER_METADATA: Record<
     description: 'High-bitrate Synthwave, Chillsynth, Vaporwave, and Lo-Fi streams with zero ads.',
     website: 'https://nightride.fm',
   },
-  motherearth: {
-    id: 'motherearth',
-    name: 'Mother Earth Radio',
-    badge: 'Hi-Res FLAC · 0% Ads',
+  rondo: {
+    id: 'rondo',
+    name: 'Rondo Classic Klasu Pro',
+    badge: 'FLAC Lossless · 0% Ads',
     defaultAdFreeTier: 'verified_zero_ads',
     desktopOnly: false,
-    description: 'Audiophile German independent radio in Hi-Res FLAC and AAC — 4 curated channels with zero ads.',
-    website: 'https://motherearthradio.de',
+    description: 'Finnish lossless FLAC classical & baroque music channels — 0% commercials.',
+    website: 'https://rondo.fi',
   },
-  jbradio2: {
-    id: 'jbradio2',
-    name: 'JB Radio-2',
-    badge: 'FLAC & AAC 320k · 0% Talk',
+  fluxfm: {
+    id: 'fluxfm',
+    name: 'FluxFM Curated Streams',
+    badge: '320k Pure Music · 0% Ads',
     defaultAdFreeTier: 'verified_zero_ads',
     desktopOnly: false,
-    description: 'Canadian audiophile eclectic station in lossless FLAC and 320k AAC with zero ads and zero talk.',
-    website: 'https://jb-radio.net',
+    description: 'Berlin curated genre streams (Chillhop, Lo-Fi, Jazz, Neo-Klassik) at 320 kbps — 0% ads.',
+    website: 'https://www.fluxfm.de',
   },
   kexp: {
     id: 'kexp',
@@ -336,8 +336,8 @@ export const SOUNDSCAPE_CONFIGS: readonly SoundscapeConfig[] = [
     name: 'Ocean Waves',
     description: 'Slow rhythmic coastal surf synthesized in real time for deep relaxation.',
     tags: ['sleep', 'ocean', 'calm', 'lobby-safe', 'procedural'],
-    accentPrimary: '#06B6D4',
-    accentSecondary: '#155E75',
+    accentPrimary: '#38BDF8',
+    accentSecondary: '#1D4ED8',
   },
   {
     id: 'warm-fireplace',
@@ -376,8 +376,8 @@ export const SOUNDSCAPE_CONFIGS: readonly SoundscapeConfig[] = [
     name: 'Alpine Creek & Breeze (Cabin & Glamping)',
     description: 'Modulated bandpass alpine water flow layered with a gentle mountain breeze for cabins and glamping.',
     tags: ['sleep', 'travel', 'nature', 'chill', 'lobby-safe', 'procedural'],
-    accentPrimary: '#22D3EE',
-    accentSecondary: '#164E63',
+    accentPrimary: '#818CF8',
+    accentSecondary: '#312E81',
   },
 ] as const;
 
