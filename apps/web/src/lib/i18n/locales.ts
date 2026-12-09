@@ -18,7 +18,7 @@ export const ALL_TARGET_LOCALES = [
 
 export type TargetLocale = (typeof ALL_TARGET_LOCALES)[number];
 
-export const LOCALES = ['en', 'ro'] as const;
+export const LOCALES = ['en', 'ro', 'es'] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
@@ -52,6 +52,13 @@ export const LOCALE_META: Record<Locale, LocaleMeta> = {
     shortLabel: 'RO',
     intlTag: 'ro-RO',
     ogLocale: 'ro_RO',
+  },
+  es: {
+    code: 'es',
+    nativeName: 'Español',
+    shortLabel: 'ES',
+    intlTag: 'es-ES',
+    ogLocale: 'es_ES',
   },
 };
 

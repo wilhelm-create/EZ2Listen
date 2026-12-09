@@ -1,0 +1,731 @@
+import type { SiteDictionary } from '../types';
+
+export const ES_DICTIONARY: SiteDictionary = {
+  meta: {
+    siteTitleDefault: 'EZ2Listen — Radio mundial sin anuncios y paisajes sonoros para dormir',
+    siteTitleTemplate: '%s | EZ2Listen',
+    siteDescription:
+      'Radio mundial minimalista sin anuncios, emisoras FLAC sin pérdida y paisajes sonoros sin conexión para viajar y dormir — gratis para todos en iOS, Android, macOS y Windows 11.',
+    ogTitle: 'EZ2Listen — Radio mundial sin anuncios y paisajes sonoros para dormir',
+    ogDescription:
+      'Radio mundial minimalista sin anuncios, emisoras FLAC sin pérdida y paisajes sonoros 100 % sin conexión para viajar y dormir — gratis y de código abierto.',
+    twitterTitle: 'EZ2Listen — Radio mundial sin anuncios y paisajes sonoros para dormir',
+    twitterDescription:
+      'Radio mundial minimalista sin anuncios y paisajes sonoros sin conexión para viajar y dormir — gratis y de código abierto.',
+    downloadTitle: 'Descargar e instalar EZ2Listen — PWA para iOS, Android, macOS y estudio Windows 11',
+    downloadDescription:
+      'Instala EZ2Listen como PWA sin conexión en 1 clic en iOS, Android y macOS, o descarga el estudio nativo de código abierto para Windows 11 (EZ2Listen.exe) con radio mundial FLAC, StreamProxy en 127.0.0.1, ecualizador universal de 10 bandas, DVR en directo de 5 min y exportación para OBS.',
+    privacyTitle: 'Privacidad y aviso legal — EZ2Listen',
+    privacyDescription:
+      'Política de privacidad, detalles de almacenamiento local primero, integración integrada en guías de EZ2Stay e información legal del operador de EZ2Listen.',
+    embedTitle: 'Reproductor integrado EZ2Listen',
+    embedDescription:
+      'Reproductor integrable de radio sin anuncios y paisajes sonoros procedurales libres de derechos.',
+  },
+  common: {
+    switchToLight: 'Cambiar a modo claro',
+    switchToDark: 'Cambiar a modo oscuro',
+    backToRadio: 'Volver a la radio',
+    navPrivacy: 'Privacidad',
+    navDownload: 'Descargar',
+    languageLabel: 'Idioma',
+    selectLanguage: 'Seleccionar idioma',
+    close: 'Cerrar',
+    play: 'Reproducir',
+    pause: 'Pausar',
+    mute: 'Silenciar',
+    unmute: 'Activar sonido',
+    stationSingular: 'emisora',
+    stationPlural: 'emisoras',
+    liveStationSingular: 'emisora en directo',
+    liveStationPlural: 'emisoras en directo',
+    trackSingular: 'canción',
+    trackPlural: 'canciones',
+    matchSingular: 'coincidencia',
+    matchPlural: 'coincidencias',
+    activeBadge: 'Activo',
+  },
+  player: {
+    sleepOff: 'Temporizador: desactivado',
+    sleepMinutesTemplate: '{minutes} min',
+    sleepTimerAria: 'Temporizador de apagado',
+    searchPlaceholder: 'Buscar emisoras, géneros o bandas...',
+    searchAria: 'Buscar emisoras, géneros o bandas',
+    openEqualizerAria: 'Abrir ecualizador de 10 bandas',
+    openLikedSongsAria: 'Abrir canciones favoritas',
+    accountSignedInAria: 'Cuenta: {email}',
+    accountSignedInTitle: 'Sincronizado con {email}',
+    signInAndSync: 'Iniciar sesión y sincronizar',
+    signInShort: 'Iniciar sesión',
+    installApp: 'Instalar app',
+    radioHeading: 'Radio',
+    radioSubtitle:
+      'Emisoras mundiales sin anuncios y paisajes sonoros sin conexión para dormir — gratis para todos.',
+    offlineBadge: 'Sin conexión / Modo avión — Paisajes sonoros procedurales activos',
+    stayWelcomePrefix: 'Te damos la bienvenida, huésped de',
+    stayWelcomeSuffix: '— Disfruta de audio gratuito y sin anuncios durante tu estancia.',
+    dismissWelcomeAria: 'Ocultar mensaje de bienvenida',
+    dockAria: 'Controles del reproductor de audio',
+    chooseCategoryPrompt: 'Elige una categoría para escuchar',
+    connecting: 'Conectando...',
+    dockIdleSubtitle: 'Radio mundial sin anuncios y paisajes sonoros sin conexión para dormir',
+    nextStation: 'Siguiente emisora',
+    saveStationToFavorites: 'Guardar emisora en favoritos',
+    removeStationFromFavorites: 'Quitar emisora de favoritos',
+    likeCurrentTrack: 'Añadir canción actual a favoritos',
+    shareCurrentTrack: 'Compartir canción actual',
+    volumeAria: 'Volumen',
+    eqTitle: 'Ecualizador de 10 bandas',
+    eqDspActive: 'DSP de 10 bandas activo en la transmisión actual',
+    eqDspSupported: 'Activo en paisajes sonoros y transmisiones CORS',
+    eqCloseAria: 'Cerrar ecualizador',
+    eqPresetLabel: 'Preajuste de estudio',
+    eqBandGainAria: 'Ganancia de {hz} Hz',
+    eqPresets: {
+      flat: 'Plano (Referencia)',
+      'vocal-clarity': 'Claridad vocal',
+      'warm-bass': 'Graves cálidos',
+      'late-night': 'Noche tranquila',
+      'jazz-club': 'Club de jazz',
+      'classical-hall': 'Sala clásica',
+      electronic: 'Electrónica',
+      'rock-punch': 'Impacto rock',
+      'podcast-voice': 'Pódcast y voz',
+      'audiophile-v': 'Curva V audiófila',
+    },
+    manualAdSkipReason: 'Salto manual de anuncio',
+    commercialBreakReason: 'Pausa comercial detectada',
+  },
+  browser: {
+    stationBrowserAria: 'Explorador de emisoras',
+    radioCategoriesAria: 'Categorías de radio',
+    radioCategoriesListAria: 'Categorías de radio',
+    categoriesTablistAria: 'Categorías',
+    subtitleFlacLossless: '{brand} · FLAC sin pérdida',
+    subtitleOfflineSoundscape: 'Paisaje sonoro sin conexión · 0 MB',
+    subtitleZeroTalk: '{brand} · 0 % locución',
+    subtitleLiveStream: 'Transmisión en directo',
+    yourFavoriteStations: 'Tus emisoras favoritas',
+    savedCount: '{count} guardadas',
+    playingNow: 'Reproduciendo ahora',
+    unpinStationAria: 'Desfijar {name}',
+    pinStationAria: 'Fijar {name}',
+    removeFromFavoritesTitle: 'Quitar de favoritos',
+    saveToFavoritesTitle: 'Guardar en favoritos',
+    unpinStationTitle: 'Desfijar emisora',
+    pinStationTitle: 'Fijar emisora',
+    featuredLive: 'Destacadas en directo',
+    statusLive: 'En directo',
+    statusListen: 'Escuchar',
+    browseByCategory: 'Explorar por categoría',
+    loadingLocalStations: 'Cargando emisoras locales...',
+    backToCategories: 'Categorías',
+    localRadioFallback: 'Radio local',
+    discoveringLocalStations: 'Buscando emisoras populares en {country}...',
+    popularStationsSummary: 'Populares: {count} {stationWord} · {source}',
+    selectedCountrySource: 'País seleccionado',
+    yourLocationSource: 'Tu ubicación',
+    discoveringLiveCategory: 'Buscando emisoras en directo de {category}...',
+    searchResultsTitle: 'Resultados de búsqueda',
+    searchingGlobalDirectory: 'Buscando en el directorio global ({count} encontradas)...',
+    searchingIndicator: 'Buscando...',
+    emptyLocalTitle: 'No se encontraron emisoras locales en directo para {country}.',
+    emptyLocalHint: 'Prueba a elegir otro país arriba o explorar otra categoría.',
+    emptySearchTitle: 'No hay emisoras en directo que coincidan.',
+    emptySearchHint:
+      'Prueba con otro nombre de emisora, género o banda, o vuelve a todas las categorías.',
+    browseGenreLabel: 'Explorar género:',
+    bandMatchAria: 'Coincidencia de banda: {name}',
+    artistMatchGenre: 'Coincidencia de artista · {genre}',
+    directArtistRadio: 'Radio directa del artista y emisoras de {genre}',
+    liveSimilarMusic: 'Emisoras en directo de {genre} con música similar',
+    browseCategoryButton: 'Explorar {category}',
+    stopPreviewAria: 'Detener vista previa de {title}',
+    previewTrackAria: 'Escuchar vista previa de {title}',
+    albumsHeading: 'Álbumes',
+    appleMusicLabel: 'Apple Music',
+    openAlbumAria: 'Abrir álbum {title}',
+    moreGenresButton: 'Más géneros',
+    moreGenreActivePrefix: 'Más: {title}',
+    moreGenresModalAria: 'Más géneros musicales',
+    moreGenresSubtitle: '{count} géneros musicales globales · directorio de radio en directo',
+    closeGenresAria: 'Cerrar géneros',
+    searchGenresPlaceholder: 'Buscar géneros — Tango, Salsa, Blues, años 80...',
+    filterGenresAria: 'Filtrar géneros',
+    clearGenreFilterAria: 'Borrar filtro de géneros',
+    genreGroupsAria: 'Grupos de géneros',
+    allGroups: 'Todos',
+    noGenreMatches: 'Ningún género coincide con',
+    noGenreMatchesHint: 'Busca en su lugar emisoras de radio en directo y bandas de todo el mundo.',
+    searchLiveStationsFor: 'Buscar emisoras en directo y bandas para',
+    moreGenresFooterTip:
+      '¿Buscas una emisora concreta? Usa la barra de búsqueda superior para descubrir radio en directo de todo el mundo.',
+  },
+  categories: {
+    primary: {
+      'chill-lofi': {
+        title: 'Chill y Lo-Fi',
+        subtitle: 'Ritmos suaves, chillhop y bases relajadas',
+      },
+      'sleep-rain': {
+        title: 'Sueño y lluvia',
+        subtitle: 'Ruido marrón y rosa, lluvia y calma',
+      },
+      'jazz-lounge': {
+        title: 'Jazz y Lounge',
+        subtitle: 'Puro jazz suizo, FIP y soul',
+      },
+      'classical-piano': {
+        title: 'Clásica y piano',
+        subtitle: 'Cuerdas FLAC, WQXR y neoclásica',
+      },
+      'travel-flight': {
+        title: 'Viajes y vuelos',
+        subtitle: 'Cabina sin conexión, arroyo y concentración',
+      },
+      'indie-rock': {
+        title: 'Indie y Rock',
+        subtitle: 'Radio Paradise FLAC, KEXP y FIP',
+      },
+      'electronic-synth': {
+        title: 'Electrónica y Synth',
+        subtitle: 'FIP Electro, Nightride y NTS',
+      },
+      'world-pop': {
+        title: 'Mundo, Soul y Pop',
+        subtitle: 'Ritmos globales, FIP, dublab y Swiss Pop',
+      },
+      'local-radio': {
+        title: 'Radio local',
+        subtitle: 'Emisoras populares en tu país',
+      },
+    },
+    moreGroups: {
+      'Latin & Dance': 'Latina y baile',
+      'Roots, Soul & Rhythm': 'Raíces, Soul y ritmo',
+      'Rock, Metal & Folk': 'Rock, Metal y Folk',
+      'Electronic & Club': 'Electrónica y club',
+      'Classical, Stage & Vocal': 'Clásica, escena y vocal',
+      'Decades & Global': 'Décadas y mundo',
+    },
+    moreGenres: {
+      tango: {
+        title: 'Tango',
+        subtitle: 'Tango argentino, milonga y emisoras de bandoneón',
+      },
+      salsa: {
+        title: 'Salsa',
+        subtitle: 'Salsa, son cubano y percusión tropical',
+      },
+      'bossa-nova': {
+        title: 'Bossa Nova',
+        subtitle: 'Bossa nova carioca, samba jazz y MPB',
+      },
+      latin: {
+        title: 'Latina y Bachata',
+        subtitle: 'Bachata, merengue, cumbia y ritmos latinos',
+      },
+      flamenco: {
+        title: 'Flamenco',
+        subtitle: 'Guitarra española, cante jondo y sevillanas',
+      },
+      reggaeton: {
+        title: 'Reggaeton',
+        subtitle: 'Urbano, reggaeton y club latino',
+      },
+      blues: {
+        title: 'Blues',
+        subtitle: 'Blues del Delta, Chicago, eléctrico y acústico',
+      },
+      soul: {
+        title: 'Soul',
+        subtitle: 'Motown clásico, neo-soul y deep soul',
+      },
+      funk: {
+        title: 'Funk',
+        subtitle: 'Funk de los 70, boogie y grooves clásicos',
+      },
+      rnb: {
+        title: 'R&B',
+        subtitle: 'R&B contemporáneo, voces suaves y R&B de los 90',
+      },
+      reggae: {
+        title: 'Reggae y Dub',
+        subtitle: 'Roots reggae, dub y sound system jamaicano',
+      },
+      'hip-hop': {
+        title: 'Hip-Hop',
+        subtitle: 'Boom bap, bases underground y clásicos del rap',
+      },
+      afrobeat: {
+        title: 'Afrobeat',
+        subtitle: 'Afrobeats, highlife y ritmos africanos',
+      },
+      'classic-rock': {
+        title: 'Rock clásico',
+        subtitle: 'Rock de álbum de los 60 a los 80 e himnos de guitarra',
+      },
+      metal: {
+        title: 'Metal',
+        subtitle: 'Heavy metal, progresivo, doom y sinfónico',
+      },
+      punk: {
+        title: 'Punk',
+        subtitle: 'Punk clásico, post-punk y garage',
+      },
+      country: {
+        title: 'Country y Americana',
+        subtitle: 'Outlaw country, bluegrass y Americana',
+      },
+      folk: {
+        title: 'Folk y acústica',
+        subtitle: 'Cantautores, música acústica y folk tradicional',
+      },
+      celtic: {
+        title: 'Celta',
+        subtitle: 'Música tradicional irlandesa, escocesa y bretona',
+      },
+      house: {
+        title: 'House',
+        subtitle: 'Deep house, soulful house y club clásico',
+      },
+      techno: {
+        title: 'Techno',
+        subtitle: 'Minimal y techno underground de Detroit y Berlín',
+      },
+      trance: {
+        title: 'Trance',
+        subtitle: 'Vocal trance, progresivo y uplifting',
+      },
+      'drum-and-bass': {
+        title: 'Drum & Bass',
+        subtitle: 'Liquid DnB, jungle y breakbeat',
+      },
+      ambient: {
+        title: 'Ambient',
+        subtitle: 'Space ambient, drone y atmósferas profundas',
+      },
+      disco: {
+        title: 'Disco y Nu-Disco',
+        subtitle: 'Disco de los 70, italo disco y Nu-Disco',
+      },
+      opera: {
+        title: 'Ópera',
+        subtitle: 'Arias, bel canto y repertorio vocal sinfónico',
+      },
+      baroque: {
+        title: 'Barroca',
+        subtitle: 'Bach, Vivaldi, clavecín y música antigua',
+      },
+      soundtracks: {
+        title: 'Bandas sonoras y videojuegos',
+        subtitle: 'Música de cine, anime y videojuegos',
+      },
+      chanson: {
+        title: 'Chanson y cabaret',
+        subtitle: 'Chanson francesa, café acústico y cabaret',
+      },
+      gospel: {
+        title: 'Góspel y coros',
+        subtitle: 'Coros góspel, espirituales y música sacra vocal',
+      },
+      '60s': {
+        title: 'Clásicos de los 60',
+        subtitle: 'Rock & roll de los sesenta, beat y Motown',
+      },
+      '70s': {
+        title: 'Clásicos de los 70',
+        subtitle: 'Rock, soul, disco y éxitos suaves de los setenta',
+      },
+      '80s': {
+        title: 'Éxitos de los 80 y Wave',
+        subtitle: 'Synth-pop de los ochenta, new wave y retro',
+      },
+      '90s': {
+        title: 'Recuerdos de los 90',
+        subtitle: 'Grunge de los noventa, eurodance y R&B',
+      },
+      kpop: {
+        title: 'K-Pop y J-Pop',
+        subtitle: 'Pop coreano, city pop japonés y J-Rock',
+      },
+      bollywood: {
+        title: 'Bollywood e India',
+        subtitle: 'Música de cine hindi, sitar clásico y ghazals',
+      },
+      arabic: {
+        title: 'Árabe y oriental',
+        subtitle: 'Tarab, laúd, raï y melodías de Oriente Medio',
+      },
+      greek: {
+        title: 'Griega y mediterránea',
+        subtitle: 'Laiko, rebético y sonidos del mar Egeo',
+      },
+      meditation: {
+        title: 'Meditación y yoga',
+        subtitle: 'Atención plena, cuencos tibetanos y paisajes zen',
+      },
+    },
+    soundscapes: {
+      'brown-noise': {
+        name: 'Ruido marrón (Escudo de sueño para dormitorio)',
+        description:
+          'Ruido profundo y cálido de baja frecuencia diseñado para enmascarar sonidos de habitaciones y pasillos.',
+      },
+      'soft-rain': {
+        name: 'Lluvia suave',
+        description:
+          'Textura delicada de lluvia filtrada con sutiles variaciones naturales para descansar y leer.',
+      },
+      'ocean-waves': {
+        name: 'Olas del océano',
+        description:
+          'Oleaje costero lento y rítmico sintetizado en tiempo real para una relajación profunda.',
+      },
+      'warm-fireplace': {
+        name: 'Chimenea cálida',
+        description:
+          'Murmullo acogedor del fuego con suaves chasquidos aleatorios para un ambiente nocturno.',
+      },
+      'binaural-40hz': {
+        name: 'Enfoque binaural de 40 Hz',
+        description:
+          'Sutil portadora binaural en banda gamma sobre aire suave para sesiones de trabajo profundo.',
+      },
+      'pink-noise': {
+        name: 'Ruido rosa (Equilibrio para hotel y sueño ligero)',
+        description:
+          'Ruido 1/f equilibrado con filtro cálido paso bajo diseñado para habitaciones de hotel y sueño ligero.',
+      },
+      'cabin-flight': {
+        name: 'Cabina de avión (Enfoque y sueño en vuelo)',
+        description:
+          'Suave filtro de zumbido de cabina en baja frecuencia que atenúa voces, avisos y turbulencias.',
+      },
+      'mountain-creek': {
+        name: 'Arroyo alpino y brisa (Cabaña y glamping)',
+        description:
+          'Flujo de agua alpina con filtro paso banda modulado y suave brisa de montaña para cabañas y glamping.',
+      },
+    },
+  },
+  countryPicker: {
+    triggerAria: 'Elegir país para la radio local',
+    modalTitle: 'País de radio local',
+    modalSubtitle: 'Detectado automáticamente por tu ubicación o elige cualquier país manualmente',
+    closeAria: 'Cerrar selector de país',
+    autoDetect: 'Detectar mi ubicación automáticamente',
+    autoDetectWithCountry: 'Detectar mi ubicación automáticamente · {flag} {country}',
+    searchPlaceholder: 'Buscar países — España, México, Alemania, Japón...',
+    searchAria: 'Buscar países',
+    clearFilterAria: 'Borrar filtro de país',
+    regionsAria: 'Regiones',
+    allRegions: 'Todas',
+    regions: {
+      Europe: 'Europa',
+      Americas: 'América',
+      'Asia & Pacific': 'Asia y Pacífico',
+      'Middle East & Africa': 'Oriente Medio y África',
+    },
+    noCountryMatchesPrefix: 'Ningún país coincide con',
+    noCountryMatchesHint:
+      'Prueba a buscar por el nombre completo del país o por su código de 2 letras (p. ej. ES, MX, DE).',
+  },
+  likedDrawer: {
+    title: 'Canciones favoritas',
+    savedLocally: '{count} {trackWord} en almacenamiento local',
+    closeAria: 'Cerrar panel de canciones favoritas',
+    searchPlaceholder: 'Buscar canciones favoritas...',
+    exportLabel: 'Exportar:',
+    emptyTitle: 'Aún no tienes canciones favoritas',
+    noMatchesTitle: 'No hay canciones que coincidan',
+    emptyHint: 'Toca el botón del corazón en el reproductor para guardar canciones mientras escuchas.',
+    removeSongAria: 'Quitar {title}',
+    stopPreview: 'Detener vista previa',
+    preview30s: 'Vista previa de 30 s',
+  },
+  shareModal: {
+    dialogAria: 'Compartir lo que está sonando',
+    title: 'Compartir tarjeta de reproducción',
+    closeAria: 'Cerrar ventana para compartir',
+    copyPng: 'Copiar PNG',
+    pngCopied: 'PNG copiado',
+    textCopied: 'Texto copiado',
+    downloadPng: 'Descargar PNG',
+    shareDirectlyVia: 'Compartir directamente mediante',
+  },
+  installModal: {
+    triggerNative: 'Instalar PWA web / móvil en 1 clic',
+    triggerFallback: 'Instalar PWA (iOS · Android · macOS)',
+    dialogAria: 'Instalar la app EZ2Listen',
+    title: 'Instalar la app EZ2Listen',
+    subtitle: 'PWA gratuita · Funciona sin conexión en vuelos',
+    closeAria: 'Cerrar ventana de instalación',
+    description:
+      'Añade EZ2Listen a tu pantalla de inicio o escritorio para abrirlo al instante a pantalla completa, con controles de reproducción en la pantalla de bloqueo y paisajes sonoros 100 % sin conexión en modo avión.',
+    installedBanner: '¡EZ2Listen se ha instalado! Ya puedes abrirlo desde tu pantalla de inicio.',
+    oneTapTitle: 'Instalación directa en 1 toque disponible',
+    oneTapDesc:
+      'Compatible con Chrome, Edge, Brave y Android. Se instala de forma limpia sin pasar por tiendas de apps.',
+    openingPrompt: 'Abriendo aviso de instalación...',
+    installNow: 'Instalar app ahora',
+    iosTitle: 'iPhone y iPad (Safari — 2 pasos rápidos)',
+    iosStep1Prefix: 'Toca el botón',
+    iosStep1Share: 'Compartir',
+    iosStep1Suffix: 'en la barra de herramientas de Safari.',
+    iosStep2Prefix: 'Desplázate y toca',
+    iosStep2AddToHome: 'Añadir a la pantalla de inicio',
+    iosStep2Middle: ', luego toca',
+    iosStep2Add: 'Añadir',
+    iosStep2Suffix: '.',
+    otherBrowsersTitle: 'Android, macOS, Chrome, Edge y Brave',
+    otherBrowsersDescPrefix: 'Abre el menú del navegador (',
+    otherBrowsersDescMiddle1: 'o el icono de la barra de direcciones) y selecciona',
+    otherBrowsersInstallApp: 'Instalar aplicación',
+    otherBrowsersDescOr: 'o',
+    otherBrowsersAddToHome: 'Añadir a la pantalla de inicio',
+    otherBrowsersDescSuffix: '.',
+    offlineSoundscapesIncluded: '8 paisajes sonoros sin conexión incluidos',
+    windowsStudioLink: 'Estudio nativo para Windows 11 (.exe)',
+  },
+  accountModal: {
+    dialogAria: 'Cuenta y sincronización con Google Drive',
+    title: 'Sincronización personal',
+    subtitle: 'Datos de app en Google Drive · Sin base de datos en servidor',
+    closeAria: 'Cerrar ventana de cuenta',
+    dismissAuthNoticeAria: 'Ocultar aviso de autenticación',
+    favoriteStationsLabel: 'Emisoras favoritas',
+    likedSongsLabel: 'Canciones favoritas',
+    checkingSession: 'Comprobando sesión de Google...',
+    statusSyncing: 'Sincronizando',
+    statusOffline: 'Sin conexión',
+    statusError: 'Error',
+    statusSynced: 'Sincronizado',
+    statusSyncedAt: 'Sincronizado {time}',
+    syncNow: 'Sincronizar ahora',
+    signOut: 'Cerrar sesión',
+    signingOut: 'Cerrando sesión...',
+    signedOutHeading: 'Sincroniza tus favoritos gratis en todos tus dispositivos',
+    signedOutBodyPrefix:
+      'Tus emisoras fijadas, canciones favoritas y ajustes del ecualizador se guardan en la carpeta privada',
+    signedOutBodySuffix:
+      ', dentro de tu Google Drive personal. EZ2Listen no puede ver ningún otro archivo de Drive y no almacena datos de usuario en sus servidores.',
+    continueWithGoogle: 'Continuar con Google',
+    notConfiguredBanner:
+      'El inicio de sesión con Google aún no está configurado en este servidor. Tus favoritos se guardan localmente en este navegador y puedes transferirlos en cualquier momento mediante la copia de seguridad JSON de abajo.',
+    localBackupTitle: 'Archivo de copia de seguridad local',
+    exportBackup: 'Exportar copia (.json)',
+    importBackup: 'Importar copia (.json)',
+    importBackupInputAria: 'Importar archivo JSON de copia de seguridad',
+    backupMergedOk: 'Copia de seguridad combinada correctamente con tus emisoras y canciones favoritas.',
+    backupImportFallbackError: 'No se pudo importar el archivo de copia de seguridad.',
+    backupReadError: 'No se pudo leer el archivo seleccionado.',
+    authErrors: {
+      not_configured:
+        'El inicio de sesión con Google aún no está configurado en este servidor. Puedes seguir usando favoritos locales y copias JSON.',
+      cancelled: 'Se canceló el inicio de sesión con Google.',
+      invalid_state: 'La verificación de inicio de sesión ha caducado. Vuelve a intentarlo.',
+      oauth_failed: 'No se pudo completar el inicio de sesión con Google. Inténtalo de nuevo.',
+      default: 'Error al iniciar sesión con Google. Inténtalo de nuevo.',
+    },
+    syncErrors: {
+      sessionExpired: 'Tu sesión de Google ha caducado. Inicia sesión de nuevo.',
+      unableToSync:
+        'No se puede sincronizar con Google Drive ahora mismo. Los cambios locales siguen a salvo.',
+      cloudSaveFailed: 'Error al guardar en la nube. Se volverá a intentar automáticamente.',
+      invalidJson: 'El archivo seleccionado no es un JSON válido.',
+      invalidFormat: 'El archivo no coincide con el formato de copia de seguridad de EZ2Listen.',
+      importedLocalUploadFailed: 'Importado localmente, pero falló la subida a Google Drive.',
+    },
+  },
+  footer: {
+    sectionAria: 'Acerca de EZ2Listen y EZ2Stay',
+    builtAndSponsoredBy: 'Creado y patrocinado por',
+    ez2stayTagline:
+      '— plataforma gratuita de alojamientos y huéspedes para hostales, apartamentos, cabañas, hoteles, glamping y estancias en todo el mundo.',
+    hostCta:
+      '¿Gestionas un alojamiento? Ofrece audio gratis sin anuncios y una guía digital inteligente a tus huéspedes →',
+    openSourceLabel: 'Código abierto (Apache-2.0)',
+    footerNavAria: 'Navegación del pie de página',
+    navRadio: 'Radio',
+    navInstall: 'Instalar',
+    navPrivacy: 'Privacidad y legal',
+  },
+  downloadPage: {
+    heroBadge: 'PWA PARA iOS · ANDROID · macOS Y ESTUDIO NATIVO WINDOWS 11',
+    heroTitle: 'Escucha en todas partes — Gratis y de código abierto',
+    heroDescPart1:
+      'Instala EZ2Listen en 1 clic en iOS, Android o macOS para disfrutar de paisajes sonoros de viaje sin conexión en modo avión y controles en la pantalla de bloqueo — o ejecuta',
+    heroDescPart2: 'en Windows 11 con',
+    heroDescPart3:
+      'StreamProxy local, ecualizador universal de 10 bandas, DVR en directo de 5 minutos y grabación pre-roll de 30 segundos.',
+    downloadWinCta: 'Descargar EZ2Listen v1.2.0 (Windows 11 x64)',
+    openWebRadio: 'Abrir radio web',
+    platformsAria: 'Plataformas móviles y PWA web',
+    iosBadge: 'iOS y iPadOS',
+    iosTitle: 'PWA para iPhone y iPad',
+    iosDescPrefix: 'Abre',
+    iosDescInSafari: 'en Safari, toca',
+    iosDescShare: 'Compartir',
+    iosDescAddToHome: 'Añadir a la pantalla de inicio',
+    iosDescSuffix:
+      '. Incluye modo independiente a pantalla completa, controles MediaSession en la pantalla de bloqueo y 8 paisajes sonoros sin conexión para modo avión.',
+    androidBadge: 'Android en 1 toque',
+    androidTitle: 'Android Chrome / Brave / Edge',
+    androidDescPrefix: 'Instálalo en un solo toque con',
+    androidDescInstallApp: 'Instalar aplicación',
+    androidDescSuffix:
+      '— sin necesidad de cuenta de Play Store. Mantiene los paisajes sonoros procedurales para dormir y volar en caché local para vuelos sin datos.',
+    desktopWebBadge: 'macOS · Linux · Web',
+    desktopWebTitle: 'App web para macOS y escritorio',
+    desktopWebDesc:
+      'Ejecútalo directamente en cualquier navegador moderno o instálalo como ventana PWA acoplable en macOS (Safari, Chrome, Arc, Brave, Edge) con transmisión FLAC sin pérdida y ecualizador de 10 bandas.',
+    packagesHeading: 'Estudio nativo para Windows 11 v1.2.0 (EZ2Listen.exe)',
+    packagesSubtitle:
+      'Sin cuentas en la nube. Todos los ajustes, canciones favoritas, transmisiones personalizadas y grabaciones DVR permanecen 100 % locales en tu PC.',
+    verifySha256: 'Verificar SHA256SUMS.txt',
+    installerTitle: 'Instalador de Windows (NSIS Setup)',
+    installerBadge: 'Recomendado',
+    installerDesc:
+      'Instalador estándar para Windows 11 x64 con acceso directo en el menú Inicio, integración en la bandeja del sistema e inicio opcional con sesión.',
+    installerCta: 'Descargar instalador (.exe)',
+    portableTitle: 'Ejecutable portátil',
+    portableBadge: 'Sin instalación',
+    portableDesc:
+      'Un único ejecutable autónomo que se abre directamente desde cualquier carpeta o unidad USB sin modificar archivos del sistema.',
+    portableCta: 'Descargar portátil (.exe)',
+    ossAria: 'Auditabilidad de código abierto',
+    ossBadge: 'APACHE-2.0 · CERO TELEMETRÍA',
+    ossTitle: '100 % código abierto en GitHub (wilhelm-create/EZ2Listen)',
+    ossDescPrefix:
+      'No confíes en binarios de escritorio de caja negra. Cada línea de la PWA web, los proveedores principales sin anuncios, los paisajes sonoros procedurales de Web Audio y el estudio de Electron para Windows 11 es pública, auditable y compilada en flujos reproducibles de GitHub Actions con sumas de verificación publicadas en',
+    ossDescSuffix: 'para comprobación criptográfica.',
+    ossCta: 'Inspeccionar código en GitHub',
+    featuresAria: 'Funciones del estudio para Windows 11',
+    features: {
+      micaUi: {
+        title: 'Interfaz Mica de Windows 11 y minirreproductor',
+        description:
+          'Estética nativa de escritorio translúcido sin bordes con tinte dinámico de portada, minirreproductor flotante siempre visible y arranque instantáneo.',
+        badge: 'Nativo Win11',
+      },
+      streamProxy: {
+        title: 'StreamProxy local 127.0.0.1',
+        description:
+          'Las transmisiones pasan por un proxy loopback estrictamente local en tu equipo, habilitando DSP de Web Audio sin CORS y demultiplexación exacta de metadatos ICY.',
+        badge: 'Solo loopback',
+      },
+      hiResFlac: {
+        title: 'FLAC alta resolución y directorio mundial sin anuncios',
+        description:
+          'Transmisiones FLAC sin pérdida y AAC de Radio Paradise, Rondo Classic, FluxFM 320k, SomaFM, FIP, Radio Swiss, KEXP, WQXR, Dublab, NTS, Nightride, además de Radio Browser y URL personalizadas.',
+        badge: 'FLAC sin pérdida',
+      },
+      parametricEq: {
+        title: 'Ecualizador paramétrico universal de 10 bandas',
+        description:
+          'Ecualizador completo BiquadFilter de 32 Hz a 16 kHz con preajustes de estudio y sonoridad inteligente compatible con cualquier transmisión, incluidos Icecast y HLS.',
+        badge: 'DSP 10 bandas',
+      },
+      liveDvr: {
+        title: 'Rebobinado DVR en directo de 5 minutos',
+        description:
+          'El búfer circular local continuo te permite retroceder hasta 5 minutos en cualquier emisora en directo sin perderte nada.',
+        badge: 'Búfer 300 s',
+      },
+      clipRecorder: {
+        title: 'Grabador de clips pre-roll de 30 segundos',
+        description:
+          '¿Suena una gran canción? Pulsa Grabar y EZ2Listen guarda los 30 segundos anteriores del búfer DVR directamente en Music/EZ2Listen Recordings.',
+        badge: 'Pre-roll 30 s',
+      },
+      systemTray: {
+        title: 'Bandeja del sistema y atajos globales Ctrl+Alt+L',
+        description:
+          'Minimiza a la bandeja para escuchar todo el día. Pulsa Ctrl+Alt+L desde cualquier juego o app para guardar la canción actual con una notificación discreta de Windows.',
+        badge: 'Atajos globales',
+      },
+      obsExport: {
+        title: 'Exportación now-playing.txt para OBS Studio',
+        description:
+          'Escribe automáticamente la canción y el artista activos en un archivo local now-playing.txt para superposiciones de Twitch, YouTube y Discord.',
+        badge: 'Listo para creadores',
+      },
+    },
+  },
+  privacyPage: {
+    bindingLanguageNote:
+      'Nota: Esta traducción al español se ofrece únicamente por comodidad informativa. En caso de cualquier discrepancia o interpretación legal, prevalece la versión original en inglés de la Política de privacidad e información del operador.',
+    badge: 'ARQUITECTURA CENTRADA EN LA PRIVACIDAD',
+    heading: 'Política de privacidad e información del operador',
+    storageHeading: 'Almacenamiento local primero y sincronización opcional con Google Drive',
+    storageP1Part1:
+      'EZ2Listen no requiere cuenta de usuario y funciona sin rastreadores publicitarios de terceros. De forma predeterminada, tus canciones favoritas, emisoras fijadas, nivel de volumen y preferencias del ecualizador se almacenan exclusivamente en el',
+    storageP1Part2:
+      'de tu navegador (o localmente en disco en la aplicación de escritorio para Windows 11).',
+    storageP2Part1:
+      'Si decides iniciar sesión opcionalmente con Google para sincronizar tus favoritos entre dispositivos, EZ2Listen solicita únicamente tu perfil básico (',
+    storageP2Part2: ') y la carpeta oculta y privada de aplicaciones de Google Drive (',
+    storageP2Part3: ') para almacenar un único archivo',
+    storageP2Part4:
+      'dentro de tu propio Google Drive. EZ2Listen no puede acceder a ningún otro archivo de tu Google Drive, no almacena perfiles ni favoritos de usuarios en ninguna base de datos de servidor y mantiene tu sesión OAuth en una cookie cifrada',
+    storageP2Part5: 'segura.',
+    storageP3:
+      'Cuando reproduces una emisora de radio de terceros, tu navegador se conecta directamente al servidor HTTPS oficial de dicha emisora. Los paisajes sonoros procedurales para viajar y dormir (Ruido marrón, Ruido rosa, Cabina de avión, Arroyo alpino y brisa, Lluvia suave, Olas del océano, Chimenea cálida, Enfoque binaural de 40 Hz) se sintetizan 100 % localmente en tu navegador mediante Web Audio API sin solicitudes de red externas.',
+    hospitalityHeading: 'Alojamientos turísticos e integración en guías de ez2stay.com',
+    hospitalityP1Part1: 'La ruta del reproductor',
+    hospitalityP1Part2:
+      'puede integrarse en guías digitales para huéspedes de alojamientos turísticos, incluidos los establecimientos que utilizan',
+    hospitalityP1Part3:
+      '. La plataforma principal es gratuita sin necesidad de tarjeta de crédito y los reproductores integrados nunca reproducen audio automáticamente sin un clic explícito del huésped. No se comparte ningún dato personal de los huéspedes entre una guía integrada y EZ2Listen.',
+    streamsHeading: 'Transmisiones públicas de terceros y aviso',
+    streamsP1Part1:
+      'EZ2Listen actúa únicamente como reproductor técnico e índice: los navegadores se conectan directamente a las transmisiones públicas oficiales de origen, sin realojamiento ni proxy de audio en nuestros servidores. Las integraciones comerciales para recepciones (',
+    streamsP1Part2:
+      ') reproducen únicamente paisajes sonoros procedurales generados en el navegador. Cualquier titular de derechos u operador de emisora que desee retirar un enlace de directorio público indexado puede escribir a',
+    streamsP1Part3: '.',
+    operatorHeading: 'Identificación legal del operador',
+    legalEntityLabel: 'Entidad legal',
+    taxIdLabel: 'NIF / CIF (CUI)',
+    tradeRegisterLabel: 'Registro Mercantil (Reg. Com.)',
+    contactEmailLabel: 'Correo de contacto',
+  },
+  embed: {
+    tapToPlay: 'Toca para reproducir',
+    playing: 'Reproduciendo',
+    zeroAdsBadge: '0 % anuncios',
+    lobbySafeBadge: '100 % libre de derechos para recepciones',
+    welcomePrefix: 'Te damos la bienvenida, huésped de',
+    welcomeSuffix:
+      '— Disfruta de audio gratuito y sin anuncios para viajar y dormir durante tu estancia y en cada viaje.',
+    unmuteAria: 'Activar sonido',
+    muteAria: 'Silenciar',
+    pauseAudioAria: 'Pausar audio',
+    playAudioAria: 'Reproducir audio',
+    presetStationsAria: 'Emisoras preajustadas',
+    presets: {
+      sleep: {
+        label: 'Escudo de sueño para dormitorio',
+        description:
+          'Ruido marrón procedural, lluvia suave y tonos ambientales para dormir sin interrupciones.',
+      },
+      chill: {
+        label: 'Relax nocturno',
+        description: 'Ritmos suaves sin anuncios, downtempo y paisajes sonoros cálidos.',
+      },
+      jazz: {
+        label: 'Jazz para el café de la mañana',
+        description: 'Jazz puro sin anuncios de Radio Swiss Jazz y FIP Jazz.',
+      },
+      classical: {
+        label: 'Calma clásica',
+        description: 'Música clásica ininterrumpida sin anuncios ni locución.',
+      },
+      'lobby-safe': {
+        label: 'Apto para recepciones (100 % libre de derechos)',
+        description:
+          'Paisajes sonoros 100 % procedurales de Web Audio seguros para recepciones y espacios comerciales.',
+      },
+    },
+  },
+};
