@@ -28,6 +28,14 @@ if (process.env.ELECTRON_DISABLE_GPU === '1') {
   app.disableHardwareAcceleration();
 }
 
+const hasSingleInstanceLock = customUserData
+  ? true
+  : app.requestSingleInstanceLock();
+
+if (!hasSingleInstanceLock) {
+  app.quit();
+}
+
 interface AppRuntime {
   proxy: StreamProxyServer;
   windows: WindowsManager;
@@ -244,9 +252,15 @@ async function bootstrapDesktopApp(): Promise<void> {
   });
 }
 
-void app.whenReady().then(() => {
-  void bootstrapDesktopApp();
-});
+if (hasSingleInstanceLock) {
+  app.on('second-instance', () => {
+    runtime?.windows.showMainWindow();
+  });
+
+  void app.whenReady().then(() => {
+    void bootstrapDesktopApp();
+  });
+}
 
 app.on('before-quit', () => {
   cleanupRuntime();

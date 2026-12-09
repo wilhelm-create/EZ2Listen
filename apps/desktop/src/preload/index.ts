@@ -14,6 +14,7 @@ import type {
 const bridgeApi: EZ2ListenBridgeApi = {
   getStations: (options) => ipcRenderer.invoke(IPC_CHANNELS.GET_STATIONS, options),
   searchStations: (query, options) => ipcRenderer.invoke(IPC_CHANNELS.SEARCH_STATIONS, query, options),
+  searchArtist: (query) => ipcRenderer.invoke(IPC_CHANNELS.SEARCH_ARTIST, query),
   addCustomStation: (input) => ipcRenderer.invoke(IPC_CHANNELS.ADD_CUSTOM_STATION, input),
   removeCustomStation: (stationId) => ipcRenderer.invoke(IPC_CHANNELS.REMOVE_CUSTOM_STATION, stationId),
   getNowPlaying: (stationId) => ipcRenderer.invoke(IPC_CHANNELS.GET_NOW_PLAYING, stationId),

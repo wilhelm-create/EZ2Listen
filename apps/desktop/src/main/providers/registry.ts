@@ -14,6 +14,7 @@ import {
   getSomaFmFallbackStations,
   getSoundscapeStations,
   searchArtistDiscovery,
+  type ArtistDiscoveryMatch,
   type CustomStreamInput,
   type NowPlayingTrack,
   type ProviderId,
@@ -223,48 +224,65 @@ export class ProviderRegistry {
           this.fetchImpl,
         ).catch(() => []);
       } else {
-        const [byName, byTag] = await Promise.all([
+        const cleanQuery = query.trim();
+        const hasDirectLocalNameMatch = localMatches.some(
+          (s) =>
+            s.name.toLowerCase().includes(trimmed) ||
+            (s.brandName?.toLowerCase().includes(trimmed) ?? false),
+        );
+
+        const [byName, byTag, artistMatch] = await Promise.all([
           fetchRadioBrowserStations(
-            { search: query.trim(), strictAdFree: false, limit: 20 },
+            { search: cleanQuery, strictAdFree: false, limit: 24 },
             this.fetchImpl,
           ).catch(() => []),
           fetchRadioBrowserStations(
             { tag: trimmed, strictAdFree: false, limit: 20 },
             this.fetchImpl,
           ).catch(() => []),
+          hasDirectLocalNameMatch
+            ? Promise.resolve(null)
+            : searchArtistDiscovery(cleanQuery, this.fetchImpl).catch(() => null),
         ]);
         remoteResults = [...byName, ...byTag];
 
         const directCombined = dedupeStations([...localMatches, ...remoteResults]);
-        if (directCombined.length < 6) {
-          const artistMatch = await searchArtistDiscovery(query.trim(), this.fetchImpl).catch(
-            () => null,
-          );
-          if (artistMatch?.mappedTag) {
-            const mappedTag = artistMatch.mappedTag;
-            const localTagMatches = all.filter((station) => {
-              const haystack = [
-                station.name,
-                station.brandName ?? '',
-                station.description ?? '',
-                station.tags.join(' '),
-              ]
-                .join(' ')
-                .toLowerCase();
-              return haystack.includes(mappedTag);
-            });
-            const rbArtistTag = await fetchRadioBrowserStations(
-              { tag: mappedTag, strictAdFree: false, limit: 16 },
-              this.fetchImpl,
-            ).catch(() => []);
-            remoteResults = [...remoteResults, ...localTagMatches, ...rbArtistTag];
-          }
+        if (directCombined.length < 8 && artistMatch?.mappedTag) {
+          const mappedTag = artistMatch.mappedTag;
+          const localTagMatches = all.filter((station) => {
+            const haystack = [
+              station.name,
+              station.brandName ?? '',
+              station.description ?? '',
+              station.tags.join(' '),
+            ]
+              .join(' ')
+              .toLowerCase();
+            return haystack.includes(mappedTag);
+          });
+          const rbArtistTag = await fetchRadioBrowserStations(
+            { tag: mappedTag, strictAdFree: false, limit: 16 },
+            this.fetchImpl,
+          ).catch(() => []);
+          remoteResults = [...remoteResults, ...localTagMatches, ...rbArtistTag];
         }
       }
 
       return dedupeStations([...localMatches, ...remoteResults]);
     } catch {
       return localMatches;
+    }
+  }
+
+  public async searchArtist(query: string): Promise<ArtistDiscoveryMatch | null> {
+    const cleanQuery = query.trim();
+    if (this.offlineMode || cleanQuery.length < 2) {
+      return null;
+    }
+    try {
+      return await searchArtistDiscovery(cleanQuery, this.fetchImpl);
+    } catch {
+      return null;
     }
   }
 

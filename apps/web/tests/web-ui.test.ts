@@ -143,10 +143,10 @@ describe('Download page & redirects', () => {
     expect(text).toContain('Android');
 
     expect(html).toContain(
-      'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Setup-1.1.0-x64.exe',
+      'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Setup-1.2.0-x64.exe',
     );
     expect(html).toContain(
-      'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Portable-1.1.0-x64.exe',
+      'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Portable-1.2.0-x64.exe',
     );
     expect(html).toContain(
       'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/SHA256SUMS.txt',

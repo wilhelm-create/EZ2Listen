@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { Station } from '@ez2listen/core';
+import type { ArtistDiscoveryMatch, Station } from '@ez2listen/core';
 import {
   ArrowLeft,
   ArrowUpCircle,
@@ -10,7 +10,7 @@ import {
   Download,
   Globe,
   Headphones,
-  Layers,
+  Heart,
   Loader2,
   Minus,
   Moon,
@@ -23,16 +23,17 @@ import {
   Radio,
   Search,
   Settings,
+  Sliders,
   Sparkles,
   Square,
   Sun,
   Waves,
-  Heart,
   X,
 } from 'lucide-react';
 import '../../styles/globals.css';
 import { usePlayerStore, type DesktopView } from '../../store/use-player-store';
 import {
+  ALL_CATEGORIES,
   MORE_GENRE_CATEGORIES,
   MORE_GENRE_GROUPS,
   getCategoriesWithStations,
@@ -57,16 +58,14 @@ import { MiniPlayerView } from '../../views/MiniPlayerView';
 import { AmbientFullscreenView } from '../../views/AmbientFullscreenView';
 import { SettingsView } from '../../views/SettingsView';
 
-const NAV_ITEMS: ReadonlyArray<{
+const NAV_TABS: ReadonlyArray<{
   id: DesktopView;
   label: string;
-  icon: typeof Compass;
 }> = [
-  { id: 'discover', label: 'Discover', icon: Compass },
-  { id: 'directory', label: 'Hi-Res & World', icon: Sparkles },
-  { id: 'sources', label: 'Zero-Ad Sources', icon: Layers },
-  { id: 'liked', label: 'Liked Songs', icon: Heart },
-  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'discover', label: 'Radio' },
+  { id: 'directory', label: 'Directory' },
+  { id: 'sources', label: 'Sources' },
+  { id: 'settings', label: 'Settings' },
 ];
 
 const CATEGORY_ICONS: Record<PrimaryCategoryId, typeof Headphones> = {
@@ -80,6 +79,11 @@ const CATEGORY_ICONS: Record<PrimaryCategoryId, typeof Headphones> = {
   'world-pop': Globe,
   romania: Compass,
 };
+
+interface CachedRemoteDiscovery {
+  stations: Station[];
+  artistMatch: ArtistDiscoveryMatch | null;
+}
 
 function formatStationSubtitle(station: Station): string {
   const brand = station.brandName || station.providerId;
@@ -384,7 +388,9 @@ function MoreGenresPicker({
                       className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
                     >
                       <Search className="h-3.5 w-3.5" />
-                      <span>Search live stations &amp; bands for &ldquo;{filterText.trim()}&rdquo;</span>
+                      <span>
+                        Search live stations &amp; bands for &ldquo;{filterText.trim()}&rdquo;
+                      </span>
                     </button>
                   ) : null}
                 </div>
@@ -402,9 +408,7 @@ function MoreGenresPicker({
                           setFilterText('');
                         }}
                         className={`apple-glass-card group flex items-center gap-3 rounded-2xl p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-[#3b6df6] ${
-                          isSelected
-                            ? 'ring-2 ring-[#3b6df6] dark:ring-sky-400'
-                            : ''
+                          isSelected ? 'ring-2 ring-[#3b6df6] dark:ring-sky-400' : ''
                         }`}
                       >
                         <div
@@ -434,21 +438,35 @@ function MoreGenresPicker({
   );
 }
 
-function DiscoverHomeView() {
+interface DiscoverHomeViewProps {
+  selectedCategoryId: CategoryId | null;
+  onSelectCategory: (categoryId: CategoryId | null) => void;
+  searchQuery: string;
+  onSearchQueryChange: (query: string) => void;
+}
+
+function DiscoverHomeView({
+  selectedCategoryId,
+  onSelectCategory,
+  searchQuery,
+  onSearchQueryChange,
+}: DiscoverHomeViewProps) {
   const stations = usePlayerStore((s) => s.stations);
   const activeStation = usePlayerStore((s) => s.activeStation);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const pinnedStations = usePlayerStore((s) => s.pinnedStations);
+  const previewingUrl = usePlayerStore((s) => s.previewingUrl);
   const playStation = usePlayerStore((s) => s.playStation);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const pinStation = usePlayerStore((s) => s.pinStation);
   const unpinStation = usePlayerStore((s) => s.unpinStation);
+  const playPreview = usePlayerStore((s) => s.playPreview);
+  const stopPreview = usePlayerStore((s) => s.stopPreview);
 
-  const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryId | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
   const [remoteStations, setRemoteStations] = useState<Station[]>([]);
+  const [artistMatch, setArtistMatch] = useState<ArtistDiscoveryMatch | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
-  const remoteCacheRef = useRef<Map<string, Station[]>>(new Map());
+  const remoteCacheRef = useRef<Map<string, CachedRemoteDiscovery>>(new Map());
 
   const pinnedIds = useMemo(
     () => new Set(pinnedStations.map((p) => p.station.id)),
@@ -489,7 +507,7 @@ function DiscoverHomeView() {
     selectedCategoryDef && (selectedPrimaryEntry || isSelectedMoreGenre)
   );
 
-  // Live remote discovery via IPC searchStations when opening a More Genre or typing in search
+  // Live remote discovery via IPC searchStations + searchArtist when opening a More Genre or typing in search
   useEffect(() => {
     const trimmed = searchQuery.trim();
     const catDef = getCategoryById(selectedCategoryId);
@@ -498,49 +516,65 @@ function DiscoverHomeView() {
     let cacheKey: string | null = null;
     let queryTerm = '';
     let searchOpts: { tag?: string; discoverRemote?: boolean } | null = null;
+    let shouldSearchArtist = false;
     let debounceMs = 0;
 
     if (trimmed.length >= 2) {
       cacheKey = `q:${trimmed.toLowerCase()}`;
       queryTerm = trimmed;
       searchOpts = { discoverRemote: true };
-      debounceMs = 300;
+      shouldSearchArtist = true;
+      debounceMs = 280;
     } else if (!trimmed && catDef?.radioBrowserTag) {
       cacheKey = `tag:${catDef.radioBrowserTag}`;
       queryTerm = catDef.radioBrowserTag;
       searchOpts = { tag: catDef.radioBrowserTag, discoverRemote: true };
+      shouldSearchArtist = false;
       debounceMs = 0;
     }
 
     if (!cacheKey || !searchOpts || !bridge?.searchStations) {
       setRemoteStations([]);
+      setArtistMatch(null);
       setLoadingRemote(false);
       return;
     }
 
     const cached = remoteCacheRef.current.get(cacheKey);
     if (cached) {
-      setRemoteStations(cached);
+      setRemoteStations(cached.stations);
+      setArtistMatch(cached.artistMatch);
       setLoadingRemote(false);
       return;
     }
 
     let cancelled = false;
+    setRemoteStations([]);
+    setArtistMatch(null);
     setLoadingRemote(true);
 
     const timerId = window.setTimeout(() => {
-      void bridge
+      const stationsPromise = bridge
         .searchStations(queryTerm, searchOpts)
-        .then((list) => {
-          const safeList = Array.isArray(list) ? list : [];
-          remoteCacheRef.current.set(cacheKey, safeList);
+        .then((list) => (Array.isArray(list) ? list : []))
+        .catch(() => [] as Station[]);
+
+      const artistPromise =
+        shouldSearchArtist && typeof bridge.searchArtist === 'function'
+          ? bridge.searchArtist(queryTerm).catch(() => null)
+          : Promise.resolve<ArtistDiscoveryMatch | null>(null);
+
+      void Promise.all([stationsPromise, artistPromise])
+        .then(([safeList, artist]) => {
+          if (safeList.length > 0 || artist !== null) {
+            remoteCacheRef.current.set(cacheKey, {
+              stations: safeList,
+              artistMatch: artist,
+            });
+          }
           if (!cancelled) {
             setRemoteStations(safeList);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setRemoteStations([]);
+            setArtistMatch(artist);
           }
         })
         .finally(() => {
@@ -576,6 +610,16 @@ function DiscoverHomeView() {
     return dedupeAndSortStations(matched, remoteStations, pinnedIds, searchQuery);
   }, [stations, remoteStations, searchQuery, pinnedIds]);
 
+  const artistCategory = useMemo(() => {
+    const tag = artistMatch?.mappedTag?.trim().toLowerCase();
+    if (!tag) return null;
+    return (
+      ALL_CATEGORIES.find(
+        (cat) => cat.radioBrowserTag?.toLowerCase() === tag || cat.id.toLowerCase() === tag
+      ) ?? null
+    );
+  }, [artistMatch]);
+
   const matchingMoreGenres: CategoryDef[] = useMemo(
     () => getMatchingMoreGenres(searchQuery),
     [searchQuery]
@@ -593,9 +637,9 @@ function DiscoverHomeView() {
   }, [isSearchMode, searchMatches, selectedCategoryId, stations, remoteStations, pinnedIds]);
 
   const handleSelectCategory = (categoryId: CategoryId | null): void => {
-    setSelectedCategoryId(categoryId);
+    onSelectCategory(categoryId);
     if (categoryId !== null) {
-      setSearchQuery('');
+      onSearchQueryChange('');
     }
   };
 
@@ -616,53 +660,47 @@ function DiscoverHomeView() {
   };
 
   return (
-    <section className="flex h-full flex-col gap-6 overflow-y-auto p-6">
-      {/* Clean 1-Line Radio Header + Inline Search */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Radio
-          </h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Zero-ad world stations &amp; offline sleep soundscapes — lossless FLAC &amp; instant Web Audio.
-          </p>
-        </div>
-
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Search stations, genres, or bands..."
-            aria-label="Search stations, genres, or bands"
-            className="apple-glass-pill w-full rounded-full py-2 pl-9 pr-4 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400"
-          />
-        </div>
+    <section className="mx-auto w-full max-w-5xl space-y-7 px-4 py-6 pb-28 sm:px-6">
+      {/* Refined 1-Line Apple Radio Header */}
+      <div className="px-1">
+        <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+          Radio
+        </h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          Zero-ad world stations &amp; offline sleep soundscapes — free for everyone.
+        </p>
       </div>
 
       {/* Category-First Home View */}
       {!isSearchMode && !hasOpenCategory ? (
-        <div className="space-y-7">
-          {featuredStations.length > 0 ? (
-            <div>
-              <h2 className="mb-3 px-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Featured Live
-              </h2>
-              <div className="grid gap-3.5 sm:grid-cols-3">
-                {featuredStations.map((station) => {
+        <div className="space-y-8">
+          {/* Your Favorite / Pinned Stations */}
+          {pinnedStations.length > 0 ? (
+            <div aria-label="Your Favorite Stations">
+              <div className="mb-3 flex items-center justify-between px-1">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Your Favorite Stations
+                </h2>
+                <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                  {pinnedStations.length} saved
+                </span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {pinnedStations.map(({ station }) => {
                   const isActive = activeStation?.id === station.id;
                   const isLivePlaying = isActive && isPlaying;
                   return (
-                    <button
+                    <article
                       key={station.id}
-                      type="button"
-                      onClick={() => handleStationClick(station)}
-                      className={`apple-glass-card group flex items-center justify-between gap-3 rounded-3xl p-3.5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${
+                      className={`apple-glass-card group flex items-center justify-between gap-2.5 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
                         isActive ? 'ring-2 ring-[#3b6df6]/45 dark:ring-sky-400/50' : ''
                       }`}
                     >
-                      <div className="flex min-w-0 items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => handleStationClick(station)}
+                        className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
+                      >
                         <StationArtworkTile
                           station={station}
                           isActive={isActive}
@@ -673,27 +711,98 @@ function DiscoverHomeView() {
                             {station.name}
                           </p>
                           <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                            {formatStationSubtitle(station)}
+                            {isLivePlaying ? 'Playing now' : formatStationSubtitle(station)}
                           </p>
                         </div>
-                      </div>
+                      </button>
 
-                      <span
-                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
-                          isLivePlaying
-                            ? 'bg-[#3b6df6] text-white'
-                            : 'bg-slate-900/5 text-slate-700 group-hover:bg-[#3b6df6] group-hover:text-white dark:bg-white/10 dark:text-slate-200'
-                        }`}
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePin(station)}
+                        aria-label={`Unpin ${station.name}`}
+                        title="Remove from favorites"
+                        className="shrink-0 rounded-xl bg-[#3b6df6]/12 p-2 text-[#3b6df6] transition hover:bg-rose-500/12 hover:text-rose-500 dark:bg-sky-400/15 dark:text-sky-400 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
                       >
-                        {isLivePlaying ? 'Live' : 'Listen'}
-                      </span>
-                    </button>
+                        <Pin className="h-4 w-4 fill-current" />
+                      </button>
+                    </article>
                   );
                 })}
               </div>
             </div>
           ) : null}
 
+          {/* Featured Live Strip */}
+          {featuredStations.length > 0 ? (
+            <div>
+              <h2 className="mb-3 px-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Featured Live
+              </h2>
+              <div className="grid gap-3.5 sm:grid-cols-3">
+                {featuredStations.map((station) => {
+                  const isActive = activeStation?.id === station.id;
+                  const isLivePlaying = isActive && isPlaying;
+                  const isPinned = pinnedIds.has(station.id);
+                  return (
+                    <div
+                      key={station.id}
+                      className={`apple-glass-card group flex items-center justify-between gap-2 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
+                        isActive ? 'ring-2 ring-[#3b6df6]/45 dark:ring-sky-400/50' : ''
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleStationClick(station)}
+                        className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <StationArtworkTile
+                            station={station}
+                            isActive={isActive}
+                            isPlaying={isPlaying}
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              {station.name}
+                            </p>
+                            <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                              {formatStationSubtitle(station)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                            isLivePlaying
+                              ? 'bg-[#3b6df6] text-white'
+                              : 'bg-slate-900/5 text-slate-700 group-hover:bg-[#3b6df6] group-hover:text-white dark:bg-white/10 dark:text-slate-200'
+                          }`}
+                        >
+                          {isLivePlaying ? 'Live' : 'Listen'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePin(station)}
+                        aria-label={isPinned ? `Unpin ${station.name}` : `Pin ${station.name}`}
+                        title={isPinned ? 'Remove from favorites' : 'Save to favorites'}
+                        className={`shrink-0 rounded-xl p-2 transition ${
+                          isPinned
+                            ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
+                            : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <Pin className={`h-4 w-4 ${isPinned ? 'fill-current' : ''}`} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {/* Browse by Category + More Genres Modal */}
           <div>
             <div className="mb-3.5 flex items-center justify-between gap-3 px-1">
               <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -703,8 +812,8 @@ function DiscoverHomeView() {
                 selectedCategoryId={selectedCategoryId}
                 onSelectCategory={(id) => handleSelectCategory(id)}
                 onSearchBandOrStation={(q) => {
-                  setSelectedCategoryId(null);
-                  setSearchQuery(q);
+                  onSelectCategory(null);
+                  onSearchQueryChange(q);
                 }}
               />
             </div>
@@ -730,7 +839,7 @@ function DiscoverHomeView() {
                       className="apple-glass ez-category-card group flex w-full items-center justify-between gap-4 rounded-3xl p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6]"
                     >
                       <div className="min-w-0">
-                        <h3 className="text-base font-semibold tracking-tight text-slate-900 dark:text-white">
+                        <h3 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
                           {category.title}
                         </h3>
                         <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-300">
@@ -740,7 +849,7 @@ function DiscoverHomeView() {
                       </div>
 
                       <div
-                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm transition-transform duration-200 group-hover:scale-105"
+                        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm transition-transform duration-200 group-hover:scale-105"
                         style={{ background: category.iconBgCss }}
                       >
                         <Icon className="h-5 w-5" />
@@ -760,8 +869,8 @@ function DiscoverHomeView() {
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedCategoryId(null);
-                  setSearchQuery('');
+                  onSelectCategory(null);
+                  onSearchQueryChange('');
                 }}
                 className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:text-slate-100 dark:hover:bg-slate-800/90"
               >
@@ -850,8 +959,8 @@ function DiscoverHomeView() {
                 selectedCategoryId={selectedCategoryId}
                 onSelectCategory={(id) => handleSelectCategory(id)}
                 onSearchBandOrStation={(q) => {
-                  setSelectedCategoryId(null);
-                  setSearchQuery(q);
+                  onSelectCategory(null);
+                  onSearchQueryChange(q);
                 }}
               />
             </div>
@@ -876,6 +985,104 @@ function DiscoverHomeView() {
             </div>
           ) : null}
 
+          {/* Band / Artist Discovery Match Card in Search Mode */}
+          {isSearchMode && artistMatch ? (
+            <div
+              aria-label={`Band match: ${artistMatch.name}`}
+              className="apple-glass-card rounded-3xl p-4 sm:p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex min-w-0 items-center gap-3.5">
+                  {artistMatch.artworkUrl ? (
+                    <img
+                      src={artistMatch.artworkUrl}
+                      alt={artistMatch.name}
+                      className="h-14 w-14 shrink-0 rounded-2xl object-cover shadow-sm"
+                    />
+                  ) : (
+                    <div
+                      className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
+                      style={{ background: 'linear-gradient(135deg, #60A5FA, #818CF8)' }}
+                    >
+                      <Music2 className="h-6 w-6" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="truncate text-base font-bold text-slate-900 dark:text-white">
+                        {artistMatch.name}
+                      </h3>
+                      <span className="rounded-full bg-[#3b6df6]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
+                        {artistMatch.genre}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      {displayedStations.length > 0
+                        ? `Direct artist radio & ${artistMatch.genre} stations`
+                        : `Live ${artistMatch.genre} stations playing similar music`}
+                    </p>
+                  </div>
+                </div>
+
+                {artistCategory ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCategory(artistCategory.id)}
+                    className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#3b6df6] transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800/90"
+                  >
+                    <Music2 className="h-3.5 w-3.5" />
+                    <span>Browse {artistCategory.title}</span>
+                  </button>
+                ) : null}
+              </div>
+
+              {artistMatch.tracks.some((t) => Boolean(t.previewUrl)) ? (
+                <div className="mt-3.5 flex flex-wrap gap-2 border-t border-slate-900/8 pt-3 dark:border-white/10">
+                  {artistMatch.tracks
+                    .filter((track) => Boolean(track.previewUrl))
+                    .slice(0, 4)
+                    .map((track) => {
+                      const isPreviewActive = Boolean(
+                        track.previewUrl && previewingUrl === track.previewUrl
+                      );
+                      return (
+                        <button
+                          key={track.canonicalKey}
+                          type="button"
+                          onClick={() => {
+                            if (isPreviewActive) {
+                              stopPreview();
+                              return;
+                            }
+                            if (track.previewUrl) {
+                              void playPreview(track.previewUrl);
+                            }
+                          }}
+                          aria-label={
+                            isPreviewActive
+                              ? `Stop preview ${track.title}`
+                              : `Preview ${track.title}`
+                          }
+                          className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                            isPreviewActive
+                              ? 'bg-[#3b6df6] text-white shadow-sm'
+                              : 'apple-glass-pill text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/90 dark:hover:text-white'
+                          }`}
+                        >
+                          {isPreviewActive ? (
+                            <Square className="h-3 w-3 shrink-0 fill-current" />
+                          ) : (
+                            <Play className="h-3 w-3 shrink-0 fill-current" />
+                          )}
+                          <span className="truncate">{track.title}</span>
+                        </button>
+                      );
+                    })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           {loadingRemote && displayedStations.length === 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {Array.from({ length: 4 }).map((_, index) => (
@@ -889,7 +1096,7 @@ function DiscoverHomeView() {
                 No live stations match.
               </p>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Try another keyword or return to all categories.
+                Try another station, genre, or band name, or return to all categories.
               </p>
             </div>
           ) : (
@@ -936,11 +1143,7 @@ function DiscoverHomeView() {
                           : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
                       }`}
                     >
-                      {isActive && isPlaying ? (
-                        <Pause className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-                      ) : (
-                        <Pin className="h-4 w-4" />
-                      )}
+                      <Pin className={`h-4 w-4 ${isPinned ? 'fill-current' : ''}`} />
                     </button>
                   </article>
                 );
@@ -957,9 +1160,7 @@ export function DesktopAppRoot() {
   const initStore = usePlayerStore((s) => s.initStore);
   const activeView = usePlayerStore((s) => s.activeView);
   const setView = usePlayerStore((s) => s.setView);
-  const pinnedStations = usePlayerStore((s) => s.pinnedStations);
   const likedSongs = usePlayerStore((s) => s.likedSongs);
-  const activeStation = usePlayerStore((s) => s.activeStation);
   const settings = usePlayerStore((s) => s.settings);
   const updateSettings = usePlayerStore((s) => s.updateSettings);
   const isFullscreen = usePlayerStore((s) => s.isFullscreen);
@@ -968,11 +1169,14 @@ export function DesktopAppRoot() {
   const updateBannerDismissed = usePlayerStore((s) => s.updateBannerDismissed);
   const dismissUpdateBanner = usePlayerStore((s) => s.dismissUpdateBanner);
   const openUpdateDownload = usePlayerStore((s) => s.openUpdateDownload);
-  const playStation = usePlayerStore((s) => s.playStation);
+  const toggleEqPanel = usePlayerStore((s) => s.toggleEqPanel);
   const toggleCommandPalette = usePlayerStore((s) => s.toggleCommandPalette);
   const toggleFullscreen = usePlayerStore((s) => s.toggleFullscreen);
   const openMiniPlayer = usePlayerStore((s) => s.openMiniPlayer);
   const closeShareModal = usePlayerStore((s) => s.closeShareModal);
+
+  const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryId | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const isMiniMode = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -1016,13 +1220,20 @@ export function DesktopAppRoot() {
   const prefersDark =
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : true;
+      : false;
   const isDarkTheme = settings.theme === 'dark' || (settings.theme === 'system' && prefersDark);
   const isLightTheme = !isDarkTheme;
   const hasUpdate = updateInfo?.status === 'update-available' && Boolean(updateInfo.latestVersion);
 
   const handleToggleTheme = () => {
     void updateSettings({ theme: isLightTheme ? 'dark' : 'light' });
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    if (value.trim().length > 0 && activeView !== 'discover') {
+      setView('discover');
+    }
   };
 
   const handleMinimize = () => {
@@ -1037,97 +1248,175 @@ export function DesktopAppRoot() {
 
   return (
     <div className="ez-pastel-canvas flex h-screen w-screen flex-col overflow-hidden text-slate-900 dark:text-slate-100">
-      {/* Custom Apple Pastel / Nocturnal Glass Titlebar */}
-      <header className="titlebar-drag flex h-11 shrink-0 items-center justify-between border-b border-slate-900/10 bg-white/70 px-4 backdrop-blur-2xl dark:border-white/10 dark:bg-[#0d1426]/80">
-        <div className="flex items-center gap-2.5">
-          <div
-            className="flex h-6 w-6 items-center justify-center rounded-lg text-white shadow-sm"
-            style={{ background: 'linear-gradient(135deg, #60A5FA, #818CF8)' }}
-          >
-            <Radio className="h-3.5 w-3.5" />
-          </div>
-          <span className="text-xs font-bold tracking-tight text-slate-900 dark:text-white">
-            EZ2Listen
-          </span>
-          <span className="rounded-full bg-[#3b6df6]/12 px-2 py-0.5 text-[10px] font-semibold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
-            Win11 Studio
-          </span>
-        </div>
-
-        {/* Search launcher */}
-        <button
-          type="button"
-          onClick={() => toggleCommandPalette(true)}
-          className="titlebar-no-drag hidden items-center gap-2 rounded-full border border-slate-900/10 bg-white/75 px-3 py-1 text-[11px] text-slate-600 transition hover:border-[#3b6df6]/40 hover:text-slate-900 dark:border-white/10 dark:bg-slate-900/70 dark:text-slate-300 dark:hover:border-sky-400/40 dark:hover:text-white sm:flex"
-        >
-          <Search className="h-3 w-3 text-[#3b6df6] dark:text-sky-400" />
-          <span>Quick Search &amp; Actions</span>
-          <kbd className="rounded bg-slate-900/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-            Ctrl+K
-          </kbd>
-        </button>
-
-        {/* Update badge + Theme Toggle + Window Controls */}
-        <div className="titlebar-no-drag flex items-center gap-1">
-          {hasUpdate ? (
+      {/* Minimalist Frosted Apple Top Bar (matching ez2listen.com) */}
+      <header className="titlebar-drag shrink-0 border-b border-white/70 bg-white/70 backdrop-blur-2xl dark:border-white/10 dark:bg-[#0d1426]/80">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4">
+          {/* Left: Brand Home + Compact Glass Pill Nav */}
+          <div className="titlebar-no-drag flex items-center gap-3">
             <button
               type="button"
-              onClick={() => void openUpdateDownload()}
-              title={`Download update v${updateInfo?.latestVersion}`}
-              className="mr-1 inline-flex items-center gap-1 rounded-full bg-[#3b6df6] px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+              onClick={() => {
+                setView('discover');
+                setSelectedCategoryId(null);
+                setSearchQuery('');
+              }}
+              className="flex items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
             >
-              <ArrowUpCircle className="h-3 w-3" />
-              <span>Update v{updateInfo?.latestVersion}</span>
+              <div
+                className="flex h-8 w-8 items-center justify-center rounded-2xl text-white shadow-sm"
+                style={{ background: 'linear-gradient(135deg, #60A5FA, #818CF8)' }}
+              >
+                <Radio className="h-4 w-4" />
+              </div>
+              <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
+                EZ2Listen
+              </span>
             </button>
-          ) : null}
 
-          <button
-            type="button"
-            onClick={handleToggleTheme}
-            aria-label={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
-            title={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
-            className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-          >
-            {isLightTheme ? (
-              <Moon className="h-3.5 w-3.5 text-[#3b6df6]" />
-            ) : (
-              <Sun className="h-3.5 w-3.5 text-sky-400" />
-            )}
-          </button>
+            <nav aria-label="Primary Navigation" className="hidden items-center gap-1 md:flex">
+              {NAV_TABS.map((tab) => {
+                const active = activeView === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setView(tab.id)}
+                    className={`relative rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      active
+                        ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                        : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                    {tab.id === 'settings' && hasUpdate ? (
+                      <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#3b6df6] dark:bg-sky-400" />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => void openMiniPlayer()}
-            title="Open Mini-Player (380×136)"
-            aria-label="Open Mini-Player"
-            className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-300"
-          >
-            <PictureInPicture2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleMinimize}
-            aria-label="Minimize Window"
-            className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-          >
-            <Minus className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleMaximize}
-            aria-label="Maximize Window"
-            className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-          >
-            <Square className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label="Close Window"
-            className="rounded-lg p-1.5 text-slate-600 transition hover:bg-rose-500 hover:text-white dark:text-slate-300"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+          {/* Right: Inline Search, Light/Dark Pill, EQ, Liked, Mini-Player & Window Controls */}
+          <div className="titlebar-no-drag flex items-center gap-1.5">
+            <div className="relative w-44 sm:w-56 md:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => handleSearchChange(event.target.value)}
+                placeholder="Search stations, genres, or bands..."
+                aria-label="Search stations, genres, or bands"
+                className="apple-glass-pill w-full rounded-full py-1.5 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => handleSearchChange('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 transition hover:text-slate-700 dark:hover:text-white"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              ) : null}
+            </div>
+
+            {hasUpdate ? (
+              <button
+                type="button"
+                onClick={() => void openUpdateDownload()}
+                title={`Download update v${updateInfo?.latestVersion}`}
+                className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+              >
+                <ArrowUpCircle className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">v{updateInfo?.latestVersion}</span>
+              </button>
+            ) : null}
+
+            {/* Prominent Light / Dark Theme Toggle Pill */}
+            <button
+              type="button"
+              onClick={handleToggleTheme}
+              aria-label={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
+              title={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
+              className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+            >
+              {isLightTheme ? (
+                <>
+                  <Moon className="h-3.5 w-3.5 text-[#3b6df6]" />
+                  <span>Dark</span>
+                </>
+              ) : (
+                <>
+                  <Sun className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Light</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleEqPanel}
+              aria-label="Open 10-band Equalizer"
+              title="10-Band Equalizer"
+              className="apple-glass-pill hidden shrink-0 items-center rounded-full p-2 text-slate-700 transition hover:bg-white hover:text-[#3b6df6] dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-sky-300 sm:inline-flex"
+            >
+              <Sliders className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setView('liked')}
+              aria-label="Open Liked Songs"
+              title="Liked Songs"
+              className={`apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
+                activeView === 'liked'
+                  ? 'ring-2 ring-[#3b6df6]/45 text-[#3b6df6] dark:ring-sky-400/50 dark:text-sky-300'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
+              }`}
+            >
+              <Heart className="h-3.5 w-3.5 text-rose-500" />
+              <span>{likedSongs.length}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void openMiniPlayer()}
+              title="Open Mini-Player (380×136)"
+              aria-label="Open Mini-Player"
+              className="apple-glass-pill hidden shrink-0 items-center rounded-full p-2 text-slate-600 transition hover:bg-white hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-sky-300 sm:inline-flex"
+            >
+              <PictureInPicture2 className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Window Controls */}
+            <div className="ml-1 flex items-center gap-0.5 border-l border-slate-900/10 pl-1.5 dark:border-white/10">
+              <button
+                type="button"
+                onClick={handleMinimize}
+                aria-label="Minimize Window"
+                className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleMaximize}
+                aria-label="Maximize Window"
+                className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <Square className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={handleClose}
+                aria-label="Close Window"
+                className="rounded-lg p-1.5 text-slate-600 transition hover:bg-rose-500 hover:text-white dark:text-slate-300"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -1175,91 +1464,39 @@ export function DesktopAppRoot() {
         </div>
       ) : null}
 
-      {/* Main Workspace: Sidebar + Content */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <aside className="apple-glass flex w-60 shrink-0 flex-col border-y-0 border-l-0 border-r border-slate-900/10 p-3 dark:border-white/10">
-          <nav aria-label="Primary Navigation" className="space-y-1">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeView === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setView(item.id)}
-                  className={`flex w-full items-center justify-between rounded-2xl px-3 py-2 text-xs font-semibold transition ${
-                    active
-                      ? 'bg-[#3b6df6]/15 text-[#2563eb] ring-1 ring-[#3b6df6]/30 dark:bg-sky-500/20 dark:text-sky-300 dark:ring-sky-400/35'
-                      : 'text-slate-700 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon
-                      className={`h-4 w-4 ${
-                        active
-                          ? 'text-[#3b6df6] dark:text-sky-400'
-                          : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    />
-                    {item.label}
-                  </span>
-                  {item.id === 'liked' && likedSongs.length > 0 && (
-                    <span className="rounded-full bg-[#3b6df6]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#3b6df6] dark:bg-sky-400/20 dark:text-sky-300">
-                      {likedSongs.length}
-                    </span>
-                  )}
-                  {item.id === 'settings' && hasUpdate && (
-                    <span className="h-2 w-2 rounded-full bg-[#3b6df6] dark:bg-sky-400" />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Pinned Stations */}
-          <div className="mt-6 flex min-h-0 flex-1 flex-col">
-            <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Pinned Stations ({pinnedStations.length})
-            </p>
-            <div className="flex-1 space-y-1 overflow-y-auto pr-1">
-              {pinnedStations.length === 0 ? (
-                <p className="px-3 text-[11px] text-slate-500 dark:text-slate-400">
-                  Pin your favorite stations for instant access.
-                </p>
-              ) : (
-                pinnedStations.map((pin) => {
-                  const isActive = activeStation?.id === pin.station.id;
-                  return (
-                    <button
-                      key={pin.station.id}
-                      type="button"
-                      onClick={() => void playStation(pin.station)}
-                      className={`flex w-full items-center gap-2 rounded-xl px-3 py-1.5 text-left text-xs transition ${
-                        isActive
-                          ? 'bg-[#3b6df6]/15 font-semibold text-[#2563eb] dark:bg-sky-500/20 dark:text-sky-300'
-                          : 'text-slate-700 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
-                      }`}
-                    >
-                      <Pin className="h-3 w-3 shrink-0 text-[#3b6df6] dark:text-sky-400" />
-                      <span className="truncate">{pin.station.name}</span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
+      {/* Centered Single-Column Main Workspace (matching ez2listen.com) */}
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        {activeView === 'discover' && (
+          <DiscoverHomeView
+            selectedCategoryId={selectedCategoryId}
+            onSelectCategory={setSelectedCategoryId}
+            searchQuery={searchQuery}
+            onSearchQueryChange={setSearchQuery}
+          />
+        )}
+        {activeView === 'directory' && (
+          <div className="mx-auto h-full max-w-5xl pb-24">
+            <WorldDirectoryView />
           </div>
-        </aside>
+        )}
+        {activeView === 'sources' && (
+          <div className="mx-auto h-full max-w-5xl pb-24">
+            <MultiSourcesView />
+          </div>
+        )}
+        {activeView === 'liked' && (
+          <div className="mx-auto h-full max-w-5xl pb-24">
+            <LikedSongsView />
+          </div>
+        )}
+        {activeView === 'settings' && (
+          <div className="mx-auto h-full max-w-5xl pb-24">
+            <SettingsView />
+          </div>
+        )}
+      </main>
 
-        <main className="min-w-0 flex-1 overflow-hidden">
-          {activeView === 'discover' && <DiscoverHomeView />}
-          {activeView === 'directory' && <WorldDirectoryView />}
-          {activeView === 'sources' && <MultiSourcesView />}
-          {activeView === 'liked' && <LikedSongsView />}
-          {activeView === 'settings' && <SettingsView />}
-        </main>
-      </div>
-
-      {/* Persistent Player Bar & Floating Drawers/Modals */}
+      {/* Floating Capsule Player Bar & Drawers/Modals */}
       <PlayerBar />
       <EqPanel />
       <ShareModal />

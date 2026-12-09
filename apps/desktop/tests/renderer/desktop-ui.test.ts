@@ -239,7 +239,50 @@ describe('Renderer UI components', () => {
       ],
     };
 
-    const searchStationsMock = vi.fn().mockResolvedValue([tangoStation]);
+    const metallicaStation: Station = {
+      id: 'radiobrowser:metallica-1',
+      providerId: 'radiobrowser',
+      remoteId: 'metallica-1',
+      name: 'BOB! Metallica',
+      countryCode: 'DE',
+      adFreeTier: 'curated_protected',
+      tags: ['metallica', 'metal', 'rock'],
+      streams: [
+        {
+          url: 'https://streams.radiobob.de/metallica/mp3-192/homepage/',
+          protocol: 'icecast',
+          codec: 'MP3',
+          bitrateKbps: 192,
+        },
+      ],
+    };
+
+    const searchStationsMock = vi.fn(
+      async (q: string, opts?: { tag?: string; discoverRemote?: boolean }) => {
+        if (opts?.tag === 'tango') return [tangoStation];
+        if (q.toLowerCase().includes('metallica')) return [metallicaStation];
+        return [];
+      }
+    );
+    const searchArtistMock = vi.fn(async (q: string) => {
+      if (q.toLowerCase().includes('metallica')) {
+        return {
+          name: 'Metallica',
+          genre: 'Metal',
+          mappedTag: 'metal',
+          artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/metallica/600x600bb.jpg',
+          tracks: [
+            {
+              canonicalKey: 'metallica::enter sandman',
+              title: 'Enter Sandman',
+              artist: 'Metallica',
+              previewUrl: 'https://audio-ssl.mzstatic.com/enter-sandman.m4a',
+            },
+          ],
+        };
+      }
+      return null;
+    });
     const openExternalUrlMock = vi.fn().mockResolvedValue(true);
 
     Object.defineProperty(window, 'ez2listen', {
@@ -247,6 +290,7 @@ describe('Renderer UI components', () => {
       value: {
         getStations: vi.fn().mockResolvedValue([SAMPLE_STATION]),
         searchStations: searchStationsMock,
+        searchArtist: searchArtistMock,
         getState: vi.fn().mockResolvedValue({
           likedSongs: [],
           pinnedStations: [],
@@ -312,11 +356,31 @@ describe('Renderer UI components', () => {
         expect(screen.getByText('Radio Tango Nacional')).toBeTruthy();
       });
 
-      // Theme toggle switches to light mode
-      const themeToggleBtn = screen.getByRole('button', { name: /Switch to light mode/i });
-      fireEvent.click(themeToggleBtn);
+      // Defaults to light mode, toggles to dark mode and back to light mode
+      const toDarkBtn = screen.getByRole('button', { name: /Switch to dark mode/i });
+      fireEvent.click(toDarkBtn);
+      await waitFor(() => {
+        expect(document.documentElement.classList.contains('dark')).toBe(true);
+      });
+
+      const toLightBtn = screen.getByRole('button', { name: /Switch to light mode/i });
+      fireEvent.click(toLightBtn);
       await waitFor(() => {
         expect(document.documentElement.classList.contains('dark')).toBe(false);
+      });
+
+      // Live Band Search (Metallica) shows both Band Match card + live station
+      const searchInput = screen.getByLabelText('Search stations, genres, or bands');
+      fireEvent.change(searchInput, { target: { value: 'metallica' } });
+
+      await waitFor(() => {
+        expect(searchStationsMock).toHaveBeenCalledWith('metallica', {
+          discoverRemote: true,
+        });
+        expect(searchArtistMock).toHaveBeenCalledWith('metallica');
+        expect(screen.getByLabelText('Band match: Metallica')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Preview Enter Sandman' })).toBeTruthy();
+        expect(screen.getByText('BOB! Metallica')).toBeTruthy();
       });
     } finally {
       delete (window as unknown as { ez2listen?: unknown }).ez2listen;

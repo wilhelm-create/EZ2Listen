@@ -64,7 +64,8 @@ export function PlayerBar() {
     'Zero-Ad Radio & Procedural Soundscapes';
 
   return (
-    <footer className="apple-glass-dock relative z-30 flex h-20 items-center justify-between gap-4 border-x-0 border-b-0 border-t border-slate-900/10 px-5 dark:border-white/10">
+    <footer className="pointer-events-none fixed inset-x-4 bottom-3 z-30">
+      <div className="apple-glass-dock pointer-events-auto mx-auto flex h-18 max-w-5xl items-center justify-between gap-4 rounded-3xl px-4">
       {/* Left: Artwork & Track Info */}
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <div
@@ -285,6 +286,7 @@ export function PlayerBar() {
             className="w-20 cursor-pointer"
           />
         </div>
+      </div>
       </div>
     </footer>
   );

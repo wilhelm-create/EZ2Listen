@@ -54,15 +54,6 @@ export class WindowsManager {
       show: false,
       title: 'EZ2Listen',
       titleBarStyle: 'hidden',
-      ...(process.platform === 'win32'
-        ? {
-            titleBarOverlay: {
-              color: '#00000000',
-              symbolColor: '#e2e8f0',
-              height: 36,
-            },
-          }
-        : {}),
       webPreferences: {
         preload: this.options.preloadPath,
         contextIsolation: true,

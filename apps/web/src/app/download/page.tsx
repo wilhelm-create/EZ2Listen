@@ -32,9 +32,9 @@ export const metadata: Metadata = {
 
 const GITHUB_REPO_URL = 'https://github.com/wilhelm-create/EZ2Listen';
 const WIN_SETUP_URL =
-  'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Setup-1.1.0-x64.exe';
+  'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Setup-1.2.0-x64.exe';
 const WIN_PORTABLE_URL =
-  'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Portable-1.1.0-x64.exe';
+  'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Portable-1.2.0-x64.exe';
 const WIN_SHA256_URL =
   'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/SHA256SUMS.txt';
 
@@ -155,7 +155,7 @@ export default function DownloadPage(): React.ReactElement {
                 className="inline-flex items-center gap-2.5 rounded-full bg-[#3b6df6] px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
               >
                 <Download className="h-4 w-4" />
-                <span>Download EZ2Listen v1.1.0 (Windows 11 x64)</span>
+                <span>Download EZ2Listen v1.2.0 (Windows 11 x64)</span>
               </a>
               <DownloadPwaInstallTrigger />
               <Link
@@ -223,7 +223,7 @@ export default function DownloadPage(): React.ReactElement {
         <section id="install-packages" className="apple-glass-card mt-8 rounded-3xl p-6 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Windows 11 Native Studio v1.1.0 (EZ2Listen.exe)</h2>
+              <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Windows 11 Native Studio v1.2.0 (EZ2Listen.exe)</h2>
               <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300">
                 Zero cloud accounts required. All settings, liked songs, custom streams, and DVR recordings stay 100%
                 local on your PC.
@@ -253,7 +253,7 @@ export default function DownloadPage(): React.ReactElement {
                   Standard Windows 11 x64 installer with Start Menu shortcut, System Tray integration, and optional
                   Launch at Login.
                 </p>
-                <p className="mt-3 font-mono text-xs text-slate-700 dark:text-slate-300">EZ2Listen-Setup-1.1.0-x64.exe</p>
+                <p className="mt-3 font-mono text-xs text-slate-700 dark:text-slate-300">EZ2Listen-Setup-1.2.0-x64.exe</p>
               </div>
               <div className="mt-4">
                 <a
@@ -279,7 +279,7 @@ export default function DownloadPage(): React.ReactElement {
                   Single self-contained executable that runs directly from any folder or USB drive without modifying
                   system files.
                 </p>
-                <p className="mt-3 font-mono text-xs text-slate-700 dark:text-slate-300">EZ2Listen-Portable-1.1.0-x64.exe</p>
+                <p className="mt-3 font-mono text-xs text-slate-700 dark:text-slate-300">EZ2Listen-Portable-1.2.0-x64.exe</p>
               </div>
               <div className="mt-4">
                 <a

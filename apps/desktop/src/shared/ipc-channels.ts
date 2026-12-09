@@ -1,6 +1,7 @@
 import type {
   AdDetectionResult,
   AppSettings,
+  ArtistDiscoveryMatch,
   CustomStreamInput,
   EqPreset,
   ExportFormat,
@@ -19,6 +20,7 @@ export const IPC_CHANNELS = {
   // Providers & Catalog
   GET_STATIONS: 'ez2listen:catalog:get-stations',
   SEARCH_STATIONS: 'ez2listen:catalog:search',
+  SEARCH_ARTIST: 'ez2listen:catalog:search-artist',
   ADD_CUSTOM_STATION: 'ez2listen:catalog:add-custom',
   REMOVE_CUSTOM_STATION: 'ez2listen:catalog:remove-custom',
   GET_NOW_PLAYING: 'ez2listen:catalog:get-now-playing',
@@ -94,6 +96,7 @@ export interface EZ2ListenBridgeApi {
     query: string,
     options?: { strictAdFreeOnly?: boolean; tag?: string; discoverRemote?: boolean }
   ): Promise<Station[]>;
+  searchArtist(query: string): Promise<ArtistDiscoveryMatch | null>;
   addCustomStation(input: CustomStreamInput): Promise<Station>;
   removeCustomStation(stationId: string): Promise<boolean>;
   getNowPlaying(stationId: string): Promise<NowPlayingTrack | null>;

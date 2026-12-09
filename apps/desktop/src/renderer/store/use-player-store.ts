@@ -232,6 +232,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   initStore: async () => {
     if (get().initialized) return;
+    applyThemeAttribute(get().settings.theme);
 
     // Clean up any prior listeners
     for (const unsub of activeSubscriptions) {

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type {
   AdDetectionResult,
   AppSettings,
+  ArtistDiscoveryMatch,
   AudioCodec,
   EqPreset,
   ExportFormat,
@@ -57,6 +58,7 @@ export interface CatalogRegistryLike {
     query: string,
     options?: { strictAdFreeOnly?: boolean; tag?: string; discoverRemote?: boolean }
   ): Promise<Station[]>;
+  searchArtist?(query: string): Promise<ArtistDiscoveryMatch | null>;
   getNowPlaying(stationId: string): Promise<NowPlayingTrack | null>;
   setCustomStations?(stations: Station[]): void;
 }
@@ -217,6 +219,11 @@ export function registerIpcRouter(deps: IpcRouterDeps): () => void {
     const query = z.string().parse(rawQuery);
     const options = SearchOptionsSchema.parse(rawOptions);
     return deps.registry.searchStations(query, options);
+  });
+
+  handle<ArtistDiscoveryMatch | null>(IPC_CHANNELS.SEARCH_ARTIST, async (_event, rawQuery) => {
+    const query = z.string().parse(rawQuery);
+    return deps.registry.searchArtist ? deps.registry.searchArtist(query) : null;
   });
 
   handle<Station>(IPC_CHANNELS.ADD_CUSTOM_STATION, (_event, rawInput) => {
@@ -412,8 +419,8 @@ export function registerIpcRouter(deps: IpcRouterDeps): () => void {
     if (!deps.updateChecker) {
       return {
         status: 'up-to-date',
-        currentVersion: '1.1.0',
-        latestVersion: '1.1.0',
+        currentVersion: '1.2.0',
+        latestVersion: '1.2.0',
         releaseUrl: 'https://github.com/wilhelm-create/EZ2Listen/releases/latest',
         downloadUrl: null,
         releaseNotes: null,

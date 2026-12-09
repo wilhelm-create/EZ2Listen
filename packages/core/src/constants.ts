@@ -93,7 +93,7 @@ export const BUILTIN_EQ_PRESETS: readonly EqPreset[] = [
 ] as const;
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
-  theme: 'system',
+  theme: 'light',
   dynamicAlbumTint: true,
   closeToTray: true,
   launchAtLogin: false,
