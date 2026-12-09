@@ -1,14 +1,20 @@
+import { isSafeExternalUrl } from './share-utils';
 import { buildCanonicalTrackKey, normalizeTrackText } from './track-parser';
 import type {
+  ArtistDiscoveryAlbum,
   ArtistDiscoveryMatch,
   ArtistDiscoveryTrack,
   LyricsApiResponse,
 } from './types';
 
 interface ItunesSearchResultItem {
+  wrapperType?: unknown;
   artistName?: unknown;
   trackName?: unknown;
+  collectionId?: unknown;
   collectionName?: unknown;
+  collectionViewUrl?: unknown;
+  trackCount?: unknown;
   primaryGenreName?: unknown;
   artworkUrl100?: unknown;
   previewUrl?: unknown;
@@ -266,28 +272,44 @@ const GENRE_TO_RADIO_TAG_RULES: ReadonlyArray<readonly [readonly string[], strin
   [['punk'], 'punk'],
   [['alternative', 'indie'], 'alternative'],
   [['rock'], 'rock'],
+  [['afrobeat', 'afro-pop', 'afro pop', 'afro house', 'afro', 'amapiano', 'african'], 'afrobeat'],
+  [['worldwide', 'world', 'global', 'ethnic', 'balkan', 'turkish', 'romanian', 'manele'], 'world'],
+  [['arabic', 'middle east', 'khaleeji'], 'arabic'],
+  [['indian', 'bollywood', 'hindi', 'punjabi', 'tamil', 'desi'], 'bollywood'],
+  [['greek', 'laiko', 'rebetiko'], 'greek'],
+  [['french pop', 'chanson'], 'chanson'],
+  [['celtic', 'irish', 'scottish'], 'celtic'],
+  [['bossa', 'mpb', 'samba', 'sertanejo', 'forró', 'forro', 'brazilian'], 'bossa nova'],
+  [['flamenco'], 'flamenco'],
+  [['tango'], 'tango'],
+  [['reggaeton'], 'reggaeton'],
+  [['reggae', 'dancehall', 'dub', 'ska'], 'reggae'],
+  [['drum & bass', 'drum and bass', 'jungle', 'dnb'], 'drum and bass'],
   [['jazz'], 'jazz'],
   [['blues'], 'blues'],
-  [['hip-hop', 'rap'], 'hiphop'],
+  [['hip-hop', 'hip hop', 'rap'], 'hiphop'],
   [['r&b', 'soul'], 'soul'],
   [['funk'], 'funk'],
-  [['reggae'], 'reggae'],
   [['house'], 'house'],
   [['techno'], 'techno'],
   [['trance'], 'trance'],
-  [['electronic', 'dance'], 'electronic'],
+  [['electronic', 'dance', 'edm', 'synthwave', 'electro'], 'electronic'],
+  [['baroque'], 'baroque'],
   [['classical'], 'classical'],
   [['opera'], 'opera'],
   [['country', 'americana'], 'country'],
-  [['folk', 'singer/songwriter'], 'folk'],
+  [['folk', 'singer/songwriter', 'acoustic'], 'folk'],
   [['salsa'], 'salsa'],
   [['latin', 'urbano'], 'latin'],
-  [['k-pop', 'j-pop'], 'kpop'],
+  [['k-pop', 'j-pop', 'anime'], 'kpop'],
   [['soundtrack'], 'soundtrack'],
   [['christian', 'gospel'], 'gospel'],
-  [['ambient', 'new age'], 'ambient'],
+  [['lofi', 'lo-fi', 'chill', 'downtempo', 'lounge', 'easy listening'], 'chill'],
+  [['meditation', 'relaxation', 'spa', 'sleep', 'ambient', 'new age'], 'ambient'],
+  [['vocal', 'standards', 'cabaret'], 'jazz'],
+  [['instrumental', 'piano', 'neoclassical', 'neo-classical'], 'classical'],
   [['disco'], 'disco'],
-  [['pop'], 'pop'],
+  [['pop', 'c-pop', 'mandopop', 'cantopop', 'schlager', 'europop', 'adult contemporary'], 'pop'],
 ];
 
 export function mapArtistGenreToRadioTag(genre: string | undefined): string | undefined {
@@ -310,6 +332,123 @@ function stripLeadingThe(value: string): string {
   return value.startsWith('the ') ? value.slice(4).trim() : value;
 }
 
+function readPositiveInt(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return Math.trunc(value);
+  }
+  return undefined;
+}
+
+function readSafeAppleMusicUrl(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const httpsUrl = raw.replace(/^http:\/\//i, 'https://');
+  return isSafeExternalUrl(httpsUrl) ? httpsUrl : undefined;
+}
+
+async function fetchItunesCandidates(
+  url: string,
+  signal: AbortSignal,
+  fetchImpl: typeof fetch,
+): Promise<ItunesSearchResultItem[]> {
+  const response = await fetchImpl(url, {
+    signal,
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    return [];
+  }
+  const payload: unknown = await response.json();
+  if (!isRecord(payload)) {
+    return [];
+  }
+  const rawResults = (payload as ItunesSearchResponse).results;
+  if (!Array.isArray(rawResults) || rawResults.length === 0) {
+    return [];
+  }
+  return rawResults.filter(isRecord) as ItunesSearchResultItem[];
+}
+
+function buildArtistAlbums(
+  canonicalName: string,
+  albumCandidates: ItunesSearchResultItem[],
+  matchedSongItems: ItunesSearchResultItem[],
+): ArtistDiscoveryAlbum[] {
+  const canonicalLower = canonicalName.toLowerCase();
+  const canonicalNormalized = stripLeadingThe(canonicalLower);
+
+  const matchesCanonicalArtist = (item: ItunesSearchResultItem): boolean => {
+    const artist = readString(item.artistName);
+    if (!artist) return false;
+    const lower = artist.toLowerCase();
+    return lower === canonicalLower || stripLeadingThe(lower) === canonicalNormalized;
+  };
+
+  const dedicatedRecords = albumCandidates.filter((item) => {
+    if (!matchesCanonicalArtist(item)) return false;
+    const wrapper = readString(item.wrapperType)?.toLowerCase();
+    const hasCollection = Boolean(readString(item.collectionName));
+    const hasTrack = Boolean(readString(item.trackName));
+    return wrapper === 'collection' || (hasCollection && !hasTrack);
+  });
+
+  const sourceItems = dedicatedRecords.length > 0 ? dedicatedRecords : matchedSongItems;
+  const deduped = new Map<string, ArtistDiscoveryAlbum>();
+
+  const albumScore = (album: ArtistDiscoveryAlbum): number =>
+    (album.artworkUrl ? 4 : 0) +
+    (album.appleMusicUrl ? 2 : 0) +
+    (album.trackCount !== undefined ? 1 : 0);
+
+  for (const item of sourceItems) {
+    const title = readString(item.collectionName);
+    if (!title) continue;
+
+    const normalizedTitle = title.toLowerCase();
+    const artist = readString(item.artistName) ?? canonicalName;
+    const releaseYear = parseReleaseYear(readString(item.releaseDate));
+    const trackCount = readPositiveInt(item.trackCount);
+    const rawArt = readString(item.artworkUrl100);
+    const artworkUrl = rawArt ? upgradeArtworkUrl(rawArt) : undefined;
+    const appleMusicUrl = readSafeAppleMusicUrl(
+      readString(item.collectionViewUrl) ?? readString(item.trackViewUrl),
+    );
+    const collectionId = readPositiveInt(item.collectionId);
+    const id = collectionId !== undefined ? String(collectionId) : `${canonicalNormalized}::${normalizedTitle}`;
+
+    const candidate: ArtistDiscoveryAlbum = {
+      id,
+      title,
+      artist,
+      ...(releaseYear !== undefined ? { releaseYear } : {}),
+      ...(trackCount !== undefined ? { trackCount } : {}),
+      ...(artworkUrl ? { artworkUrl } : {}),
+      ...(appleMusicUrl ? { appleMusicUrl } : {}),
+    };
+
+    const existing = deduped.get(normalizedTitle);
+    if (!existing) {
+      deduped.set(normalizedTitle, candidate);
+    } else if (albumScore(candidate) > albumScore(existing)) {
+      deduped.set(normalizedTitle, {
+        ...existing,
+        ...candidate,
+      });
+    }
+  }
+
+  const isFullAlbum = (album: ArtistDiscoveryAlbum): boolean =>
+    !album.title.toLowerCase().endsWith('- single') &&
+    (album.trackCount === undefined || album.trackCount >= 4);
+
+  return Array.from(deduped.values())
+    .sort((a, b) => {
+      const fullDiff = Number(isFullAlbum(b)) - Number(isFullAlbum(a));
+      if (fullDiff !== 0) return fullDiff;
+      return (b.releaseYear ?? 0) - (a.releaseYear ?? 0);
+    })
+    .slice(0, 6);
+}
+
 export async function searchArtistDiscovery(
   query: string,
   fetchImpl: typeof fetch = fetch,
@@ -324,25 +463,15 @@ export async function searchArtistDiscovery(
   const timer = setTimeout(() => controller.abort(), 3000);
 
   try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanQuery)}&media=music&entity=song&limit=12`;
-    const response = await fetchImpl(url, {
-      signal: controller.signal,
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) {
-      return null;
-    }
+    const encodedQuery = encodeURIComponent(cleanQuery);
+    const songUrl = `https://itunes.apple.com/search?term=${encodedQuery}&media=music&entity=song&limit=12`;
+    const albumUrl = `https://itunes.apple.com/search?term=${encodedQuery}&media=music&entity=album&limit=12`;
 
-    const payload: unknown = await response.json();
-    if (!isRecord(payload)) {
-      return null;
-    }
-    const rawResults = (payload as ItunesSearchResponse).results;
-    if (!Array.isArray(rawResults) || rawResults.length === 0) {
-      return null;
-    }
+    const [candidates, albumCandidates] = await Promise.all([
+      fetchItunesCandidates(songUrl, controller.signal, fetchImpl),
+      fetchItunesCandidates(albumUrl, controller.signal, fetchImpl).catch(() => []),
+    ]);
 
-    const candidates = rawResults.filter(isRecord) as ItunesSearchResultItem[];
     if (candidates.length === 0) {
       return null;
     }
@@ -429,7 +558,7 @@ export async function searchArtistDiscovery(
       const canonicalKey = buildCanonicalTrackKey(trackArtist, trackTitle);
       const rawArt = readString(item.artworkUrl100);
       const previewUrl = readString(item.previewUrl);
-      const appleMusicUrl = readString(item.trackViewUrl);
+      const appleMusicUrl = readSafeAppleMusicUrl(readString(item.trackViewUrl));
       const album = readString(item.collectionName);
       const releaseYear = parseReleaseYear(readString(item.releaseDate));
 
@@ -454,12 +583,15 @@ export async function searchArtistDiscovery(
       .sort((a, b) => Number(Boolean(b.previewUrl)) - Number(Boolean(a.previewUrl)))
       .slice(0, 4);
 
+    const albums = buildArtistAlbums(canonicalName, albumCandidates, matchedItems);
+
     return {
       name: canonicalName,
       genre: dominantGenre,
       ...(mappedTag ? { mappedTag } : {}),
       ...(artworkUrl ? { artworkUrl } : {}),
       tracks: sortedTracks,
+      ...(albums.length > 0 ? { albums } : {}),
     };
   } catch {
     return null;

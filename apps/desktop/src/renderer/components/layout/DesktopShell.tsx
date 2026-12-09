@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { ArtistDiscoveryMatch, Station } from '@ez2listen/core';
+import { isSafeExternalUrl, type ArtistDiscoveryMatch, type Station } from '@ez2listen/core';
 import {
   ArrowLeft,
   ArrowUpCircle,
@@ -8,6 +8,7 @@ import {
   Compass,
   Disc3,
   Download,
+  ExternalLink,
   Globe,
   Headphones,
   Heart,
@@ -613,11 +614,22 @@ function DiscoverHomeView({
   const artistCategory = useMemo(() => {
     const tag = artistMatch?.mappedTag?.trim().toLowerCase();
     if (!tag) return null;
-    return (
-      ALL_CATEGORIES.find(
-        (cat) => cat.radioBrowserTag?.toLowerCase() === tag || cat.id.toLowerCase() === tag
-      ) ?? null
+    const direct = ALL_CATEGORIES.find(
+      (cat) => cat.radioBrowserTag?.toLowerCase() === tag || cat.id.toLowerCase() === tag
     );
+    if (direct) return direct;
+    const fallbackId: Partial<Record<string, CategoryId>> = {
+      world: 'world-pop',
+      pop: 'world-pop',
+      rock: 'indie-rock',
+      alternative: 'indie-rock',
+      electronic: 'electronic-synth',
+      jazz: 'jazz-lounge',
+      classical: 'classical-piano',
+      chill: 'chill-lofi',
+    };
+    const mappedId = fallbackId[tag];
+    return mappedId ? getCategoryById(mappedId) : null;
   }, [artistMatch]);
 
   const matchingMoreGenres: CategoryDef[] = useMemo(
@@ -1019,7 +1031,7 @@ function DiscoverHomeView({
                     <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                       {displayedStations.length > 0
                         ? `Direct artist radio & ${artistMatch.genre} stations`
-                        : `Live ${artistMatch.genre} stations playing similar music`}
+                        : `Artist match · ${artistMatch.genre}`}
                     </p>
                   </div>
                 </div>
@@ -1078,6 +1090,87 @@ function DiscoverHomeView({
                         </button>
                       );
                     })}
+                </div>
+              ) : null}
+
+              {artistMatch.albums && artistMatch.albums.length > 0 ? (
+                <div className="mt-3.5 border-t border-slate-900/8 pt-3 dark:border-white/10">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      <Disc3 className="h-3.5 w-3.5" />
+                      <span>Albums</span>
+                    </div>
+                    <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                      Apple Music
+                    </span>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {artistMatch.albums.map((album) => {
+                      const safeUrl =
+                        album.appleMusicUrl && isSafeExternalUrl(album.appleMusicUrl)
+                          ? album.appleMusicUrl
+                          : null;
+                      const metaParts = [
+                        album.releaseYear !== undefined ? String(album.releaseYear) : null,
+                        album.trackCount !== undefined
+                          ? `${album.trackCount} ${album.trackCount === 1 ? 'track' : 'tracks'}`
+                          : null,
+                      ].filter(Boolean);
+                      const subtitleText = metaParts.join(' · ') || album.artist;
+                      const cardContent = (
+                        <>
+                          {album.artworkUrl ? (
+                            <img
+                              src={album.artworkUrl}
+                              alt={album.title}
+                              className="h-11 w-11 shrink-0 rounded-xl object-cover shadow-sm"
+                            />
+                          ) : (
+                            <div
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white shadow-sm"
+                              style={{ background: 'linear-gradient(135deg, #60A5FA, #818CF8)' }}
+                            >
+                              <Disc3 className="h-5 w-5" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                              {album.title}
+                            </p>
+                            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                              {subtitleText}
+                            </p>
+                          </div>
+                          {safeUrl ? (
+                            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 transition group-hover:text-[#3b6df6] dark:text-slate-500 dark:group-hover:text-sky-300" />
+                          ) : null}
+                        </>
+                      );
+
+                      if (safeUrl) {
+                        return (
+                          <button
+                            key={album.id}
+                            type="button"
+                            onClick={() => void window.ez2listen?.openExternalUrl(safeUrl)}
+                            aria-label={`Open album ${album.title}`}
+                            className="apple-glass-pill group flex items-center gap-2.5 rounded-2xl p-2 text-left transition hover:bg-white focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:hover:bg-slate-800/90"
+                          >
+                            {cardContent}
+                          </button>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={album.id}
+                          className="apple-glass-pill flex items-center gap-2.5 rounded-2xl p-2 text-left"
+                        >
+                          {cardContent}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               ) : null}
             </div>

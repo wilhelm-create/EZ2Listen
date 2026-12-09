@@ -361,6 +361,42 @@ describe('Next.js API Route Handlers', () => {
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           );
         }
+        if (urlStr.includes('Shasa')) {
+          if (urlStr.includes('entity=album')) {
+            return new Response(
+              JSON.stringify({
+                results: [
+                  {
+                    wrapperType: 'collection',
+                    collectionId: 777,
+                    artistName: 'Shasa',
+                    collectionName: 'Worldwide Echoes',
+                    collectionViewUrl: 'https://music.apple.com/album/worldwide-echoes/777',
+                    artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/shasa/100x100bb.jpg',
+                    trackCount: 9,
+                    releaseDate: '2023-04-10T00:00:00Z',
+                  },
+                ],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              results: [
+                {
+                  artistName: 'Shasa',
+                  trackName: 'Sunset Groove',
+                  collectionName: 'Worldwide Echoes',
+                  primaryGenreName: 'Worldwide',
+                  artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/shasa/100x100bb.jpg',
+                  previewUrl: 'https://audio-ssl.itunes.apple.com/shasa-sunset.m4a',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
         return new Response(JSON.stringify({ results: [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -429,6 +465,23 @@ describe('Next.js API Route Handlers', () => {
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           );
         }
+        if (urlStr.includes('tag=world')) {
+          return new Response(
+            JSON.stringify([
+              {
+                stationuuid: 'rb-genre-world-1',
+                name: 'World Grooves Live',
+                url_resolved: 'https://world.example.org/live.mp3',
+                tags: 'world,global,fusion',
+                countrycode: 'FR',
+                codec: 'MP3',
+                bitrate: 128,
+                hls: 0,
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
         if (urlStr.includes('tango')) {
           return new Response(
             JSON.stringify([
@@ -468,7 +521,8 @@ describe('Next.js API Route Handlers', () => {
         urlStr.includes('stream4.srr.ro') ||
         urlStr.includes('tango.example.org') ||
         urlStr.includes('metallica.example.org') ||
-        urlStr.includes('rock.example.org')
+        urlStr.includes('rock.example.org') ||
+        urlStr.includes('world.example.org')
       ) {
         return new Response('', {
           status: 200,
@@ -604,6 +658,33 @@ describe('Next.js API Route Handlers', () => {
     expect(body.artistMatch?.directStationCount).toBe(0);
     expect(body.stations.length).toBeGreaterThan(0);
     expect(body.stations.some((s) => s.name === 'Rock FM Classic & Alternative')).toBe(true);
+  });
+
+  it('GET /api/stations?q=Shasa&discover=1 maps Worldwide genre to world, returns albums, and expands to live radio stations', async () => {
+    const req = new Request('https://ez2listen.com/api/stations?q=Shasa&discover=1');
+    const res = await stationsGet(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      stations: Station[];
+      artistMatch: {
+        name: string;
+        genre: string;
+        mappedTag?: string;
+        directStationCount: number;
+        albums?: Array<{ id: string; title: string; releaseYear?: number; trackCount?: number }>;
+      } | null;
+    };
+    expect(body.artistMatch?.name).toBe('Shasa');
+    expect(body.artistMatch?.genre).toBe('Worldwide');
+    expect(body.artistMatch?.mappedTag).toBe('world');
+    expect(body.artistMatch?.albums?.[0]).toMatchObject({
+      id: '777',
+      title: 'Worldwide Echoes',
+      releaseYear: 2023,
+      trackCount: 9,
+    });
+    expect(body.stations.length).toBeGreaterThan(0);
+    expect(body.stations.some((s) => s.name === 'World Grooves Live')).toBe(true);
   });
 
   it('GET /api/now-playing rejects unsafe SSRF streamUrl with 400', async () => {

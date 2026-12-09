@@ -232,8 +232,8 @@ export async function GET(request: Request): Promise<NextResponse> {
 
     let finalStations = onlineDirect;
 
-    if (artistMatch?.mappedTag && onlineDirect.length < 8) {
-      const mappedTag = artistMatch.mappedTag;
+    if (artistMatch && onlineDirect.length < 8) {
+      const mappedTag = artistMatch.mappedTag ?? 'world';
       const seenIds = new Set(onlineDirect.map((s) => s.id));
       const curatedTagMatches = curatedPool.filter(
         (s) => !seenIds.has(s.id) && matchesSearchQuery(s, mappedTag),

@@ -279,6 +279,17 @@ describe('Renderer UI components', () => {
               previewUrl: 'https://audio-ssl.mzstatic.com/enter-sandman.m4a',
             },
           ],
+          albums: [
+            {
+              id: 'album-mop',
+              title: 'Master of Puppets',
+              artist: 'Metallica',
+              releaseYear: 1986,
+              trackCount: 8,
+              artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/mop/600x600bb.jpg',
+              appleMusicUrl: 'https://music.apple.com/album/master-of-puppets/123',
+            },
+          ],
         };
       }
       return null;
@@ -380,8 +391,15 @@ describe('Renderer UI components', () => {
         expect(searchArtistMock).toHaveBeenCalledWith('metallica');
         expect(screen.getByLabelText('Band match: Metallica')).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Preview Enter Sandman' })).toBeTruthy();
+        expect(screen.getByText('Master of Puppets')).toBeTruthy();
+        expect(screen.getByText('1986 · 8 tracks')).toBeTruthy();
         expect(screen.getByText('BOB! Metallica')).toBeTruthy();
       });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open album Master of Puppets' }));
+      expect(openExternalUrlMock).toHaveBeenCalledWith(
+        'https://music.apple.com/album/master-of-puppets/123'
+      );
     } finally {
       delete (window as unknown as { ez2listen?: unknown }).ez2listen;
     }

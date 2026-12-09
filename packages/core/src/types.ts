@@ -201,12 +201,23 @@ export interface ArtistDiscoveryTrack {
   appleMusicUrl?: string;
 }
 
+export interface ArtistDiscoveryAlbum {
+  id: string;
+  title: string;
+  artist: string;
+  releaseYear?: number;
+  trackCount?: number;
+  artworkUrl?: string;
+  appleMusicUrl?: string;
+}
+
 export interface ArtistDiscoveryMatch {
   name: string;
   genre: string;
   mappedTag?: string;
   artworkUrl?: string;
   tracks: ArtistDiscoveryTrack[];
+  albums?: ArtistDiscoveryAlbum[];
 }
 
 export type ExportFormat = 'csv' | 'json' | 'txt';

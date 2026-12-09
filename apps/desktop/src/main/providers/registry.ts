@@ -247,8 +247,8 @@ export class ProviderRegistry {
         remoteResults = [...byName, ...byTag];
 
         const directCombined = dedupeStations([...localMatches, ...remoteResults]);
-        if (directCombined.length < 8 && artistMatch?.mappedTag) {
-          const mappedTag = artistMatch.mappedTag;
+        if (directCombined.length < 8 && artistMatch) {
+          const mappedTag = artistMatch.mappedTag ?? 'world';
           const localTagMatches = all.filter((station) => {
             const haystack = [
               station.name,

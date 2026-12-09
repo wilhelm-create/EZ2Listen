@@ -663,6 +663,9 @@ describe('enricher', () => {
     expect(mapArtistGenreToRadioTag('Metal')).toBe('metal');
     expect(mapArtistGenreToRadioTag('Alternative')).toBe('alternative');
     expect(mapArtistGenreToRadioTag('Hard Rock')).toBe('metal');
+    expect(mapArtistGenreToRadioTag('Worldwide')).toBe('world');
+    expect(mapArtistGenreToRadioTag('Afro-Pop')).toBe('afrobeat');
+    expect(mapArtistGenreToRadioTag('French Pop')).toBe('chanson');
     expect(mapArtistGenreToRadioTag('Unknown Weirdness')).toBeUndefined();
 
     // Pure genre query must return null without calling fetch
@@ -670,7 +673,7 @@ describe('enricher', () => {
     expect(await searchArtistDiscovery('tango', neverFetch)).toBeNull();
     expect(neverFetch).not.toHaveBeenCalled();
 
-    // Exact band match ("Metallica")
+    // Exact band match ("Metallica") with song-fallback album extraction
     const metallicaFetch = vi.fn(async () =>
       makeJsonResponse({
         results: [
@@ -681,6 +684,7 @@ describe('enricher', () => {
             primaryGenreName: 'Metal',
             artworkUrl100: 'http://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
             previewUrl: 'https://audio-ssl.itunes.apple.com/metallica-mop.m4a',
+            trackViewUrl: 'http://music.apple.com/us/album/master-of-puppets/1',
             releaseDate: '1986-03-03T00:00:00Z',
           },
           {
@@ -704,6 +708,15 @@ describe('enricher', () => {
     expect(metallica?.artworkUrl).toBe('https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg');
     expect(metallica?.tracks).toHaveLength(2);
     expect(metallica?.tracks[0]?.previewUrl).toContain('metallica-mop.m4a');
+    expect(metallica?.albums).toHaveLength(2);
+    expect(metallica?.albums?.[0]?.title).toBe('Metallica');
+    expect(metallica?.albums?.[1]?.title).toBe('Master of Puppets');
+    expect(metallica?.albums?.[1]?.artworkUrl).toBe(
+      'https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg',
+    );
+    expect(metallica?.albums?.[1]?.appleMusicUrl).toBe(
+      'https://music.apple.com/us/album/master-of-puppets/1',
+    );
 
     // Leading "The" match ("beatles" -> "The Beatles")
     const beatlesFetch = vi.fn(async () =>
@@ -723,6 +736,74 @@ describe('enricher', () => {
     expect(beatles).not.toBeNull();
     expect(beatles?.name).toBe('The Beatles');
     expect(beatles?.mappedTag).toBe('rock');
+
+    // Dedicated entity=album + entity=song discovery ("Shasa" / Worldwide genre)
+    const shasaFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('entity=album')) {
+        return makeJsonResponse({
+          results: [
+            {
+              wrapperType: 'collection',
+              collectionId: 1001,
+              artistName: 'Shasa',
+              collectionName: 'Horizon - Single',
+              collectionViewUrl: 'https://music.apple.com/album/horizon-single/1001',
+              artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/horizon/100x100bb.jpg',
+              trackCount: 1,
+              releaseDate: '2025-05-01T00:00:00Z',
+            },
+            {
+              wrapperType: 'collection',
+              collectionId: 1002,
+              artistName: 'Shasa',
+              collectionName: 'Roots & Echoes',
+              collectionViewUrl: 'http://music.apple.com/album/roots-and-echoes/1002',
+              artworkUrl100: 'http://is1-ssl.mzstatic.com/image/thumb/roots/100x100bb.jpg',
+              trackCount: 10,
+              releaseDate: '2022-09-14T00:00:00Z',
+            },
+            {
+              wrapperType: 'collection',
+              collectionId: 1003,
+              artistName: 'Other Artist',
+              collectionName: 'Ignore Me',
+              trackCount: 12,
+              releaseDate: '2024-01-01T00:00:00Z',
+            },
+          ],
+        });
+      }
+      return makeJsonResponse({
+        results: [
+          {
+            artistName: 'Shasa',
+            trackName: 'Rhythm of Dawn',
+            collectionName: 'Roots & Echoes',
+            primaryGenreName: 'Worldwide',
+            artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/roots/100x100bb.jpg',
+            previewUrl: 'https://audio-ssl.itunes.apple.com/shasa-dawn.m4a',
+            releaseDate: '2022-09-14T00:00:00Z',
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+
+    const shasa = await searchArtistDiscovery('shasa', shasaFetch);
+    expect(shasa?.name).toBe('Shasa');
+    expect(shasa?.genre).toBe('Worldwide');
+    expect(shasa?.mappedTag).toBe('world');
+    expect(shasa?.albums).toHaveLength(2);
+    expect(shasa?.albums?.[0]).toEqual({
+      id: '1002',
+      title: 'Roots & Echoes',
+      artist: 'Shasa',
+      releaseYear: 2022,
+      trackCount: 10,
+      artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/roots/600x600bb.jpg',
+      appleMusicUrl: 'https://music.apple.com/album/roots-and-echoes/1002',
+    });
+    expect(shasa?.albums?.[1]?.title).toBe('Horizon - Single');
   });
 });
 

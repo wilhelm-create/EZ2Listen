@@ -374,6 +374,17 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
                   previewUrl: 'https://audio-ssl.itunes.apple.com/metallica-mop.m4a',
                 },
               ],
+              albums: [
+                {
+                  id: 'album-mop',
+                  title: 'Master of Puppets',
+                  artist: 'Metallica',
+                  releaseYear: 1986,
+                  trackCount: 8,
+                  artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/mop/600x600bb.jpg',
+                  appleMusicUrl: 'https://music.apple.com/album/master-of-puppets/123',
+                },
+              ],
             },
           }),
           {
@@ -455,6 +466,11 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
         expect(screen.getByText('Metal')).toBeTruthy();
         expect(screen.getByText('BOB! Metallica')).toBeTruthy();
         expect(screen.getByRole('button', { name: /Preview Master of Puppets/i })).toBeTruthy();
+        expect(screen.getByText('1986 · 8 tracks')).toBeTruthy();
+        const albumLink = screen.getByRole('link', { name: 'Open album Master of Puppets' });
+        expect(albumLink.getAttribute('href')).toBe(
+          'https://music.apple.com/album/master-of-puppets/123',
+        );
       });
     } finally {
       document.documentElement.classList.remove('dark');
