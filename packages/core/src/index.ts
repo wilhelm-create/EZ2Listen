@@ -40,6 +40,8 @@ export {
 export {
   enrichTrackMetadata,
   fetchLrclibLyrics,
+  mapArtistGenreToRadioTag,
+  searchArtistDiscovery,
 } from './enricher';
 export {
   isSafeExternalUrl,

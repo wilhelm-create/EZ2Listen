@@ -1,10 +1,15 @@
-import { normalizeTrackText } from './track-parser';
-import type { LyricsApiResponse } from './types';
+import { buildCanonicalTrackKey, normalizeTrackText } from './track-parser';
+import type {
+  ArtistDiscoveryMatch,
+  ArtistDiscoveryTrack,
+  LyricsApiResponse,
+} from './types';
 
 interface ItunesSearchResultItem {
   artistName?: unknown;
   trackName?: unknown;
   collectionName?: unknown;
+  primaryGenreName?: unknown;
   artworkUrl100?: unknown;
   previewUrl?: unknown;
   trackViewUrl?: unknown;
@@ -189,5 +194,276 @@ export async function fetchLrclibLyrics(
       title: cleanTitle,
       source: 'none',
     };
+  }
+}
+
+const KNOWN_PURE_GENRE_TERMS: ReadonlySet<string> = new Set([
+  'rock',
+  'classic rock',
+  'metal',
+  'heavy metal',
+  'jazz',
+  'tango',
+  'salsa',
+  'bossa nova',
+  'latin',
+  'flamenco',
+  'reggaeton',
+  'blues',
+  'soul',
+  'funk',
+  'rnb',
+  'r&b',
+  'reggae',
+  'hiphop',
+  'hip-hop',
+  'hip hop',
+  'rap',
+  'afrobeat',
+  'punk',
+  'country',
+  'folk',
+  'celtic',
+  'house',
+  'techno',
+  'trance',
+  'drum and bass',
+  'dnb',
+  'ambient',
+  'disco',
+  'opera',
+  'baroque',
+  'soundtrack',
+  'chanson',
+  'gospel',
+  '60s',
+  '70s',
+  '80s',
+  '90s',
+  'kpop',
+  'k-pop',
+  'jpop',
+  'bollywood',
+  'arabic',
+  'greek',
+  'meditation',
+  'classical',
+  'piano',
+  'lofi',
+  'lo-fi',
+  'chill',
+  'sleep',
+  'rain',
+  'indie',
+  'electronic',
+  'synthwave',
+  'pop',
+  'romania',
+]);
+
+const GENRE_TO_RADIO_TAG_RULES: ReadonlyArray<readonly [readonly string[], string]> = [
+  [['metal', 'hard rock'], 'metal'],
+  [['punk'], 'punk'],
+  [['alternative', 'indie'], 'alternative'],
+  [['rock'], 'rock'],
+  [['jazz'], 'jazz'],
+  [['blues'], 'blues'],
+  [['hip-hop', 'rap'], 'hiphop'],
+  [['r&b', 'soul'], 'soul'],
+  [['funk'], 'funk'],
+  [['reggae'], 'reggae'],
+  [['house'], 'house'],
+  [['techno'], 'techno'],
+  [['trance'], 'trance'],
+  [['electronic', 'dance'], 'electronic'],
+  [['classical'], 'classical'],
+  [['opera'], 'opera'],
+  [['country', 'americana'], 'country'],
+  [['folk', 'singer/songwriter'], 'folk'],
+  [['salsa'], 'salsa'],
+  [['latin', 'urbano'], 'latin'],
+  [['k-pop', 'j-pop'], 'kpop'],
+  [['soundtrack'], 'soundtrack'],
+  [['christian', 'gospel'], 'gospel'],
+  [['ambient', 'new age'], 'ambient'],
+  [['disco'], 'disco'],
+  [['pop'], 'pop'],
+];
+
+export function mapArtistGenreToRadioTag(genre: string | undefined): string | undefined {
+  if (!genre) {
+    return undefined;
+  }
+  const lower = genre.trim().toLowerCase();
+  if (!lower) {
+    return undefined;
+  }
+  for (const [needles, tag] of GENRE_TO_RADIO_TAG_RULES) {
+    if (needles.some((needle) => lower.includes(needle))) {
+      return tag;
+    }
+  }
+  return undefined;
+}
+
+function stripLeadingThe(value: string): string {
+  return value.startsWith('the ') ? value.slice(4).trim() : value;
+}
+
+export async function searchArtistDiscovery(
+  query: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ArtistDiscoveryMatch | null> {
+  const cleanQuery = query.trim();
+  const qLower = cleanQuery.toLowerCase();
+  if (cleanQuery.length < 2 || KNOWN_PURE_GENRE_TERMS.has(qLower)) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+
+  try {
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanQuery)}&media=music&entity=song&limit=12`;
+    const response = await fetchImpl(url, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) {
+      return null;
+    }
+
+    const payload: unknown = await response.json();
+    if (!isRecord(payload)) {
+      return null;
+    }
+    const rawResults = (payload as ItunesSearchResponse).results;
+    if (!Array.isArray(rawResults) || rawResults.length === 0) {
+      return null;
+    }
+
+    const candidates = rawResults.filter(isRecord) as ItunesSearchResultItem[];
+    if (candidates.length === 0) {
+      return null;
+    }
+
+    const qNormalized = stripLeadingThe(qLower);
+
+    // Tier 1: exact artist/band name match (with or without leading "the ")
+    let matchedItems = candidates.filter((item) => {
+      const artist = readString(item.artistName);
+      if (!artist) return false;
+      const artistLower = artist.toLowerCase();
+      return artistLower === qLower || stripLeadingThe(artistLower) === qNormalized;
+    });
+
+    // Tier 2: prefix match when query >= 4 chars and at least 2 tracks belong to top artist
+    if (matchedItems.length === 0 && qLower.length >= 4) {
+      const groups = new Map<string, ItunesSearchResultItem[]>();
+      for (const item of candidates) {
+        const artist = readString(item.artistName);
+        if (!artist) continue;
+        const artistLower = artist.toLowerCase();
+        if (
+          artistLower.startsWith(qLower) ||
+          stripLeadingThe(artistLower).startsWith(qNormalized)
+        ) {
+          const existing = groups.get(artistLower);
+          if (existing) {
+            existing.push(item);
+          } else {
+            groups.set(artistLower, [item]);
+          }
+        }
+      }
+
+      let bestGroup: ItunesSearchResultItem[] | null = null;
+      for (const group of groups.values()) {
+        if (group.length >= 2 && (!bestGroup || group.length > bestGroup.length)) {
+          bestGroup = group;
+        }
+      }
+      if (bestGroup) {
+        matchedItems = bestGroup;
+      }
+    }
+
+    if (matchedItems.length === 0) {
+      return null;
+    }
+
+    const canonicalName = readString(matchedItems[0]?.artistName);
+    if (!canonicalName) {
+      return null;
+    }
+
+    const genreCounts = new Map<string, number>();
+    for (const item of matchedItems) {
+      const genre = readString(item.primaryGenreName);
+      if (genre) {
+        genreCounts.set(genre, (genreCounts.get(genre) ?? 0) + 1);
+      }
+    }
+
+    let dominantGenre = 'Music';
+    let maxGenreCount = 0;
+    for (const [genre, count] of genreCounts.entries()) {
+      if (count > maxGenreCount) {
+        maxGenreCount = count;
+        dominantGenre = genre;
+      }
+    }
+
+    const mappedTag = mapArtistGenreToRadioTag(dominantGenre);
+    const firstArtwork = matchedItems
+      .map((item) => readString(item.artworkUrl100))
+      .find((raw): raw is string => Boolean(raw));
+    const artworkUrl = firstArtwork ? upgradeArtworkUrl(firstArtwork) : undefined;
+
+    const dedupedTracks = new Map<string, ArtistDiscoveryTrack>();
+    for (const item of matchedItems) {
+      const trackArtist = readString(item.artistName) ?? canonicalName;
+      const trackTitle = readString(item.trackName);
+      if (!trackTitle) continue;
+
+      const canonicalKey = buildCanonicalTrackKey(trackArtist, trackTitle);
+      const rawArt = readString(item.artworkUrl100);
+      const previewUrl = readString(item.previewUrl);
+      const appleMusicUrl = readString(item.trackViewUrl);
+      const album = readString(item.collectionName);
+      const releaseYear = parseReleaseYear(readString(item.releaseDate));
+
+      const nextTrack: ArtistDiscoveryTrack = {
+        canonicalKey,
+        title: trackTitle,
+        artist: trackArtist,
+        ...(album ? { album } : {}),
+        ...(releaseYear !== undefined ? { releaseYear } : {}),
+        ...(rawArt ? { artworkUrl: upgradeArtworkUrl(rawArt) } : {}),
+        ...(previewUrl ? { previewUrl } : {}),
+        ...(appleMusicUrl ? { appleMusicUrl } : {}),
+      };
+
+      const existing = dedupedTracks.get(canonicalKey);
+      if (!existing || (!existing.previewUrl && nextTrack.previewUrl)) {
+        dedupedTracks.set(canonicalKey, nextTrack);
+      }
+    }
+
+    const sortedTracks = Array.from(dedupedTracks.values())
+      .sort((a, b) => Number(Boolean(b.previewUrl)) - Number(Boolean(a.previewUrl)))
+      .slice(0, 4);
+
+    return {
+      name: canonicalName,
+      genre: dominantGenre,
+      ...(mappedTag ? { mappedTag } : {}),
+      ...(artworkUrl ? { artworkUrl } : {}),
+      tracks: sortedTracks,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }

@@ -8,6 +8,7 @@ import {
   getRomaniaFallbackStations,
   getSomaFmFallbackStations,
   getSoundscapeStations,
+  searchArtistDiscovery,
   type EmbedPreset,
   type ProviderId,
   type Station,
@@ -187,46 +188,95 @@ export async function GET(request: Request): Promise<NextResponse> {
     );
   }
 
-  // Fast-path for live search discovery (e.g. ?q=tango&discover=1)
+  // Fast-path for live search discovery (e.g. ?q=tango&discover=1 or ?q=Metallica&discover=1)
   if (queryRaw && (discover || !strictAdFree) && !countryRaw && !preset && requestedProviders.length === 0) {
     const qLower = queryRaw.toLowerCase();
-    const [somaSearchStations, rbByTag, rbByName] = await Promise.all([
-      fetchSomaFmStations().catch(() => getSomaFmFallbackStations()),
-      fetchRadioBrowserStations({
-        tag: qLower,
-        strictAdFree: false,
-        limit: 20,
-      }).catch(() => []),
+    const curatedPool = dedupeStationsById([
+      ...getSoundscapeStations(),
+      ...getRadioParadiseStations(),
+      ...getSomaFmFallbackStations(),
+      ...getCuratedZeroAdStations(),
+      ...getRomaniaFallbackStations(),
+    ]);
+
+    const curatedMatches = curatedPool.filter((s) => matchesSearchQuery(s, qLower));
+    const hasDirectCuratedNameMatch = curatedMatches.some(
+      (s) =>
+        s.name.toLowerCase().includes(qLower) ||
+        (s.brandName?.toLowerCase().includes(qLower) ?? false),
+    );
+
+    const [rbByName, rbByTag, artistMatch] = await Promise.all([
       fetchRadioBrowserStations({
         search: queryRaw,
         strictAdFree: false,
         limit: 20,
       }).catch(() => []),
+      fetchRadioBrowserStations({
+        tag: qLower,
+        strictAdFree: false,
+        limit: 20,
+      }).catch(() => []),
+      hasDirectCuratedNameMatch
+        ? Promise.resolve(null)
+        : searchArtistDiscovery(queryRaw).catch(() => null),
     ]);
 
-    const curatedMatches = dedupeStationsById([
-      ...getSoundscapeStations(),
-      ...getRadioParadiseStations(),
-      ...(somaSearchStations.length > 0 ? somaSearchStations : getSomaFmFallbackStations()),
-      ...getCuratedZeroAdStations(),
-      ...getRomaniaFallbackStations(),
-    ]).filter((s) => matchesSearchQuery(s, qLower));
+    const directCandidates = dedupeStationsById([
+      ...curatedMatches,
+      ...rbByName,
+      ...rbByTag,
+    ]).slice(0, 24);
+    const onlineDirect = await filterOnlineStations(directCandidates, { timeoutMs: 2200 });
+    const directStationCount = onlineDirect.length;
 
-    const merged = dedupeStationsById([...curatedMatches, ...rbByTag, ...rbByName]).slice(0, 32);
-    const onlineStations = await filterOnlineStations(merged);
+    let finalStations = onlineDirect;
+
+    if (artistMatch?.mappedTag && onlineDirect.length < 8) {
+      const mappedTag = artistMatch.mappedTag;
+      const seenIds = new Set(onlineDirect.map((s) => s.id));
+      const curatedTagMatches = curatedPool.filter(
+        (s) => !seenIds.has(s.id) && matchesSearchQuery(s, mappedTag),
+      );
+      const rbArtistTag = await fetchRadioBrowserStations({
+        tag: mappedTag,
+        strictAdFree: false,
+        limit: 16,
+      }).catch(() => []);
+
+      const expansionCandidates = dedupeStationsById([
+        ...curatedTagMatches,
+        ...rbArtistTag,
+      ])
+        .filter((s) => !seenIds.has(s.id))
+        .slice(0, 14);
+
+      if (expansionCandidates.length > 0) {
+        const onlineExpansion = await filterOnlineStations(expansionCandidates, { timeoutMs: 2200 });
+        finalStations = dedupeStationsById([...onlineDirect, ...onlineExpansion]).slice(0, 32);
+      }
+    } else {
+      finalStations = onlineDirect.slice(0, 32);
+    }
+
+    const cacheControl =
+      finalStations.length > 0 || artistMatch !== null
+        ? 'public, s-maxage=300, stale-while-revalidate=600'
+        : 'no-store';
 
     return NextResponse.json(
       {
-        stations: onlineStations,
-        count: onlineStations.length,
+        stations: finalStations,
+        count: finalStations.length,
         preset: null,
         q: queryRaw,
         strictAdFree: false,
+        artistMatch: artistMatch ? { ...artistMatch, directStationCount } : null,
       },
       {
         status: 200,
         headers: {
-          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+          'Cache-Control': cacheControl,
         },
       },
     );

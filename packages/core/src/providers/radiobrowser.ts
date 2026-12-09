@@ -197,9 +197,12 @@ export async function fetchRadioBrowserStations(
   }
 
   for (const mirror of RADIO_BROWSER_MIRRORS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
     try {
       const url = `${mirror}/json/stations/search?${params.toString()}`;
       const response = await fetchImpl(url, {
+        signal: controller.signal,
         headers: {
           Accept: 'application/json',
           'User-Agent': 'EZ2Listen/1.0',
@@ -222,8 +225,15 @@ export async function fetchRadioBrowserStations(
         }
         const uuid = readString(item.stationuuid);
         const name = readString(item.name);
-        const streamUrl = readString(item.url_resolved) ?? readString(item.url);
-        if (!uuid || !name || !streamUrl || !streamUrl.startsWith('https://')) {
+        const resolvedUrl = readString(item.url_resolved);
+        const rawUrl = readString(item.url);
+        const streamUrl =
+          resolvedUrl && resolvedUrl.startsWith('https://')
+            ? resolvedUrl
+            : rawUrl && rawUrl.startsWith('https://')
+              ? rawUrl
+              : undefined;
+        if (!uuid || !name || !streamUrl) {
           continue;
         }
 
@@ -276,6 +286,8 @@ export async function fetchRadioBrowserStations(
       return stations;
     } catch {
       // Try next Radio Browser mirror.
+    } finally {
+      clearTimeout(timer);
     }
   }
 

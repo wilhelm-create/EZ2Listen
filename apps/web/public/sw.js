@@ -2,8 +2,8 @@
  * NEVER caches live audio streams or /api/now-playing metadata.
  */
 
-const SHELL_CACHE = 'ez2listen-shell-v2';
-const API_CACHE = 'ez2listen-api-v2';
+const SHELL_CACHE = 'ez2listen-shell-v3';
+const API_CACHE = 'ez2listen-api-v3';
 
 const APP_SHELL_ASSETS = [
   '/',
@@ -79,6 +79,25 @@ async function staleWhileRevalidate(request, cacheName, fallbackPath) {
   return cached || networkPromise;
 }
 
+async function networkFirst(request, cacheName, fallbackPath) {
+  const cache = await caches.open(cacheName);
+  try {
+    const response = await fetch(request);
+    if (response && response.ok && response.status === 200) {
+      cache.put(request, response.clone()).catch(() => {});
+    }
+    return response;
+  } catch {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    if (fallbackPath) {
+      const fallback = await cache.match(fallbackPath);
+      if (fallback) return fallback;
+    }
+    return Response.error();
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -95,8 +114,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for /api/stations directory
+  // Dynamic search/discovery queries must always hit network directly (never serve stale/empty SW cache)
   if (url.pathname.startsWith('/api/stations')) {
+    if (url.searchParams.has('q') || url.searchParams.has('discover')) {
+      return;
+    }
     event.respondWith(staleWhileRevalidate(request, API_CACHE));
     return;
   }
@@ -106,9 +128,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell navigations (with offline fallback to cached '/')
+  // App shell navigations: network-first so deployments take effect immediately, offline fallback to cached '/'
   if (request.mode === 'navigate') {
-    event.respondWith(staleWhileRevalidate(request, SHELL_CACHE, '/'));
+    event.respondWith(networkFirst(request, SHELL_CACHE, '/'));
     return;
   }
 

@@ -190,6 +190,25 @@ export interface LyricsApiResponse {
   source: 'lrclib' | 'none';
 }
 
+export interface ArtistDiscoveryTrack {
+  canonicalKey: string;
+  title: string;
+  artist: string;
+  album?: string;
+  releaseYear?: number;
+  artworkUrl?: string;
+  previewUrl?: string;
+  appleMusicUrl?: string;
+}
+
+export interface ArtistDiscoveryMatch {
+  name: string;
+  genre: string;
+  mappedTag?: string;
+  artworkUrl?: string;
+  tracks: ArtistDiscoveryTrack[];
+}
+
 export type ExportFormat = 'csv' | 'json' | 'txt';
 
 export interface SocialShareLinks {

@@ -319,6 +319,48 @@ describe('Next.js API Route Handlers', () => {
       }
 
       if (urlStr.includes('itunes.apple.com')) {
+        if (urlStr.includes('Metallica')) {
+          return new Response(
+            JSON.stringify({
+              results: [
+                {
+                  artistName: 'Metallica',
+                  trackName: 'One',
+                  collectionName: '...And Justice for All',
+                  primaryGenreName: 'Metal',
+                  artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+                  previewUrl: 'https://audio-ssl.itunes.apple.com/metallica-one.m4a',
+                },
+                {
+                  artistName: 'Metallica',
+                  trackName: 'Master of Puppets',
+                  collectionName: 'Master of Puppets',
+                  primaryGenreName: 'Metal',
+                  artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+                  previewUrl: 'https://audio-ssl.itunes.apple.com/metallica-mop.m4a',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (urlStr.includes('Alternosfera')) {
+          return new Response(
+            JSON.stringify({
+              results: [
+                {
+                  artistName: 'Alternosfera',
+                  trackName: 'Ploile Nu Vin',
+                  collectionName: 'Virgula',
+                  primaryGenreName: 'Rock',
+                  artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+                  previewUrl: 'https://audio-ssl.itunes.apple.com/alternosfera-ploile.m4a',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
         return new Response(JSON.stringify({ results: [] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -336,6 +378,57 @@ describe('Next.js API Route Handlers', () => {
       }
 
       if (urlStr.includes('radio-browser.info')) {
+        if (urlStr.includes('name=Metallica')) {
+          return new Response(
+            JSON.stringify([
+              {
+                stationuuid: 'rb-metallica-bob',
+                name: 'BOB! Metallica',
+                url_resolved: 'https://metallica.example.org/bob.mp3',
+                tags: 'metal,rock',
+                countrycode: 'DE',
+                codec: 'MP3',
+                bitrate: 192,
+                hls: 0,
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (urlStr.includes('tag=metallica')) {
+          return new Response(
+            JSON.stringify([
+              {
+                stationuuid: 'rb-metallica-tag-spam',
+                name: 'DrGnu - 80th Rock II',
+                url_resolved: 'https://metallica.example.org/80s.mp3',
+                tags: 'rock,metallica,80s',
+                countrycode: 'DE',
+                codec: 'MP3',
+                bitrate: 192,
+                hls: 0,
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (urlStr.includes('tag=metal') || urlStr.includes('tag=rock')) {
+          return new Response(
+            JSON.stringify([
+              {
+                stationuuid: 'rb-genre-rock-1',
+                name: 'Rock FM Classic & Alternative',
+                url_resolved: 'https://rock.example.org/live.mp3',
+                tags: 'rock,metal,alternative',
+                countrycode: 'RO',
+                codec: 'MP3',
+                bitrate: 128,
+                hls: 0,
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
         if (urlStr.includes('tango')) {
           return new Response(
             JSON.stringify([
@@ -373,7 +466,9 @@ describe('Next.js API Route Handlers', () => {
         urlStr.includes('wqxr.org') ||
         urlStr.includes('dublab.out.airtime.pro') ||
         urlStr.includes('stream4.srr.ro') ||
-        urlStr.includes('tango.example.org')
+        urlStr.includes('tango.example.org') ||
+        urlStr.includes('metallica.example.org') ||
+        urlStr.includes('rock.example.org')
       ) {
         return new Response('', {
           status: 200,
@@ -463,6 +558,52 @@ describe('Next.js API Route Handlers', () => {
     const body = (await res.json()) as { stations: Station[]; q: string };
     expect(body.q).toBe('tango');
     expect(body.stations.some((s) => s.name === 'La 2x4 Tango Buenos Aires')).toBe(true);
+  });
+
+  it('GET /api/stations?q=Metallica&discover=1 returns artistMatch and ranks direct band stations ahead of tag-only stations', async () => {
+    const req = new Request('https://ez2listen.com/api/stations?q=Metallica&discover=1');
+    const res = await stationsGet(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      stations: Station[];
+      q: string;
+      artistMatch: {
+        name: string;
+        genre: string;
+        mappedTag?: string;
+        directStationCount: number;
+        tracks: Array<{ title: string; previewUrl?: string }>;
+      } | null;
+    };
+    expect(body.q).toBe('Metallica');
+    expect(body.artistMatch).not.toBeNull();
+    expect(body.artistMatch?.name).toBe('Metallica');
+    expect(body.artistMatch?.mappedTag).toBe('metal');
+    expect(body.artistMatch?.tracks.some((t) => Boolean(t.previewUrl))).toBe(true);
+    const bobIndex = body.stations.findIndex((s) => s.name === 'BOB! Metallica');
+    const tagSpamIndex = body.stations.findIndex((s) => s.name === 'DrGnu - 80th Rock II');
+    expect(bobIndex).toBeGreaterThanOrEqual(0);
+    expect(tagSpamIndex).toBeGreaterThan(bobIndex);
+  });
+
+  it('GET /api/stations?q=Alternosfera&discover=1 expands via artistMatch.mappedTag when direct stations are 0', async () => {
+    const req = new Request('https://ez2listen.com/api/stations?q=Alternosfera&discover=1');
+    const res = await stationsGet(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      stations: Station[];
+      artistMatch: {
+        name: string;
+        genre: string;
+        mappedTag?: string;
+        directStationCount: number;
+      } | null;
+    };
+    expect(body.artistMatch?.name).toBe('Alternosfera');
+    expect(body.artistMatch?.mappedTag).toBe('rock');
+    expect(body.artistMatch?.directStationCount).toBe(0);
+    expect(body.stations.length).toBeGreaterThan(0);
+    expect(body.stations.some((s) => s.name === 'Rock FM Classic & Alternative')).toBe(true);
   });
 
   it('GET /api/now-playing rejects unsafe SSRF streamUrl with 400', async () => {

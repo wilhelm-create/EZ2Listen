@@ -30,9 +30,11 @@ import {
   isAdUrl,
   isLikelyJingle,
   isSafeExternalUrl,
+  mapArtistGenreToRadioTag,
   normalizeTrackText,
   parseStreamTitle,
   renderShareCardToCanvas,
+  searchArtistDiscovery,
 } from '../src/index';
 import type { LikedSong, NowPlayingTrack, SoundscapeId, Station } from '../src/types';
 
@@ -655,6 +657,72 @@ describe('enricher', () => {
     const notFoundFetch = vi.fn(async () => makeJsonResponse({}, 404)) as unknown as typeof fetch;
     const missing = await fetchLrclibLyrics('Unknown', 'Track', notFoundFetch);
     expect(missing.source).toBe('none');
+  });
+
+  it('maps artist genres to Radio Browser tags and discovers bands while skipping pure genre terms', async () => {
+    expect(mapArtistGenreToRadioTag('Metal')).toBe('metal');
+    expect(mapArtistGenreToRadioTag('Alternative')).toBe('alternative');
+    expect(mapArtistGenreToRadioTag('Hard Rock')).toBe('metal');
+    expect(mapArtistGenreToRadioTag('Unknown Weirdness')).toBeUndefined();
+
+    // Pure genre query must return null without calling fetch
+    const neverFetch = vi.fn() as unknown as typeof fetch;
+    expect(await searchArtistDiscovery('tango', neverFetch)).toBeNull();
+    expect(neverFetch).not.toHaveBeenCalled();
+
+    // Exact band match ("Metallica")
+    const metallicaFetch = vi.fn(async () =>
+      makeJsonResponse({
+        results: [
+          {
+            artistName: 'Metallica',
+            trackName: 'Master of Puppets',
+            collectionName: 'Master of Puppets',
+            primaryGenreName: 'Metal',
+            artworkUrl100: 'http://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+            previewUrl: 'https://audio-ssl.itunes.apple.com/metallica-mop.m4a',
+            releaseDate: '1986-03-03T00:00:00Z',
+          },
+          {
+            artistName: 'Metallica',
+            trackName: 'Nothing Else Matters',
+            collectionName: 'Metallica',
+            primaryGenreName: 'Metal',
+            artworkUrl100: 'http://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+            previewUrl: 'https://audio-ssl.itunes.apple.com/metallica-nem.m4a',
+            releaseDate: '1991-08-12T00:00:00Z',
+          },
+        ],
+      }),
+    ) as unknown as typeof fetch;
+
+    const metallica = await searchArtistDiscovery('Metallica', metallicaFetch);
+    expect(metallica).not.toBeNull();
+    expect(metallica?.name).toBe('Metallica');
+    expect(metallica?.genre).toBe('Metal');
+    expect(metallica?.mappedTag).toBe('metal');
+    expect(metallica?.artworkUrl).toBe('https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg');
+    expect(metallica?.tracks).toHaveLength(2);
+    expect(metallica?.tracks[0]?.previewUrl).toContain('metallica-mop.m4a');
+
+    // Leading "The" match ("beatles" -> "The Beatles")
+    const beatlesFetch = vi.fn(async () =>
+      makeJsonResponse({
+        results: [
+          {
+            artistName: 'The Beatles',
+            trackName: 'Come Together',
+            primaryGenreName: 'Rock',
+            previewUrl: 'https://audio-ssl.itunes.apple.com/beatles-ct.m4a',
+          },
+        ],
+      }),
+    ) as unknown as typeof fetch;
+
+    const beatles = await searchArtistDiscovery('beatles', beatlesFetch);
+    expect(beatles).not.toBeNull();
+    expect(beatles?.name).toBe('The Beatles');
+    expect(beatles?.mappedTag).toBe('rock');
   });
 });
 

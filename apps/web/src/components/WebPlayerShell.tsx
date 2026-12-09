@@ -1,12 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
-import type { EqBandGain, Station } from '@ez2listen/core';
+import type { ArtistDiscoveryMatch, EqBandGain, Station } from '@ez2listen/core';
 import { BUILTIN_EQ_PRESETS } from '@ez2listen/core';
 import {
   Clock,
-  Download,
   Heart,
   Pause,
   Play,
@@ -40,6 +38,13 @@ export interface WebPlayerShellProps {
   initialStations: Station[];
   initialStayName?: string | null;
   initialPreset?: WelcomePreset | null;
+}
+
+export type ArtistSearchMatch = ArtistDiscoveryMatch & { directStationCount: number };
+
+interface CachedRemoteDiscovery {
+  stations: Station[];
+  artistMatch: ArtistSearchMatch | null;
 }
 
 const SLEEP_TIMER_OPTIONS: readonly { label: string; minutes: number | null }[] = [
@@ -130,8 +135,9 @@ export function WebPlayerShell({
   const [isOffline, setIsOffline] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [remoteStations, setRemoteStations] = useState<Station[]>([]);
+  const [artistMatch, setArtistMatch] = useState<ArtistSearchMatch | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
-  const remoteCacheRef = useRef<Map<string, Station[]>>(new Map());
+  const remoteCacheRef = useRef<Map<string, CachedRemoteDiscovery>>(new Map());
 
   const {
     canNativeInstall,
@@ -190,6 +196,7 @@ export function WebPlayerShell({
   useEffect(() => {
     if (isOffline) {
       setRemoteStations([]);
+      setArtistMatch(null);
       setLoadingRemote(false);
       return;
     }
@@ -213,18 +220,22 @@ export function WebPlayerShell({
 
     if (!cacheKey || !endpointUrl) {
       setRemoteStations([]);
+      setArtistMatch(null);
       setLoadingRemote(false);
       return;
     }
 
     const cached = remoteCacheRef.current.get(cacheKey);
     if (cached) {
-      setRemoteStations(cached);
+      setRemoteStations(cached.stations);
+      setArtistMatch(cached.artistMatch);
       setLoadingRemote(false);
       return;
     }
 
     const controller = new AbortController();
+    setRemoteStations([]);
+    setArtistMatch(null);
     setLoadingRemote(true);
 
     const timerId = window.setTimeout(() => {
@@ -234,15 +245,23 @@ export function WebPlayerShell({
           if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
           }
-          const data = (await response.json()) as { stations?: Station[] };
+          const data = (await response.json()) as {
+            stations?: Station[];
+            artistMatch?: ArtistSearchMatch | null;
+          };
           const list = Array.isArray(data.stations) ? data.stations : [];
-          remoteCacheRef.current.set(cacheKey, list);
+          const match = data.artistMatch ?? null;
+          if (list.length > 0 || match !== null) {
+            remoteCacheRef.current.set(cacheKey, { stations: list, artistMatch: match });
+          }
           if (!controller.signal.aborted) {
             setRemoteStations(list);
+            setArtistMatch(match);
           }
         } catch {
           if (!controller.signal.aborted) {
             setRemoteStations([]);
+            setArtistMatch(null);
           }
         } finally {
           if (!controller.signal.aborted) {
@@ -291,9 +310,7 @@ export function WebPlayerShell({
 
   const handleSelectCategory = (categoryId: CategoryId | null): void => {
     setSelectedCategoryId(categoryId);
-    if (categoryId !== null) {
-      setSearchQuery('');
-    }
+    setSearchQuery('');
   };
 
   return (
@@ -318,27 +335,17 @@ export function WebPlayerShell({
               </div>
               <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white">EZ2Listen</span>
             </button>
-
-            <nav className="hidden items-center gap-4 text-xs font-medium text-slate-600 dark:text-slate-300 md:flex">
-              <Link
-                href="/download"
-                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition hover:bg-slate-900/5 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-white"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Download</span>
-              </Link>
-            </nav>
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-            <div className="relative order-last w-full sm:order-none sm:w-48 md:w-52">
+            <div className="relative order-last w-full sm:order-none sm:w-56 md:w-64">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search stations or genres..."
-                aria-label="Search stations"
+                placeholder="Search stations, genres, or bands..."
+                aria-label="Search stations, genres, or bands"
                 className="apple-glass-pill w-full rounded-full py-1.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400 sm:text-sm"
               />
             </div>
@@ -462,6 +469,13 @@ export function WebPlayerShell({
           loading={loadingStations}
           remoteStations={remoteStations}
           loadingRemote={loadingRemote}
+          artistMatch={artistMatch}
+          previewingKey={previewingKey}
+          onPlayPreviewTrack={(track) => {
+            void playPreviewTrack(track);
+          }}
+          onStopPreviewTrack={stopPreviewTrack}
+          onSearchQueryChange={setSearchQuery}
           selectedCategoryId={selectedCategoryId}
           onSelectCategory={handleSelectCategory}
           searchQuery={searchQuery}

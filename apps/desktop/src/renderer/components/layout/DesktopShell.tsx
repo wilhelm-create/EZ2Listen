@@ -98,10 +98,23 @@ function formatStationSubtitle(station: Station): string {
   return brand;
 }
 
+function getSearchRelevanceTier(station: Station, qLower: string): number {
+  if (station.name.toLowerCase().includes(qLower)) return 3;
+  if (
+    (station.brandName ?? '').toLowerCase().includes(qLower) ||
+    station.tags.some((t) => t.toLowerCase().includes(qLower)) ||
+    (station.description ?? '').toLowerCase().includes(qLower)
+  ) {
+    return 2;
+  }
+  return 1;
+}
+
 function dedupeAndSortStations(
   localList: readonly Station[],
   remoteList: readonly Station[],
-  pinnedSet: ReadonlySet<string>
+  pinnedSet: ReadonlySet<string>,
+  searchQuery?: string
 ): Station[] {
   const seen = new Set<string>();
   const merged: Station[] = [];
@@ -117,10 +130,16 @@ function dedupeAndSortStations(
       merged.push(s);
     }
   }
+  const qLower = searchQuery?.trim().toLowerCase() ?? '';
   return merged.sort((a, b) => {
     const aPinned = pinnedSet.has(a.id) ? 1 : 0;
     const bPinned = pinnedSet.has(b.id) ? 1 : 0;
     if (aPinned !== bPinned) return bPinned - aPinned;
+    if (qLower) {
+      const aTier = getSearchRelevanceTier(a, qLower);
+      const bTier = getSearchRelevanceTier(b, qLower);
+      if (aTier !== bTier) return bTier - aTier;
+    }
     const aCurated = a.providerId !== 'radiobrowser' ? 1 : 0;
     const bCurated = b.providerId !== 'radiobrowser' ? 1 : 0;
     if (aCurated !== bCurated) return bCurated - aCurated;
@@ -445,7 +464,7 @@ function DiscoverHomeView() {
         .toLowerCase();
       return haystack.includes(q);
     });
-    return dedupeAndSortStations(matched, remoteStations, pinnedIds);
+    return dedupeAndSortStations(matched, remoteStations, pinnedIds, searchQuery);
   }, [stations, remoteStations, searchQuery, pinnedIds]);
 
   const matchingMoreGenres: CategoryDef[] = useMemo(
@@ -506,8 +525,8 @@ function DiscoverHomeView() {
             type="search"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Search stations or genres (e.g. Tango)..."
-            aria-label="Search stations or genres"
+            placeholder="Search stations, genres, or bands..."
+            aria-label="Search stations, genres, or bands"
             className="apple-glass-pill w-full rounded-full py-2 pl-9 pr-4 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400"
           />
         </div>

@@ -261,6 +261,12 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
       expect(text).not.toMatch(FORBIDDEN_PRICE_POINTS_REGEX);
       expect(text).not.toMatch(FORBIDDEN_YOURADIO_REGEX);
 
+      // Header must NOT contain a redundant /download "Download" link (Install App & footer remain)
+      const headerEl = container.querySelector('header');
+      expect(headerEl?.querySelector('a[href="/download"]')).toBeNull();
+      expect(screen.getByRole('button', { name: /Install App/i })).toBeTruthy();
+      expect(screen.getByRole('link', { name: /^Install$/i })).toBeTruthy();
+
       // Category-first: clicking "Jazz & Lounge" opens its stations
       expect(screen.queryByRole('button', { name: /Categories/i })).toBeNull();
       const jazzCategory = screen.getByRole('button', { name: /Jazz & Lounge/i });
@@ -318,6 +324,25 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
       ],
     };
 
+    const metallicaStation = {
+      id: 'radiobrowser:rb-metallica-1',
+      providerId: 'radiobrowser',
+      remoteId: 'rb-metallica-1',
+      name: 'BOB! Metallica',
+      countryCode: 'DE',
+      adFreeTier: 'unverified_commercial',
+      tags: ['metal', 'rock'],
+      streams: [
+        {
+          url: 'https://metallica.example.org/bob.mp3',
+          protocol: 'icecast',
+          codec: 'MP3',
+          bitrateKbps: 192,
+          label: 'MP3 192 kbps',
+        },
+      ],
+    };
+
     const originalFetch = globalThis.fetch;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -326,6 +351,31 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
+      }
+      if (urlStr.includes('q=Metallica')) {
+        return new Response(
+          JSON.stringify({
+            stations: [metallicaStation],
+            artistMatch: {
+              name: 'Metallica',
+              genre: 'Metal',
+              mappedTag: 'metal',
+              directStationCount: 1,
+              tracks: [
+                {
+                  canonicalKey: 'metallica::master of puppets',
+                  title: 'Master of Puppets',
+                  artist: 'Metallica',
+                  previewUrl: 'https://audio-ssl.itunes.apple.com/metallica-mop.m4a',
+                },
+              ],
+            },
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
       }
       return new Response(JSON.stringify({ stations: [] }), {
         status: 200,
@@ -374,13 +424,32 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
 
       // Return to Categories home, then search "tango"
       fireEvent.click(screen.getByRole('button', { name: /Categories/i }));
-      const searchInput = screen.getByLabelText('Search stations');
+      const searchInput = screen.getByLabelText(/Search stations/i);
       fireEvent.change(searchInput, { target: { value: 'tango' } });
 
       await waitFor(() => {
         expect(screen.getByText('Search Results')).toBeTruthy();
         expect(screen.getByText('Radio Tango Rosario')).toBeTruthy();
         expect(screen.getByRole('button', { name: 'Tango' })).toBeTruthy();
+      });
+
+      // Clicking "Categories" from Search Results returns cleanly to home
+      fireEvent.click(screen.getByRole('button', { name: /Categories/i }));
+      expect(screen.getByText('Browse by Category')).toBeTruthy();
+
+      // 3. Band search via More Genres empty state triggers live search & renders Artist Match card
+      fireEvent.click(screen.getByRole('button', { name: /More Genres/i }));
+      fireEvent.change(screen.getByLabelText('Filter genres'), { target: { value: 'Metallica' } });
+      const searchBandBtn = screen.getByRole('button', {
+        name: /Search live stations & bands for/i,
+      });
+      fireEvent.click(searchBandBtn);
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Band match: Metallica')).toBeTruthy();
+        expect(screen.getByText('Metal')).toBeTruthy();
+        expect(screen.getByText('BOB! Metallica')).toBeTruthy();
+        expect(screen.getByRole('button', { name: /Preview Master of Puppets/i })).toBeTruthy();
       });
     } finally {
       document.documentElement.classList.remove('dark');

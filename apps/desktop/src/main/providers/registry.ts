@@ -13,6 +13,7 @@ import {
   getRomaniaFallbackStations,
   getSomaFmFallbackStations,
   getSoundscapeStations,
+  searchArtistDiscovery,
   type CustomStreamInput,
   type NowPlayingTrack,
   type ProviderId,
@@ -222,17 +223,43 @@ export class ProviderRegistry {
           this.fetchImpl,
         ).catch(() => []);
       } else {
-        const [byTag, byName] = await Promise.all([
-          fetchRadioBrowserStations(
-            { tag: trimmed, strictAdFree: false, limit: 20 },
-            this.fetchImpl,
-          ).catch(() => []),
+        const [byName, byTag] = await Promise.all([
           fetchRadioBrowserStations(
             { search: query.trim(), strictAdFree: false, limit: 20 },
             this.fetchImpl,
           ).catch(() => []),
+          fetchRadioBrowserStations(
+            { tag: trimmed, strictAdFree: false, limit: 20 },
+            this.fetchImpl,
+          ).catch(() => []),
         ]);
-        remoteResults = [...byTag, ...byName];
+        remoteResults = [...byName, ...byTag];
+
+        const directCombined = dedupeStations([...localMatches, ...remoteResults]);
+        if (directCombined.length < 6) {
+          const artistMatch = await searchArtistDiscovery(query.trim(), this.fetchImpl).catch(
+            () => null,
+          );
+          if (artistMatch?.mappedTag) {
+            const mappedTag = artistMatch.mappedTag;
+            const localTagMatches = all.filter((station) => {
+              const haystack = [
+                station.name,
+                station.brandName ?? '',
+                station.description ?? '',
+                station.tags.join(' '),
+              ]
+                .join(' ')
+                .toLowerCase();
+              return haystack.includes(mappedTag);
+            });
+            const rbArtistTag = await fetchRadioBrowserStations(
+              { tag: mappedTag, strictAdFree: false, limit: 16 },
+              this.fetchImpl,
+            ).catch(() => []);
+            remoteResults = [...remoteResults, ...localTagMatches, ...rbArtistTag];
+          }
+        }
       }
 
       return dedupeStations([...localMatches, ...remoteResults]);

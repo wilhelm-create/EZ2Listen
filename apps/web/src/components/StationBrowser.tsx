@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import type { Station } from '@ez2listen/core';
+import type { ArtistDiscoveryMatch, NowPlayingTrack, Station } from '@ez2listen/core';
 import {
   ArrowLeft,
   ChevronDown,
@@ -19,10 +19,12 @@ import {
   Radio,
   Search,
   Sparkles,
+  Square,
   Waves,
   X,
 } from 'lucide-react';
 import {
+  ALL_CATEGORIES,
   MORE_GENRE_CATEGORIES,
   MORE_GENRE_GROUPS,
   getCategoriesWithStations,
@@ -37,11 +39,18 @@ import {
   type PrimaryCategoryId,
 } from '../lib/categories';
 
+export type ArtistSearchMatch = ArtistDiscoveryMatch & { directStationCount: number };
+
 export interface StationBrowserProps {
   stations: Station[];
   loading: boolean;
   remoteStations?: Station[];
   loadingRemote?: boolean;
+  artistMatch?: ArtistSearchMatch | null;
+  previewingKey?: string | null;
+  onPlayPreviewTrack?: (track: NowPlayingTrack) => void;
+  onStopPreviewTrack?: () => void;
+  onSearchQueryChange?: (query: string) => void;
   selectedCategoryId: CategoryId | null;
   onSelectCategory: (categoryId: CategoryId | null) => void;
   searchQuery: string;
@@ -84,10 +93,23 @@ function formatStationSubtitle(station: Station): string {
   return brand;
 }
 
+function getSearchRelevanceTier(station: Station, qLower: string): number {
+  if (station.name.toLowerCase().includes(qLower)) return 3;
+  if (
+    (station.brandName ?? '').toLowerCase().includes(qLower) ||
+    station.tags.some((t) => t.toLowerCase().includes(qLower)) ||
+    (station.description ?? '').toLowerCase().includes(qLower)
+  ) {
+    return 2;
+  }
+  return 1;
+}
+
 function dedupeAndSortStations(
   localList: readonly Station[],
   remoteList: readonly Station[],
   pinnedSet: ReadonlySet<string>,
+  searchQuery?: string,
 ): Station[] {
   const seen = new Set<string>();
   const merged: Station[] = [];
@@ -103,10 +125,18 @@ function dedupeAndSortStations(
       merged.push(s);
     }
   }
+  const qLower = searchQuery?.trim().toLowerCase() ?? '';
   return merged.sort((a, b) => {
     const aPinned = pinnedSet.has(a.id) ? 1 : 0;
     const bPinned = pinnedSet.has(b.id) ? 1 : 0;
     if (aPinned !== bPinned) return bPinned - aPinned;
+
+    if (qLower) {
+      const aTier = getSearchRelevanceTier(a, qLower);
+      const bTier = getSearchRelevanceTier(b, qLower);
+      if (aTier !== bTier) return bTier - aTier;
+    }
+
     const aCurated = a.providerId !== 'radiobrowser' ? 1 : 0;
     const bCurated = b.providerId !== 'radiobrowser' ? 1 : 0;
     if (aCurated !== bCurated) return bCurated - aCurated;
@@ -150,9 +180,11 @@ function StationArtworkTile({
 function MoreGenresPicker({
   selectedCategoryId,
   onSelectCategory,
+  onSearchBandOrStation,
 }: {
   selectedCategoryId: CategoryId | null;
   onSelectCategory: (categoryId: CategoryId) => void;
+  onSearchBandOrStation?: (query: string) => void;
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
   const [filterText, setFilterText] = useState('');
@@ -334,8 +366,23 @@ function MoreGenresPicker({
                     No genre matches &ldquo;{filterText}&rdquo;
                   </p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Try the top search bar to discover any live radio station worldwide.
+                    Search live radio stations &amp; bands worldwide instead.
                   </p>
+                  {onSearchBandOrStation && filterText.trim().length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const q = filterText.trim();
+                        onSearchBandOrStation(q);
+                        setOpen(false);
+                        setFilterText('');
+                      }}
+                      className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+                    >
+                      <Search className="h-3.5 w-3.5" />
+                      <span>Search live stations &amp; bands for &ldquo;{filterText.trim()}&rdquo;</span>
+                    </button>
+                  ) : null}
                 </div>
               ) : (
                 <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3">
@@ -393,6 +440,11 @@ export function StationBrowser({
   loading,
   remoteStations = [],
   loadingRemote = false,
+  artistMatch = null,
+  previewingKey = null,
+  onPlayPreviewTrack,
+  onStopPreviewTrack,
+  onSearchQueryChange,
   selectedCategoryId,
   onSelectCategory,
   searchQuery,
@@ -458,8 +510,18 @@ export function StationBrowser({
         .toLowerCase();
       return haystack.includes(q);
     });
-    return dedupeAndSortStations(matched, isOffline ? [] : remoteStations, pinnedSet);
+    return dedupeAndSortStations(matched, isOffline ? [] : remoteStations, pinnedSet, searchQuery);
   }, [availableStations, remoteStations, searchQuery, pinnedSet, isOffline]);
+
+  const artistCategory = useMemo(() => {
+    const tag = artistMatch?.mappedTag?.trim().toLowerCase();
+    if (!tag) return null;
+    return (
+      ALL_CATEGORIES.find(
+        (cat) => cat.radioBrowserTag?.toLowerCase() === tag || cat.id.toLowerCase() === tag,
+      ) ?? null
+    );
+  }, [artistMatch]);
 
   const matchingMoreGenres: CategoryDef[] = useMemo(
     () => getMatchingMoreGenres(searchQuery),
@@ -570,6 +632,7 @@ export function StationBrowser({
             <MoreGenresPicker
               selectedCategoryId={selectedCategoryId}
               onSelectCategory={(id) => onSelectCategory(id)}
+              onSearchBandOrStation={onSearchQueryChange}
             />
           </div>
 
@@ -715,6 +778,7 @@ export function StationBrowser({
           <MoreGenresPicker
             selectedCategoryId={selectedCategoryId}
             onSelectCategory={(id) => onSelectCategory(id)}
+            onSearchBandOrStation={onSearchQueryChange}
           />
         </div>
       ) : null}
@@ -739,6 +803,114 @@ export function StationBrowser({
         </div>
       ) : null}
 
+      {/* Band / Artist Discovery Match Card in Search Mode */}
+      {isSearchMode && artistMatch ? (
+        <div
+          aria-label={`Band match: ${artistMatch.name}`}
+          className="apple-glass-card rounded-3xl p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-3.5">
+              {artistMatch.artworkUrl ? (
+                <img
+                  src={artistMatch.artworkUrl}
+                  alt={artistMatch.name}
+                  className="h-14 w-14 shrink-0 rounded-2xl object-cover shadow-sm"
+                />
+              ) : (
+                <div
+                  className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
+                  style={{ background: 'linear-gradient(135deg, #60A5FA, #818CF8)' }}
+                >
+                  <Music2 className="h-6 w-6" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="truncate text-base font-bold text-slate-900 dark:text-white">
+                    {artistMatch.name}
+                  </h3>
+                  <span className="rounded-full bg-[#3b6df6]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
+                    {artistMatch.genre}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  {artistMatch.directStationCount > 0
+                    ? `Direct artist radio & ${artistMatch.genre} stations`
+                    : `Live ${artistMatch.genre} stations playing similar music`}
+                </p>
+              </div>
+            </div>
+
+            {artistCategory ? (
+              <button
+                type="button"
+                onClick={() => onSelectCategory(artistCategory.id)}
+                className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#3b6df6] transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800/90"
+              >
+                <Music2 className="h-3.5 w-3.5" />
+                <span>Browse {artistCategory.title}</span>
+              </button>
+            ) : null}
+          </div>
+
+          {artistMatch.tracks.some((t) => Boolean(t.previewUrl)) ? (
+            <div className="mt-3.5 flex flex-wrap gap-2 border-t border-slate-900/8 pt-3 dark:border-white/10">
+              {artistMatch.tracks
+                .filter((track) => Boolean(track.previewUrl))
+                .slice(0, 4)
+                .map((track) => {
+                  const isPreviewActive = previewingKey === track.canonicalKey;
+                  return (
+                    <button
+                      key={track.canonicalKey}
+                      type="button"
+                      onClick={() => {
+                        if (isPreviewActive) {
+                          onStopPreviewTrack?.();
+                          return;
+                        }
+                        onPlayPreviewTrack?.({
+                          canonicalKey: track.canonicalKey,
+                          title: track.title,
+                          artist: track.artist,
+                          rawStreamTitle: `${track.artist} - ${track.title}`,
+                          ...(track.album ? { album: track.album } : {}),
+                          ...(track.releaseYear !== undefined ? { releaseYear: track.releaseYear } : {}),
+                          ...(track.artworkUrl ? { artworkUrl: track.artworkUrl } : {}),
+                          ...(track.previewUrl ? { previewUrl: track.previewUrl } : {}),
+                          ...(track.appleMusicUrl ? { appleMusicUrl: track.appleMusicUrl } : {}),
+                          stationId: 'artist-preview',
+                          stationName: artistMatch.name,
+                          providerId: 'custom',
+                          startedAtIso: new Date().toISOString(),
+                        });
+                      }}
+                      aria-label={
+                        isPreviewActive
+                          ? `Stop preview ${track.title}`
+                          : `Preview ${track.title}`
+                      }
+                      className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                        isPreviewActive
+                          ? 'bg-[#3b6df6] text-white shadow-sm'
+                          : 'apple-glass-pill text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/90 dark:hover:text-white'
+                      }`}
+                    >
+                      {isPreviewActive ? (
+                        <Square className="h-3 w-3 shrink-0 fill-current" />
+                      ) : (
+                        <Play className="h-3 w-3 shrink-0 fill-current" />
+                      )}
+                      <span className="truncate">{track.title}</span>
+                    </button>
+                  );
+                })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* Minimalist Apple Station Rows */}
       {loadingRemote && displayedStations.length === 0 ? (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -753,7 +925,7 @@ export function StationBrowser({
             No live stations match.
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Try another keyword or return to all categories.
+            Try another station, genre, or band name, or return to all categories.
           </p>
         </div>
       ) : (
