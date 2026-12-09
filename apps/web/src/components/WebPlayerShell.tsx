@@ -2,16 +2,21 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ArtistDiscoveryMatch, EqBandGain, Station } from '@ez2listen/core';
-import { BUILTIN_EQ_PRESETS } from '@ez2listen/core';
+import { BUILTIN_EQ_PRESETS, formatOfflineDuration } from '@ez2listen/core';
 import {
   Clock,
   Heart,
   Pause,
   Pin,
+  Plane,
   Play,
   Radio,
+  Repeat,
+  Repeat1,
   Search,
   Share2,
+  Shuffle,
+  SkipBack,
   SkipForward,
   Sliders,
   Smartphone,
@@ -23,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { useWebPlayerStore } from '../lib/web-store';
+import { useOfflinePacksCopy } from '../lib/offline-packs-copy';
 import { useGoogleDriveSync } from '../lib/use-google-drive-sync';
 import { getCategoryById, type CategoryId } from '../lib/categories';
 import { useI18n } from '../lib/i18n/context';
@@ -40,6 +46,7 @@ import {
 } from '../lib/stay-params';
 import { StationBrowser } from './StationBrowser';
 import { LikedSongsDrawer } from './LikedSongsDrawer';
+import { TravelPacksDrawer } from './TravelPacksDrawer';
 import { WebShareModal } from './WebShareModal';
 import { InstallAppModal, useInstallPwa } from './InstallAppModal';
 import { AccountSyncModal } from './AccountSyncModal';
@@ -100,6 +107,7 @@ export function WebPlayerShell({
   initialLocalStations = [],
 }: WebPlayerShellProps): React.ReactElement {
   const { dict } = useI18n();
+  const offlineCopy = useOfflinePacksCopy();
   const {
     stations: storeStations,
     hiddenOfflineIds,
@@ -120,6 +128,15 @@ export function WebPlayerShell({
     sleepEndsAtMs,
     previewingKey,
     preferredCountryCode,
+    downloadedPacks,
+    downloadProgressByPackId,
+    activeOfflinePackId,
+    activeOfflineTrackIndex,
+    offlineCurrentTimeSec,
+    offlineDurationSec,
+    offlineShuffle,
+    offlineRepeatMode,
+    offlineStorageBytes,
     loadStations,
     playStation,
     playAdjacentStation,
@@ -135,6 +152,15 @@ export function WebPlayerShell({
     playPreviewTrack,
     stopPreviewTrack,
     refreshNowPlaying,
+    initOfflinePacks,
+    downloadOfflinePack,
+    cancelOfflineDownload,
+    deleteOfflinePack,
+    playOfflinePackTrack,
+    playAdjacentOfflineTrack,
+    seekOfflineTrack,
+    toggleOfflineShuffle,
+    cycleOfflineRepeatMode,
   } = useWebPlayerStore();
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryId | null>(() =>
@@ -143,6 +169,7 @@ export function WebPlayerShell({
   const [searchQuery, setSearchQuery] = useState('');
   const [stayName, setStayName] = useState<string | null>(sanitizeStayName(initialStayName));
   const [likedDrawerOpen, setLikedDrawerOpen] = useState(false);
+  const [travelDrawerOpen, setTravelDrawerOpen] = useState(false);
   const [eqDrawerOpen, setEqDrawerOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
@@ -242,6 +269,10 @@ export function WebPlayerShell({
   useEffect(() => {
     void loadStations();
   }, [loadStations]);
+
+  useEffect(() => {
+    void initOfflinePacks();
+  }, [initOfflinePacks]);
 
   // Detect visitor country on client mount when server did not provide one
   useEffect(() => {
@@ -471,6 +502,17 @@ export function WebPlayerShell({
     ? getStationDisplayName(activeStation, dict)
     : null;
 
+  const activeOfflinePack = useMemo(
+    () =>
+      activeOfflinePackId
+        ? downloadedPacks.find((p) => p.packId === activeOfflinePackId) ?? null
+        : null,
+    [activeOfflinePackId, downloadedPacks],
+  );
+  const activeOfflineTrack = activeOfflinePack
+    ? activeOfflinePack.tracks[activeOfflineTrackIndex] ?? null
+    : null;
+
   return (
     <div className="ez-pastel-canvas flex min-h-screen flex-col pb-32 text-slate-900 dark:text-slate-100">
       {/* Minimalist Frosted Apple Top Bar */}
@@ -560,6 +602,19 @@ export function WebPlayerShell({
 
             <button
               type="button"
+              onClick={() => setTravelDrawerOpen(true)}
+              aria-label={offlineCopy.headerButtonAria}
+              className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+            >
+              <Plane className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="hidden sm:inline">{offlineCopy.headerButtonLabel}</span>
+              <span className="rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 text-[11px] font-bold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
+                {downloadedPacks.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setLikedDrawerOpen(true)}
               aria-label={dict.player.openLikedSongsAria}
               className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
@@ -642,10 +697,18 @@ export function WebPlayerShell({
           {isOffline ? (
             <div
               role="status"
-              className="apple-glass-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#2563eb] dark:text-sky-400"
+              className="apple-glass-pill inline-flex flex-wrap items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#2563eb] dark:text-sky-400"
             >
               <WifiOff className="h-3.5 w-3.5" />
               <span>{dict.player.offlineBadge}</span>
+              <button
+                type="button"
+                onClick={() => setTravelDrawerOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6] px-2.5 py-0.5 text-[11px] font-semibold text-white transition hover:bg-[#2b5ce6]"
+              >
+                <Plane className="h-3 w-3" />
+                <span>{offlineCopy.offlineBannerCta}</span>
+              </button>
             </div>
           ) : null}
         </div>
@@ -717,140 +780,313 @@ export function WebPlayerShell({
         aria-label={dict.player.dockAria}
         className="pointer-events-none fixed inset-x-3 bottom-4 z-40 sm:inset-x-6"
       >
-        <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-3xl px-4 py-2.5">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
-              style={{
-                background: activeStation
-                  ? `linear-gradient(135deg, ${activeStation.accentPrimary ?? '#60A5FA'}, ${activeStation.accentSecondary ?? '#818CF8'})`
-                  : 'linear-gradient(135deg, #93C5FD, #A5B4FC)',
-              }}
-            >
-              {nowPlaying?.artworkUrl ? (
-                <img
-                  src={nowPlaying.artworkUrl}
-                  alt={nowPlaying.title}
-                  className="h-11 w-11 rounded-2xl object-cover"
-                />
-              ) : (
-                <Radio className="h-5 w-5" />
-              )}
+        {activeOfflinePackId ? (
+          <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-3xl flex-col gap-2 rounded-3xl px-4 py-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <div
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
+                  style={{ background: 'linear-gradient(135deg, #3B82F6, #6366F1)' }}
+                >
+                  {activeOfflineTrack?.artworkUrl || activeOfflinePack?.artworkUrl ? (
+                    <img
+                      src={activeOfflineTrack?.artworkUrl ?? activeOfflinePack?.artworkUrl}
+                      alt={activeOfflineTrack?.title ?? activeOfflinePack?.title ?? ''}
+                      className="h-11 w-11 rounded-2xl object-cover"
+                    />
+                  ) : (
+                    <Plane className="h-5 w-5" />
+                  )}
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                      {activeOfflineTrack?.title ?? activeOfflinePack?.title ?? ''}
+                    </p>
+                    <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                      {offlineCopy.offlinePill}
+                    </span>
+                  </div>
+                  <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                    {activeOfflineTrack?.artist
+                      ? `${activeOfflineTrack.artist} · ${activeOfflinePack?.title ?? ''}`
+                      : activeOfflinePack?.subtitle ?? ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 sm:gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleOfflineShuffle}
+                  aria-label={
+                    offlineShuffle ? offlineCopy.shuffleOnAria : offlineCopy.shuffleOffAria
+                  }
+                  aria-pressed={offlineShuffle}
+                  className={`rounded-full p-2 transition ${
+                    offlineShuffle
+                      ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
+                      : 'text-slate-500 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                  }`}
+                >
+                  <Shuffle className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void playAdjacentOfflineTrack(-1);
+                  }}
+                  aria-label={offlineCopy.prevTrackAria}
+                  className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                >
+                  <SkipBack className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void togglePlayPause();
+                  }}
+                  aria-label={isPlaying ? dict.common.pause : dict.common.play}
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#3b6df6] text-white shadow-sm transition hover:bg-[#2b5ce6]"
+                >
+                  {isPlaying ? (
+                    <Pause className="h-4.5 w-4.5" />
+                  ) : (
+                    <Play className="h-4.5 w-4.5 translate-x-0.5 fill-current" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void playAdjacentOfflineTrack(1);
+                  }}
+                  aria-label={offlineCopy.nextTrackAria}
+                  className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                >
+                  <SkipForward className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={cycleOfflineRepeatMode}
+                  aria-label={
+                    offlineRepeatMode === 'one'
+                      ? offlineCopy.repeatOneAria
+                      : offlineRepeatMode === 'all'
+                        ? offlineCopy.repeatAllAria
+                        : offlineCopy.repeatOffAria
+                  }
+                  className={`rounded-full p-2 transition ${
+                    offlineRepeatMode !== 'off'
+                      ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
+                      : 'text-slate-500 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                  }`}
+                >
+                  {offlineRepeatMode === 'one' ? (
+                    <Repeat1 className="h-4 w-4" />
+                  ) : (
+                    <Repeat className="h-4 w-4" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setEqDrawerOpen(true)}
+                  aria-label={offlineCopy.openEqAria}
+                  className="hidden rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400 sm:inline-flex"
+                >
+                  <Sliders className="h-4 w-4" />
+                </button>
+
+                <div className="hidden items-center gap-1.5 pl-1 md:flex">
+                  <button
+                    type="button"
+                    onClick={toggleMute}
+                    aria-label={muted ? dict.common.unmute : dict.common.mute}
+                    className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                  >
+                    {muted || volume === 0 ? (
+                      <VolumeX className="h-4 w-4" />
+                    ) : (
+                      <Volume2 className="h-4 w-4" />
+                    )}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={muted ? 0 : volume}
+                    onChange={(event) => setVolume(Number(event.target.value))}
+                    aria-label={dict.player.volumeAria}
+                    className="h-1.5 w-20 cursor-pointer accent-[#3b6df6]"
+                  />
+                </div>
+              </div>
             </div>
 
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                {nowPlaying?.title ?? activeStationDisplayName ?? dict.player.chooseCategoryPrompt}
-              </p>
-              <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                {nowPlaying?.artist
-                  ? `${nowPlaying.artist} · ${activeStationDisplayName ?? ''}`
-                  : activeStation
-                    ? isBuffering
-                      ? dict.player.connecting
-                      : activeStation.brandName ?? activeStation.providerId
-                    : dict.player.dockIdleSubtitle}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              disabled={!activeStation}
-              onClick={() => {
-                void togglePlayPause();
-              }}
-              aria-label={isPlaying ? dict.common.pause : dict.common.play}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#3b6df6] text-white shadow-sm transition hover:bg-[#2b5ce6] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {isPlaying ? <Pause className="h-4.5 w-4.5" /> : <Play className="h-4.5 w-4.5 translate-x-0.5 fill-current" />}
-            </button>
-
-            <button
-              type="button"
-              disabled={!activeStation}
-              onClick={() => {
-                void playAdjacentStation(1);
-              }}
-              aria-label={dict.player.nextStation}
-              title={dict.player.nextStation}
-              className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-            >
-              <SkipForward className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              disabled={!activeStation}
-              onClick={() => {
-                if (activeStation) togglePinStation(activeStation);
-              }}
-              aria-label={
-                isActiveStationPinned
-                  ? dict.player.removeStationFromFavorites
-                  : dict.player.saveStationToFavorites
-              }
-              title={
-                isActiveStationPinned
-                  ? dict.player.removeStationFromFavorites
-                  : dict.player.saveStationToFavorites
-              }
-              className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                isActiveStationPinned
-                  ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
-                  : 'text-slate-500 hover:bg-slate-900/5 hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400'
-              }`}
-            >
-              <Pin className={`h-4 w-4 ${isActiveStationPinned ? 'fill-current' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              disabled={!activeStation}
-              onClick={() => toggleLikeSong()}
-              aria-label={dict.player.likeCurrentTrack}
-              className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                isCurrentTrackLiked
-                  ? 'bg-rose-500/12 text-rose-500'
-                  : 'text-slate-500 hover:bg-slate-900/5 hover:text-rose-500 dark:text-slate-300 dark:hover:bg-white/10'
-              }`}
-            >
-              <Heart className={`h-4 w-4 ${isCurrentTrackLiked ? 'fill-current' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              disabled={!activeStation}
-              onClick={() => setShareModalOpen(true)}
-              aria-label={dict.player.shareCurrentTrack}
-              className="rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400"
-            >
-              <Share2 className="h-4 w-4" />
-            </button>
-
-            <div className="hidden items-center gap-1.5 pl-1 md:flex">
-              <button
-                type="button"
-                onClick={toggleMute}
-                aria-label={muted ? dict.common.unmute : dict.common.mute}
-                className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-              >
-                {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-              </button>
+            <div className="flex items-center gap-2.5 px-1">
+              <span className="w-10 text-right font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                {formatOfflineDuration(offlineCurrentTimeSec)}
+              </span>
               <input
                 type="range"
                 min={0}
-                max={1}
-                step={0.01}
-                value={muted ? 0 : volume}
-                onChange={(event) => setVolume(Number(event.target.value))}
-                aria-label={dict.player.volumeAria}
-                className="h-1.5 w-20 cursor-pointer accent-[#3b6df6]"
+                max={Math.max(1, Math.floor(offlineDurationSec))}
+                step={1}
+                value={Math.min(
+                  Math.floor(offlineCurrentTimeSec),
+                  Math.max(1, Math.floor(offlineDurationSec)),
+                )}
+                onChange={(event) => seekOfflineTrack(Number(event.target.value))}
+                aria-label={offlineCopy.seekAria}
+                className="h-1.5 flex-1 cursor-pointer accent-[#3b6df6]"
               />
+              <span className="w-10 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                {formatOfflineDuration(offlineDurationSec)}
+              </span>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-3xl px-4 py-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
+                style={{
+                  background: activeStation
+                    ? `linear-gradient(135deg, ${activeStation.accentPrimary ?? '#60A5FA'}, ${activeStation.accentSecondary ?? '#818CF8'})`
+                    : 'linear-gradient(135deg, #93C5FD, #A5B4FC)',
+                }}
+              >
+                {nowPlaying?.artworkUrl ? (
+                  <img
+                    src={nowPlaying.artworkUrl}
+                    alt={nowPlaying.title}
+                    className="h-11 w-11 rounded-2xl object-cover"
+                  />
+                ) : (
+                  <Radio className="h-5 w-5" />
+                )}
+              </div>
+
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                  {nowPlaying?.title ?? activeStationDisplayName ?? dict.player.chooseCategoryPrompt}
+                </p>
+                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                  {nowPlaying?.artist
+                    ? `${nowPlaying.artist} · ${activeStationDisplayName ?? ''}`
+                    : activeStation
+                      ? isBuffering
+                        ? dict.player.connecting
+                        : activeStation.brandName ?? activeStation.providerId
+                      : dict.player.dockIdleSubtitle}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                disabled={!activeStation}
+                onClick={() => {
+                  void togglePlayPause();
+                }}
+                aria-label={isPlaying ? dict.common.pause : dict.common.play}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#3b6df6] text-white shadow-sm transition hover:bg-[#2b5ce6] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {isPlaying ? <Pause className="h-4.5 w-4.5" /> : <Play className="h-4.5 w-4.5 translate-x-0.5 fill-current" />}
+              </button>
+
+              <button
+                type="button"
+                disabled={!activeStation}
+                onClick={() => {
+                  void playAdjacentStation(1);
+                }}
+                aria-label={dict.player.nextStation}
+                title={dict.player.nextStation}
+                className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <SkipForward className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                disabled={!activeStation}
+                onClick={() => {
+                  if (activeStation) togglePinStation(activeStation);
+                }}
+                aria-label={
+                  isActiveStationPinned
+                    ? dict.player.removeStationFromFavorites
+                    : dict.player.saveStationToFavorites
+                }
+                title={
+                  isActiveStationPinned
+                    ? dict.player.removeStationFromFavorites
+                    : dict.player.saveStationToFavorites
+                }
+                className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isActiveStationPinned
+                    ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
+                    : 'text-slate-500 hover:bg-slate-900/5 hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400'
+                }`}
+              >
+                <Pin className={`h-4 w-4 ${isActiveStationPinned ? 'fill-current' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                disabled={!activeStation}
+                onClick={() => toggleLikeSong()}
+                aria-label={dict.player.likeCurrentTrack}
+                className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isCurrentTrackLiked
+                    ? 'bg-rose-500/12 text-rose-500'
+                    : 'text-slate-500 hover:bg-slate-900/5 hover:text-rose-500 dark:text-slate-300 dark:hover:bg-white/10'
+                }`}
+              >
+                <Heart className={`h-4 w-4 ${isCurrentTrackLiked ? 'fill-current' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                disabled={!activeStation}
+                onClick={() => setShareModalOpen(true)}
+                aria-label={dict.player.shareCurrentTrack}
+                className="rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400"
+              >
+                <Share2 className="h-4 w-4" />
+              </button>
+
+              <div className="hidden items-center gap-1.5 pl-1 md:flex">
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  aria-label={muted ? dict.common.unmute : dict.common.mute}
+                  className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                >
+                  {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={muted ? 0 : volume}
+                  onChange={(event) => setVolume(Number(event.target.value))}
+                  aria-label={dict.player.volumeAria}
+                  className="h-1.5 w-20 cursor-pointer accent-[#3b6df6]"
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </footer>
 
       {/* 10-Band EQ Drawer — Luminous Frosted Apple Glass */}
@@ -938,6 +1174,33 @@ export function WebPlayerShell({
         }}
         onStopPreview={stopPreviewTrack}
         onRemoveSong={(song) => toggleLikeSong(song)}
+      />
+
+      <TravelPacksDrawer
+        open={travelDrawerOpen}
+        onClose={() => setTravelDrawerOpen(false)}
+        isOffline={isOffline}
+        downloadedPacks={downloadedPacks}
+        downloadProgressByPackId={downloadProgressByPackId}
+        activeOfflinePackId={activeOfflinePackId}
+        activeOfflineTrackIndex={activeOfflineTrackIndex}
+        isPlaying={isPlaying}
+        offlineStorageBytes={offlineStorageBytes}
+        onDownloadPack={(packId) => {
+          void downloadOfflinePack(packId);
+        }}
+        onCancelDownload={(packId) => {
+          cancelOfflineDownload(packId);
+        }}
+        onDeletePack={(packId) => {
+          void deleteOfflinePack(packId);
+        }}
+        onPlayPackTrack={(packId, trackIndex) => {
+          void playOfflinePackTrack(packId, trackIndex);
+        }}
+        onTogglePlayPause={() => {
+          void togglePlayPause();
+        }}
       />
 
       <WebShareModal

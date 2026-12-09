@@ -22,6 +22,8 @@ export interface WebAudioEngineState {
   volume: number;
   muted: boolean;
   isPreviewPlaying: boolean;
+  currentTimeSec: number;
+  durationSec: number;
   errorMessage?: string;
 }
 
@@ -91,6 +93,10 @@ function getAudioContextConstructor(): typeof AudioContext | null {
 
 export class WebAudioEngine {
   private audioEl: HTMLAudioElement | null = null;
+  private offlineAudioEl: HTMLAudioElement | null = null;
+  private offlineObjectUrl: string | null = null;
+  private offlineMediaSourceNode: MediaElementAudioSourceNode | null = null;
+  private offlineEndedCallback: (() => void) | null = null;
   private previewAudioEl: HTMLAudioElement | null = null;
   private hls: Hls | null = null;
 
@@ -112,7 +118,7 @@ export class WebAudioEngine {
 
   private activeStation: Station | null = null;
   private activeEndpoint: StreamEndpoint | null = null;
-  private currentMode: 'idle' | 'procedural' | 'html5' | 'hls' = 'idle';
+  private currentMode: 'idle' | 'procedural' | 'html5' | 'hls' | 'offline' = 'idle';
 
   private eqBands: EqBandGain[] = (BUILTIN_EQ_PRESETS[0]?.bands ?? []).map((b) => ({ ...b }));
   private preampDb = 0;
@@ -140,6 +146,8 @@ export class WebAudioEngine {
     volume: 0.85,
     muted: false,
     isPreviewPlaying: false,
+    currentTimeSec: 0,
+    durationSec: 0,
   };
 
   public getState(): WebAudioEngineState {
@@ -277,6 +285,15 @@ export class WebAudioEngine {
       this.audioEl.volume = clamp(base * this.bridgeAudioMultiplier, 0, 1);
       this.audioEl.muted = this.muted;
     }
+    if (this.offlineAudioEl) {
+      if (this.offlineMediaSourceNode) {
+        this.offlineAudioEl.volume = 1;
+        this.offlineAudioEl.muted = false;
+      } else {
+        this.offlineAudioEl.volume = base;
+        this.offlineAudioEl.muted = this.muted;
+      }
+    }
     if (this.masterGain && this.audioCtx) {
       this.masterGain.gain.setTargetAtTime(base, this.audioCtx.currentTime, 0.02);
     }
@@ -341,6 +358,88 @@ export class WebAudioEngine {
     });
 
     this.audioEl = el;
+    return el;
+  }
+
+  /**
+   * Dedicated HTMLAudioElement for local IndexedDB `blob:` URLs only.
+   * Never shares the live-stream `audioEl` so CORS rules on external streams remain untouched.
+   */
+  private ensureOfflineAudioElement(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      return null;
+    }
+    if (this.offlineAudioEl) return this.offlineAudioEl;
+
+    const el = new Audio();
+    el.preload = 'auto';
+    el.volume = this.offlineMediaSourceNode ? 1 : this.getEffectiveBaseVolume();
+    el.muted = this.offlineMediaSourceNode ? false : this.muted;
+
+    el.addEventListener('loadedmetadata', () => {
+      if (this.currentMode === 'offline') {
+        this.updateState({
+          durationSec: Number.isFinite(el.duration) ? el.duration : 0,
+          currentTimeSec: Number.isFinite(el.currentTime) ? el.currentTime : 0,
+        });
+      }
+    });
+
+    el.addEventListener('timeupdate', () => {
+      if (this.currentMode === 'offline') {
+        this.updateState({
+          currentTimeSec: Number.isFinite(el.currentTime) ? el.currentTime : 0,
+          durationSec: Number.isFinite(el.duration) ? el.duration : this.state.durationSec,
+        });
+      }
+    });
+
+    el.addEventListener('playing', () => {
+      if (this.currentMode === 'offline') {
+        this.updateState({
+          status: 'playing',
+          isPlaying: true,
+          isBuffering: false,
+          errorMessage: undefined,
+        });
+      }
+    });
+
+    el.addEventListener('pause', () => {
+      if (this.currentMode === 'offline' && !el.ended) {
+        this.updateState({
+          status: 'paused',
+          isPlaying: false,
+          isBuffering: false,
+        });
+      }
+    });
+
+    el.addEventListener('ended', () => {
+      if (this.currentMode === 'offline') {
+        const endedCallback = this.offlineEndedCallback;
+        this.updateState({
+          status: 'paused',
+          isPlaying: false,
+          isBuffering: false,
+          currentTimeSec: Number.isFinite(el.duration) ? el.duration : this.state.currentTimeSec,
+        });
+        endedCallback?.();
+      }
+    });
+
+    el.addEventListener('error', () => {
+      if (this.currentMode === 'offline') {
+        this.updateState({
+          status: 'error',
+          isPlaying: false,
+          isBuffering: false,
+          errorMessage: 'Offline audio playback error.',
+        });
+      }
+    });
+
+    this.offlineAudioEl = el;
     return el;
   }
 
@@ -457,10 +556,26 @@ export class WebAudioEngine {
     }
   }
 
+  private stopOfflinePlayback(): void {
+    this.offlineEndedCallback = null;
+    if (this.offlineAudioEl) {
+      this.offlineAudioEl.pause();
+      this.offlineAudioEl.removeAttribute('src');
+      this.offlineAudioEl.load();
+    }
+    if (this.offlineObjectUrl) {
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(this.offlineObjectUrl);
+      }
+      this.offlineObjectUrl = null;
+    }
+  }
+
   public async playStation(station: Station, endpointIndex = 0): Promise<void> {
     this.cancelSleepFadeOut();
     this.stopPreview();
     this.stopBridgeSoundscapeImmediate();
+    this.stopOfflinePlayback();
 
     const endpoint = station.streams[endpointIndex] ?? station.streams[0];
     if (!endpoint) {
@@ -521,6 +636,8 @@ export class WebAudioEngine {
         adShieldReason: undefined,
         activeStationId: station.id,
         activeStreamUrl: endpoint.url,
+        currentTimeSec: 0,
+        durationSec: 0,
         errorMessage: undefined,
       });
       return;
@@ -539,6 +656,8 @@ export class WebAudioEngine {
       adShieldReason: undefined,
       activeStationId: station.id,
       activeStreamUrl: endpoint.url,
+      currentTimeSec: 0,
+      durationSec: 0,
       errorMessage: undefined,
     });
 
@@ -613,11 +732,137 @@ export class WebAudioEngine {
     }
   }
 
+  public async playOfflineBlob(
+    blob: Blob,
+    meta: MediaSessionMetadataInput,
+    callbacks?: { onEnded?: () => void },
+  ): Promise<void> {
+    this.cancelSleepFadeOut();
+    this.stopPreview();
+    this.stopBridgeSoundscapeImmediate();
+    this.stopPrimarySoundscape();
+    this.stopHtml5Stream();
+    this.stopOfflinePlayback();
+
+    this.activeStation = null;
+    this.activeEndpoint = null;
+    this.sleepFadeMultiplier = 1;
+    this.sleepFadeCompletedPaused = false;
+    this.currentMode = 'offline';
+    this.offlineEndedCallback = callbacks?.onEnded ?? null;
+
+    this.updateMediaSessionMetadata(meta);
+
+    const el = this.ensureOfflineAudioElement();
+    if (!el) {
+      this.updateState({
+        status: 'playing',
+        isPlaying: true,
+        isBuffering: false,
+        dspActive: false,
+        adShieldActive: false,
+        adShieldReason: undefined,
+        activeStationId: null,
+        activeStreamUrl: null,
+        currentTimeSec: 0,
+        durationSec: 0,
+        errorMessage: undefined,
+      });
+      return;
+    }
+
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      this.updateState({
+        status: 'error',
+        isPlaying: false,
+        isBuffering: false,
+        errorMessage: 'URL.createObjectURL is unavailable in this environment.',
+      });
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(blob);
+    this.offlineObjectUrl = objectUrl;
+    el.src = objectUrl;
+
+    let dspConnected = false;
+    try {
+      const ctx = this.ensureDspGraph();
+      if (ctx && this.preampGain) {
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => {});
+        }
+        if (!this.offlineMediaSourceNode && typeof ctx.createMediaElementSource === 'function') {
+          this.offlineMediaSourceNode = ctx.createMediaElementSource(el);
+          this.offlineMediaSourceNode.connect(this.preampGain);
+        }
+        dspConnected = this.offlineMediaSourceNode !== null;
+      }
+    } catch {
+      dspConnected = false;
+    }
+
+    this.applyOutputVolumes();
+    this.updateState({
+      status: 'connecting',
+      isPlaying: false,
+      isBuffering: true,
+      dspActive: dspConnected,
+      adShieldActive: false,
+      adShieldReason: undefined,
+      activeStationId: null,
+      activeStreamUrl: null,
+      currentTimeSec: 0,
+      durationSec: 0,
+      errorMessage: undefined,
+    });
+
+    try {
+      await el.play();
+      this.updateState({
+        status: 'playing',
+        isPlaying: true,
+        isBuffering: false,
+        dspActive: dspConnected,
+        errorMessage: undefined,
+      });
+    } catch (err: unknown) {
+      this.updateState({
+        status: 'error',
+        isPlaying: false,
+        isBuffering: false,
+        errorMessage: err instanceof Error ? err.message : 'Unable to play offline track.',
+      });
+    }
+  }
+
+  public seekOffline(seconds: number): void {
+    if (this.currentMode !== 'offline' || !this.offlineAudioEl) return;
+    const rawDuration = this.offlineAudioEl.duration;
+    const max =
+      Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : Math.max(0, seconds);
+    const clamped = clamp(Number.isFinite(seconds) ? seconds : 0, 0, max);
+    this.offlineAudioEl.currentTime = clamped;
+    this.updateState({ currentTimeSec: clamped });
+  }
+
   public pause(): void {
     this.cancelSleepFadeOut();
     if (this.currentMode === 'procedural') {
       if (this.audioCtx && this.audioCtx.state === 'running') {
         void this.audioCtx.suspend();
+      }
+      this.updateState({
+        status: 'paused',
+        isPlaying: false,
+        isBuffering: false,
+      });
+      return;
+    }
+
+    if (this.currentMode === 'offline') {
+      if (this.offlineAudioEl) {
+        this.offlineAudioEl.pause();
       }
       this.updateState({
         status: 'paused',
@@ -647,6 +892,38 @@ export class WebAudioEngine {
       this.sleepFadeCompletedPaused = false;
     }
     this.applyOutputVolumes();
+
+    if (this.currentMode === 'offline') {
+      if (this.audioCtx && this.audioCtx.state === 'suspended' && this.offlineMediaSourceNode) {
+        await this.audioCtx.resume().catch(() => {});
+      }
+      if (this.offlineAudioEl) {
+        try {
+          await this.offlineAudioEl.play();
+          this.updateState({
+            status: 'playing',
+            isPlaying: true,
+            isBuffering: false,
+            errorMessage: undefined,
+          });
+        } catch (err: unknown) {
+          this.updateState({
+            status: 'error',
+            isPlaying: false,
+            isBuffering: false,
+            errorMessage: err instanceof Error ? err.message : 'Unable to resume offline playback.',
+          });
+        }
+      } else {
+        this.updateState({
+          status: 'playing',
+          isPlaying: true,
+          isBuffering: false,
+        });
+      }
+      return;
+    }
+
     if (!this.activeStation) return;
 
     if (this.currentMode === 'procedural') {
@@ -700,6 +977,7 @@ export class WebAudioEngine {
     this.stopBridgeSoundscapeImmediate();
     this.stopPrimarySoundscape();
     this.stopHtml5Stream();
+    this.stopOfflinePlayback();
     this.currentMode = 'idle';
     this.activeStation = null;
     this.activeEndpoint = null;
@@ -712,6 +990,8 @@ export class WebAudioEngine {
       adShieldReason: undefined,
       activeStationId: null,
       activeStreamUrl: null,
+      currentTimeSec: 0,
+      durationSec: 0,
       errorMessage: undefined,
     });
   }
@@ -969,6 +1249,10 @@ export class WebAudioEngine {
           if (this.audioCtx && this.audioCtx.state === 'running') {
             void this.audioCtx.suspend();
           }
+        } else if (this.currentMode === 'offline') {
+          if (this.offlineAudioEl) {
+            this.offlineAudioEl.pause();
+          }
         } else if (this.audioEl) {
           this.audioEl.pause();
         }
@@ -1007,6 +1291,8 @@ export class WebAudioEngine {
     this.preampGain = null;
     this.primarySoundscapeGain = null;
     this.bridgeSoundscapeGain = null;
+    this.offlineMediaSourceNode = null;
+    this.offlineAudioEl = null;
     this.analyser = null;
     this.masterGain = null;
     this.eqFilters.clear();

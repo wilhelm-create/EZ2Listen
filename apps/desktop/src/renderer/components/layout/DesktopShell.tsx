@@ -58,6 +58,7 @@ import { LikedSongsView } from '../../views/LikedSongsView';
 import { MiniPlayerView } from '../../views/MiniPlayerView';
 import { AmbientFullscreenView } from '../../views/AmbientFullscreenView';
 import { SettingsView } from '../../views/SettingsView';
+import { TravelPacksView } from '../../views/TravelPacksView';
 
 const NAV_TABS: ReadonlyArray<{
   id: DesktopView;
@@ -66,6 +67,7 @@ const NAV_TABS: ReadonlyArray<{
   { id: 'discover', label: 'Radio' },
   { id: 'directory', label: 'Directory' },
   { id: 'sources', label: 'Sources' },
+  { id: 'offline', label: 'Offline' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -1575,6 +1577,11 @@ export function DesktopAppRoot() {
         {activeView === 'sources' && (
           <div className="mx-auto h-full max-w-5xl pb-24">
             <MultiSourcesView />
+          </div>
+        )}
+        {activeView === 'offline' && (
+          <div className="mx-auto h-full max-w-5xl pb-24">
+            <TravelPacksView />
           </div>
         )}
         {activeView === 'liked' && (

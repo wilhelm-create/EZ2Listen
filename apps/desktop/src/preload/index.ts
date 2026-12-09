@@ -8,6 +8,7 @@ import {
 import type {
   AdDetectionResult,
   NowPlayingTrack,
+  OfflineDownloadProgress,
   StreamTelemetry,
 } from '@ez2listen/core';
 
@@ -85,6 +86,22 @@ const bridgeApi: EZ2ListenBridgeApi = {
     ipcRenderer.on(IPC_CHANNELS.ON_UPDATE_AVAILABLE, handler);
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.ON_UPDATE_AVAILABLE, handler);
+    };
+  },
+
+  getOfflinePacks: () => ipcRenderer.invoke(IPC_CHANNELS.GET_OFFLINE_PACKS),
+  downloadOfflinePack: (packId) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_OFFLINE_PACK, packId),
+  cancelOfflineDownload: (packId) => ipcRenderer.invoke(IPC_CHANNELS.CANCEL_OFFLINE_DOWNLOAD, packId),
+  deleteOfflinePack: (packId) => ipcRenderer.invoke(IPC_CHANNELS.DELETE_OFFLINE_PACK, packId),
+  openOfflineFolder: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_OFFLINE_FOLDER),
+  getOfflineMediaUrl: (packId, fileName) =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_OFFLINE_MEDIA_URL, packId, fileName),
+  onOfflineDownloadProgress: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: OfflineDownloadProgress) =>
+      listener(progress);
+    ipcRenderer.on(IPC_CHANNELS.ON_OFFLINE_DOWNLOAD_PROGRESS, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.ON_OFFLINE_DOWNLOAD_PROGRESS, handler);
     };
   },
 };

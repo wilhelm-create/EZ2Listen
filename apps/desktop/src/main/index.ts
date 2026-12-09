@@ -10,6 +10,7 @@ import type {
 import { IPC_CHANNELS, type GlobalActionEvent } from '../shared/ipc-channels';
 import { StreamProxyServer } from './audio/stream-proxy-server';
 import { registerIpcRouter } from './ipc-router';
+import { OfflinePackManager } from './offline/offline-pack-manager';
 import { ShareObsBridge } from './os/share-obs-bridge';
 import { TrayHotkeys } from './os/tray-hotkeys';
 import { UpdateChecker } from './os/update-checker';
@@ -85,11 +86,13 @@ async function bootstrapDesktopApp(): Promise<void> {
   const userDataDir = app.getPath('userData');
   const stateFilePath = path.join(userDataDir, 'ez2listen-state.json');
   const recordingsDir = path.join(userDataDir, 'recordings');
+  const offlinePacksDir = path.join(userDataDir, 'offline-packs');
   const obsDir = path.join(userDataDir, 'obs');
   const exportDir = path.join(userDataDir, 'exports');
 
   const store = new AtomicStore(stateFilePath);
   const initialState = store.getState();
+  const offlinePackManager = new OfflinePackManager({ offlinePacksDir });
 
   const offlineMode =
     process.env.EZ2LISTEN_OFFLINE_MODE === '1' || process.env.EZ2LISTEN_OFFLINE_MODE === 'true';
@@ -102,6 +105,8 @@ async function bootstrapDesktopApp(): Promise<void> {
   const proxy = new StreamProxyServer({
     recordingsDir,
     adShieldMode: initialState.settings.adShieldMode,
+    resolveOfflineMediaFile: (packId, fileName) =>
+      offlinePackManager.resolveMediaFile(packId, fileName),
   });
   await proxy.start();
 
@@ -218,6 +223,14 @@ async function bootstrapDesktopApp(): Promise<void> {
     updateChecker: {
       checkForUpdates: runAndBroadcastUpdateCheck,
       getLastResult: () => updateChecker.getLastResult(),
+    },
+    offlinePacks: offlinePackManager,
+    openOfflineFolder: async () => {
+      fs.mkdirSync(offlinePacksDir, { recursive: true });
+      await shell.openPath(offlinePacksDir);
+    },
+    onOfflineDownloadProgress: (progress) => {
+      windows.broadcast(IPC_CHANNELS.ON_OFFLINE_DOWNLOAD_PROGRESS, progress);
     },
   });
 

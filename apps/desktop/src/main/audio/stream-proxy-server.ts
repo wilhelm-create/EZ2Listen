@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as https from 'node:https';
 import type { AddressInfo } from 'node:net';
@@ -22,6 +23,16 @@ import {
   RingBufferRecorder,
 } from './ring-buffer-recorder';
 
+export interface ResolvedOfflineMedia {
+  filePath: string;
+  mimeType: string;
+}
+
+export type OfflineMediaResolver = (
+  packId: string,
+  fileName: string
+) => ResolvedOfflineMedia | null;
+
 export interface StreamProxyServerOptions {
   recordingsDir?: string;
   adShieldMode?: AdShieldMode;
@@ -34,6 +45,7 @@ export interface StreamProxyServerOptions {
    */
   allowLoopbackHls?: boolean;
   fetchImpl?: typeof fetch;
+  resolveOfflineMediaFile?: OfflineMediaResolver;
 }
 
 const CORS_HEADERS: Readonly<Record<string, string>> = {
@@ -276,6 +288,7 @@ export class StreamProxyServer extends EventEmitter {
   private readonly recordingsDir: string;
   private readonly allowLoopbackHls: boolean;
   private readonly fetchImpl: typeof fetch;
+  private resolveOfflineMediaFile?: OfflineMediaResolver;
 
   private server: http.Server | null = null;
   private port = 0;
@@ -301,6 +314,7 @@ export class StreamProxyServer extends EventEmitter {
     this.recordingsDir = options.recordingsDir ?? getDefaultRecordingsDir();
     this.allowLoopbackHls = options.allowLoopbackHls ?? false;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    this.resolveOfflineMediaFile = options.resolveOfflineMediaFile;
 
     this.adShield = new AdShieldEngine({
       mode: options.adShieldMode ?? 'music_bridge',
@@ -382,6 +396,20 @@ export class StreamProxyServer extends EventEmitter {
 
   public setAdShieldMode(mode: AdShieldMode): void {
     this.adShield.setMode(mode);
+  }
+
+  public setOfflineMediaResolver(resolver: OfflineMediaResolver | undefined): void {
+    this.resolveOfflineMediaFile = resolver;
+  }
+
+  public getOfflineMediaUrl(packId: string, fileName: string): string | null {
+    if (!this.server || this.port <= 0) {
+      return null;
+    }
+    if (this.resolveOfflineMediaFile && !this.resolveOfflineMediaFile(packId, fileName)) {
+      return null;
+    }
+    return `http://127.0.0.1:${this.port}/offline-media/${encodeURIComponent(packId)}/${encodeURIComponent(fileName)}`;
   }
 
   public getTelemetry(): StreamTelemetry {
@@ -574,6 +602,11 @@ export class StreamProxyServer extends EventEmitter {
     }
 
     const requestUrl = new URL(req.url ?? '/', `http://127.0.0.1:${this.port || 80}`);
+
+    if (requestUrl.pathname.startsWith('/offline-media/')) {
+      await this.handleOfflineMedia(req, res, requestUrl);
+      return;
+    }
 
     switch (requestUrl.pathname) {
       case '/health':
@@ -936,4 +969,167 @@ export class StreamProxyServer extends EventEmitter {
     });
     res.end(combined);
   }
+
+  private async handleOfflineMedia(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    requestUrl: URL
+  ): Promise<void> {
+    if (!this.resolveOfflineMediaFile) {
+      this.writeCorsJson(res, 404, { error: 'Offline media service unavailable' });
+      return;
+    }
+
+    const remainder = requestUrl.pathname.slice('/offline-media/'.length);
+    const segments = remainder.split('/');
+    if (segments.length !== 2 || !segments[0] || !segments[1]) {
+      this.writeCorsJson(res, 400, { error: 'Invalid offline media path' });
+      return;
+    }
+
+    let packId: string;
+    let fileName: string;
+    try {
+      packId = decodeURIComponent(segments[0]);
+      fileName = decodeURIComponent(segments[1]);
+    } catch {
+      this.writeCorsJson(res, 400, { error: 'Malformed offline media encoding' });
+      return;
+    }
+
+    const resolved = this.resolveOfflineMediaFile(packId, fileName);
+    if (!resolved) {
+      this.writeCorsJson(res, 404, { error: 'Offline media file not found' });
+      return;
+    }
+
+    let stat: fs.Stats;
+    try {
+      stat = await fs.promises.stat(resolved.filePath);
+      if (!stat.isFile()) {
+        this.writeCorsJson(res, 404, { error: 'Offline media file not found' });
+        return;
+      }
+    } catch {
+      this.writeCorsJson(res, 404, { error: 'Offline media file not found' });
+      return;
+    }
+
+    const totalSize = stat.size;
+    const rawRange = req.headers.range;
+
+    if (rawRange !== undefined) {
+      const parsed = parseByteRangeHeader(rawRange, totalSize);
+      if (!parsed) {
+        res.writeHead(416, {
+          ...CORS_HEADERS,
+          'Content-Range': `bytes */${totalSize}`,
+          'Accept-Ranges': 'bytes',
+        });
+        res.end();
+        return;
+      }
+
+      const { start, end } = parsed;
+      const chunkLength = end - start + 1;
+      res.writeHead(206, {
+        ...CORS_HEADERS,
+        'Content-Type': resolved.mimeType,
+        'Accept-Ranges': 'bytes',
+        'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+        'Content-Length': String(chunkLength),
+        'Cache-Control': 'no-store',
+      });
+
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+
+      this.streamFileRange(req, res, resolved.filePath, start, end);
+      return;
+    }
+
+    res.writeHead(200, {
+      ...CORS_HEADERS,
+      'Content-Type': resolved.mimeType,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(totalSize),
+      'Cache-Control': 'no-store',
+    });
+
+    if (req.method === 'HEAD' || totalSize === 0) {
+      res.end();
+      return;
+    }
+
+    this.streamFileRange(req, res, resolved.filePath, 0, totalSize - 1);
+  }
+
+  private streamFileRange(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    filePath: string,
+    start: number,
+    end: number
+  ): void {
+    const stream = fs.createReadStream(filePath, { start, end });
+    const destroyStream = (): void => {
+      if (!stream.destroyed) {
+        stream.destroy();
+      }
+    };
+    req.once('close', destroyStream);
+    res.once('close', destroyStream);
+    stream.once('error', () => {
+      if (!res.headersSent) {
+        this.writeCorsJson(res, 500, { error: 'Failed to stream offline media' });
+      } else if (!res.destroyed && !res.writableEnded) {
+        res.destroy();
+      }
+    });
+    stream.pipe(res);
+  }
+}
+
+function parseByteRangeHeader(
+  rawRange: string,
+  totalSize: number
+): { start: number; end: number } | null {
+  if (totalSize <= 0) {
+    return null;
+  }
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rawRange.trim());
+  if (!match) {
+    return null;
+  }
+  const rawStart = match[1] ?? '';
+  const rawEnd = match[2] ?? '';
+  if (rawStart === '' && rawEnd === '') {
+    return null;
+  }
+
+  if (rawStart === '') {
+    const suffixLength = Number.parseInt(rawEnd, 10);
+    if (!Number.isFinite(suffixLength) || suffixLength <= 0) {
+      return null;
+    }
+    const start = Math.max(0, totalSize - suffixLength);
+    return { start, end: totalSize - 1 };
+  }
+
+  const start = Number.parseInt(rawStart, 10);
+  if (!Number.isFinite(start) || start < 0 || start >= totalSize) {
+    return null;
+  }
+
+  if (rawEnd === '') {
+    return { start, end: totalSize - 1 };
+  }
+
+  const requestedEnd = Number.parseInt(rawEnd, 10);
+  if (!Number.isFinite(requestedEnd) || requestedEnd < start) {
+    return null;
+  }
+  return { start, end: Math.min(requestedEnd, totalSize - 1) };
 }

@@ -256,3 +256,80 @@ export interface PersistedDesktopState {
   blockedAdsTotal: number;
   recentStationIds: string[];
 }
+
+export type OfflinePackSource = 'archive-cc' | 'radioparadise-block';
+
+export interface OfflinePackTrack {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string;
+  durationSeconds?: number;
+  remoteUrl: string;
+  fileName: string;
+  sizeBytes?: number;
+  artworkUrl?: string;
+  cueOffsetSeconds?: number;
+}
+
+export interface OfflinePackCatalogItem {
+  id: string;
+  source: OfflinePackSource;
+  title: string;
+  subtitle: string;
+  description: string;
+  moodTag: string;
+  licenseName: string;
+  licenseUrl: string;
+  attributionText: string;
+  artworkUrl: string;
+  estimatedMinutes: number;
+  estimatedSizeMb: number;
+  estimatedTrackCount: number;
+  desktopOnly: boolean;
+  archiveIdentifier?: string;
+  rpChannelId?: string;
+}
+
+export type DownloadedOfflineTrack = OfflinePackTrack & {
+  storedBytes: number;
+};
+
+export interface DownloadedOfflinePack {
+  packId: string;
+  source: OfflinePackSource;
+  title: string;
+  subtitle: string;
+  moodTag: string;
+  licenseName: string;
+  licenseUrl: string;
+  attributionText: string;
+  artworkUrl?: string;
+  downloadedAtIso: string;
+  totalBytes: number;
+  totalDurationSeconds: number;
+  blockAudioFileName?: string;
+  tracks: DownloadedOfflineTrack[];
+}
+
+export interface OfflineDownloadProgress {
+  packId: string;
+  status: 'resolving' | 'downloading' | 'completed' | 'cancelled' | 'error';
+  currentTrackIndex: number;
+  totalTracks: number;
+  currentTrackTitle?: string;
+  bytesDownloaded: number;
+  totalBytesEstimate: number;
+  percent: number;
+  errorMessage?: string;
+}
+
+export interface RadioParadiseResolvedBlock {
+  channelId: string;
+  blockId: string;
+  audioUrl: string;
+  ext: string;
+  durationSeconds: number;
+  bitrateLabel: string;
+  tracks: OfflinePackTrack[];
+}

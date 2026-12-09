@@ -9,10 +9,12 @@ import type {
   AppSettings,
   ArtistDiscoveryMatch,
   AudioCodec,
+  DownloadedOfflinePack,
   EqPreset,
   ExportFormat,
   LikedSong,
   NowPlayingTrack,
+  OfflineDownloadProgress,
   PersistedDesktopState,
   PinnedStation,
   ProviderId,
@@ -22,7 +24,11 @@ import type {
   StreamProtocol,
   StreamTelemetry,
 } from '@ez2listen/core';
-import { IPC_CHANNELS, type UpdateCheckResult } from '../shared/ipc-channels';
+import {
+  IPC_CHANNELS,
+  type OfflinePacksListResult,
+  type UpdateCheckResult,
+} from '../shared/ipc-channels';
 import {
   AppSettingsPatchSchema,
   CustomStreamInputSchema,
@@ -77,6 +83,17 @@ export interface StreamProxyLike {
     | Promise<{ started: boolean; filePath?: string }>
     | { started: boolean; filePath?: string };
   stopRecording(): Promise<RecordingResult | null>;
+  getOfflineMediaUrl?(packId: string, fileName: string): string | null;
+}
+
+export interface OfflinePackManagerLike {
+  listDownloadedPacks(): Promise<OfflinePacksListResult>;
+  downloadPack(
+    packId: string,
+    onProgress: (progress: OfflineDownloadProgress) => void
+  ): Promise<DownloadedOfflinePack>;
+  cancelDownload(packId: string): boolean;
+  deletePack(packId: string): Promise<boolean>;
 }
 
 export interface WindowsManagerLike {
@@ -98,6 +115,9 @@ export interface IpcRouterDeps {
   openRecordingsFolder: () => Promise<void>;
   onSettingsUpdated?: (settings: AppSettings) => void;
   updateChecker?: UpdateCheckerLike;
+  offlinePacks?: OfflinePackManagerLike;
+  openOfflineFolder?: () => Promise<void>;
+  onOfflineDownloadProgress?: (progress: OfflineDownloadProgress) => void;
 }
 
 const GetStationsOptionsSchema = z
@@ -434,6 +454,53 @@ export function registerIpcRouter(deps: IpcRouterDeps): () => void {
   handle<UpdateCheckResult | null>(IPC_CHANNELS.GET_UPDATE_STATUS, () => {
     return deps.updateChecker?.getLastResult() ?? null;
   });
+
+  // --- Offline Travel Packs ---
+  handle<OfflinePacksListResult>(IPC_CHANNELS.GET_OFFLINE_PACKS, async () => {
+    if (!deps.offlinePacks) {
+      return { packs: [], totalBytes: 0, storageDir: '' };
+    }
+    return deps.offlinePacks.listDownloadedPacks();
+  });
+
+  handle<DownloadedOfflinePack>(
+    IPC_CHANNELS.DOWNLOAD_OFFLINE_PACK,
+    async (_event, rawPackId) => {
+      if (!deps.offlinePacks) {
+        throw new Error('Offline pack manager is unavailable');
+      }
+      const packId = NonEmptyStringSchema.parse(rawPackId);
+      return deps.offlinePacks.downloadPack(packId, (progress) => {
+        deps.onOfflineDownloadProgress?.(progress);
+      });
+    }
+  );
+
+  handle<boolean>(IPC_CHANNELS.CANCEL_OFFLINE_DOWNLOAD, (_event, rawPackId) => {
+    const packId = NonEmptyStringSchema.parse(rawPackId);
+    return deps.offlinePacks?.cancelDownload(packId) ?? false;
+  });
+
+  handle<boolean>(IPC_CHANNELS.DELETE_OFFLINE_PACK, async (_event, rawPackId) => {
+    const packId = NonEmptyStringSchema.parse(rawPackId);
+    if (!deps.offlinePacks) {
+      return false;
+    }
+    return deps.offlinePacks.deletePack(packId);
+  });
+
+  handle<void>(IPC_CHANNELS.OPEN_OFFLINE_FOLDER, async () => {
+    await deps.openOfflineFolder?.();
+  });
+
+  handle<string | null>(
+    IPC_CHANNELS.GET_OFFLINE_MEDIA_URL,
+    (_event, rawPackId, rawFileName) => {
+      const packId = NonEmptyStringSchema.parse(rawPackId);
+      const fileName = NonEmptyStringSchema.parse(rawFileName);
+      return deps.proxy.getOfflineMediaUrl?.(packId, fileName) ?? null;
+    }
+  );
 
   return () => {
     for (const channel of registeredChannels) {

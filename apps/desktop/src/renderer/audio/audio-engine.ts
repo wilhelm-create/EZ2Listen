@@ -17,9 +17,12 @@ export interface DesktopAudioEngineState {
   volume: number;
   muted: boolean;
   outputDeviceId: string;
+  currentTimeSec: number;
+  durationSec: number;
 }
 
 type StateListener = (state: DesktopAudioEngineState) => void;
+type EndedListener = () => void;
 
 const BRIDGE_CROSSFADE_SECONDS = 1.2;
 
@@ -46,6 +49,7 @@ export class DesktopAudioEngine {
   private activeSourceUrl: string | null = null;
   private isProceduralActive = false;
   private smartLoudnessEnabled = true;
+  private pendingSeekSeconds: number | null = null;
 
   private state: DesktopAudioEngineState = {
     isPlaying: false,
@@ -55,15 +59,25 @@ export class DesktopAudioEngine {
     volume: 0.85,
     muted: false,
     outputDeviceId: 'default',
+    currentTimeSec: 0,
+    durationSec: 0,
   };
 
   private listeners = new Set<StateListener>();
+  private endedListeners = new Set<EndedListener>();
 
   subscribe(listener: StateListener): () => void {
     this.listeners.add(listener);
     listener({ ...this.state });
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  onEnded(listener: EndedListener): () => void {
+    this.endedListeners.add(listener);
+    return () => {
+      this.endedListeners.delete(listener);
     };
   }
 
@@ -117,6 +131,34 @@ export class DesktopAudioEngine {
       el.addEventListener('error', () => {
         this.state.isBuffering = false;
         this.emitState();
+      });
+      el.addEventListener('loadedmetadata', () => {
+        const duration = Number.isFinite(el.duration) ? el.duration : 0;
+        this.state.durationSec = duration;
+        if (this.pendingSeekSeconds !== null) {
+          const target = Math.max(0, duration > 0 ? Math.min(duration, this.pendingSeekSeconds) : this.pendingSeekSeconds);
+          try {
+            el.currentTime = target;
+            this.state.currentTimeSec = el.currentTime;
+          } catch {
+            // Ignore seek before ready in non-DOM test environments
+          }
+          this.pendingSeekSeconds = null;
+        }
+        this.emitState();
+      });
+      el.addEventListener('timeupdate', () => {
+        this.state.currentTimeSec = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+        this.state.durationSec = Number.isFinite(el.duration) ? el.duration : 0;
+        this.emitState();
+      });
+      el.addEventListener('ended', () => {
+        this.state.isPlaying = false;
+        this.state.isBuffering = false;
+        this.emitState();
+        for (const listener of this.endedListeners) {
+          listener();
+        }
       });
       this.audioEl = el;
     }
@@ -214,6 +256,9 @@ export class DesktopAudioEngine {
   ): Promise<void> {
     this.stopPreview();
     this.restoreFromBridge();
+    this.pendingSeekSeconds = null;
+    this.state.currentTimeSec = 0;
+    this.state.durationSec = 0;
 
     const ctx = this.ensureAudioGraph();
     this.activeStation = station;
@@ -290,6 +335,64 @@ export class DesktopAudioEngine {
     }
   }
 
+  async playOfflineMedia(url: string, startAtSeconds = 0): Promise<void> {
+    this.stopPreview();
+    this.restoreFromBridge();
+    this.destroyHls();
+    this.soundscape.stop();
+    this.isProceduralActive = false;
+    this.activeStation = null;
+
+    this.ensureAudioGraph();
+    const el = this.audioEl;
+    if (!el) return;
+
+    const safeStart = Number.isFinite(startAtSeconds) && startAtSeconds > 0 ? startAtSeconds : 0;
+    // Keep crossOrigin = 'anonymous' for 127.0.0.1 loopback URLs so Web Audio EQ/Visualizer/Compressor/Sleep work
+    el.crossOrigin = 'anonymous';
+
+    if (this.activeSourceUrl === url && el.src === url && el.readyState >= 1) {
+      this.pendingSeekSeconds = null;
+      const duration = Number.isFinite(el.duration) ? el.duration : 0;
+      const clamped = duration > 0 ? Math.min(duration, safeStart) : safeStart;
+      el.currentTime = clamped;
+      this.state.currentTimeSec = clamped;
+      this.state.durationSec = duration;
+      this.state.isBuffering = false;
+      this.emitState();
+      await el.play().catch(() => {
+        this.state.isBuffering = false;
+        this.emitState();
+      });
+      return;
+    }
+
+    this.activeSourceUrl = url;
+    this.pendingSeekSeconds = safeStart > 0 ? safeStart : null;
+    this.state.isBuffering = true;
+    this.state.currentTimeSec = safeStart;
+    this.state.durationSec = 0;
+    this.emitState();
+
+    el.src = url;
+    el.load();
+    await el.play().catch(() => {
+      this.state.isBuffering = false;
+      this.emitState();
+    });
+  }
+
+  seek(seconds: number): void {
+    if (!this.audioEl || !Number.isFinite(seconds)) return;
+    const duration = Number.isFinite(this.audioEl.duration) && this.audioEl.duration > 0
+      ? this.audioEl.duration
+      : Math.max(0, seconds);
+    const clamped = Math.max(0, Math.min(duration, seconds));
+    this.audioEl.currentTime = clamped;
+    this.state.currentTimeSec = clamped;
+    this.emitState();
+  }
+
   pause(): void {
     if (this.isProceduralActive) {
       this.soundscape.stop();
@@ -325,6 +428,8 @@ export class DesktopAudioEngine {
     this.soundscape.stop();
     this.bridgeSoundscape.stop();
     this.isProceduralActive = false;
+    this.activeSourceUrl = null;
+    this.pendingSeekSeconds = null;
     if (this.audioEl) {
       this.audioEl.pause();
       this.audioEl.removeAttribute('src');
@@ -334,6 +439,8 @@ export class DesktopAudioEngine {
     this.state.isBuffering = false;
     this.state.adBridgeActive = false;
     this.state.adBridgeReason = undefined;
+    this.state.currentTimeSec = 0;
+    this.state.durationSec = 0;
     this.emitState();
   }
 

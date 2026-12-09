@@ -3,10 +3,12 @@ import type {
   AppSettings,
   ArtistDiscoveryMatch,
   CustomStreamInput,
+  DownloadedOfflinePack,
   EqPreset,
   ExportFormat,
   LikedSong,
   NowPlayingTrack,
+  OfflineDownloadProgress,
   PersistedDesktopState,
   PinnedStation,
   ProviderId,
@@ -65,6 +67,15 @@ export const IPC_CHANNELS = {
   CHECK_FOR_UPDATES: 'ez2listen:update:check',
   GET_UPDATE_STATUS: 'ez2listen:update:get-status',
   ON_UPDATE_AVAILABLE: 'ez2listen:event:update-available',
+
+  // Offline Travel Packs
+  GET_OFFLINE_PACKS: 'ez2listen:offline:get-packs',
+  DOWNLOAD_OFFLINE_PACK: 'ez2listen:offline:download-pack',
+  CANCEL_OFFLINE_DOWNLOAD: 'ez2listen:offline:cancel-download',
+  DELETE_OFFLINE_PACK: 'ez2listen:offline:delete-pack',
+  OPEN_OFFLINE_FOLDER: 'ez2listen:offline:open-folder',
+  GET_OFFLINE_MEDIA_URL: 'ez2listen:offline:get-media-url',
+  ON_OFFLINE_DOWNLOAD_PROGRESS: 'ez2listen:event:offline-download-progress',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -86,6 +97,12 @@ export type GlobalActionEvent =
   | { type: 'like-current-track' }
   | { type: 'next-favorite-station' }
   | { type: 'manual-ad-skip' };
+
+export interface OfflinePacksListResult {
+  packs: DownloadedOfflinePack[];
+  totalBytes: number;
+  storageDir: string;
+}
 
 export type UnsubscribeFn = () => void;
 
@@ -144,6 +161,15 @@ export interface EZ2ListenBridgeApi {
   checkForUpdates(): Promise<UpdateCheckResult>;
   getUpdateStatus(): Promise<UpdateCheckResult | null>;
   onUpdateAvailable(listener: (info: UpdateCheckResult) => void): UnsubscribeFn;
+
+  // Offline Travel Packs
+  getOfflinePacks(): Promise<OfflinePacksListResult>;
+  downloadOfflinePack(packId: string): Promise<DownloadedOfflinePack>;
+  cancelOfflineDownload(packId: string): Promise<boolean>;
+  deleteOfflinePack(packId: string): Promise<boolean>;
+  openOfflineFolder(): Promise<void>;
+  getOfflineMediaUrl(packId: string, fileName: string): Promise<string | null>;
+  onOfflineDownloadProgress(listener: (progress: OfflineDownloadProgress) => void): UnsubscribeFn;
 }
 
 declare global {

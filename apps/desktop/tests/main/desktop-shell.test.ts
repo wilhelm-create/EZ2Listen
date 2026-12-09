@@ -306,6 +306,7 @@ describe('Desktop Win11 Shell', () => {
         IPC_CHANNELS.ON_AD_SHIELD_EVENT,
         IPC_CHANNELS.ON_GLOBAL_ACTION,
         IPC_CHANNELS.ON_UPDATE_AVAILABLE,
+        IPC_CHANNELS.ON_OFFLINE_DOWNLOAD_PROGRESS,
       ]);
 
       const expectedInvokeChannels = Object.values(IPC_CHANNELS).filter(

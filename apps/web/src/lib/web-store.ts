@@ -4,19 +4,30 @@ import {
   BUILTIN_EQ_PRESETS,
   dedupeLikedSongs,
   getCuratedZeroAdStations,
+  getOfflinePackById,
   getRadioParadiseStations,
   getSomaFmFallbackStations,
   getSoundscapeStations,
   type AdShieldMode,
+  type DownloadedOfflinePack,
   type EmbedPreset,
   type EqBandGain,
   type LikedSong,
   type NowPlayingApiResponse,
   type NowPlayingTrack,
+  type OfflineDownloadProgress,
   type ProviderId,
   type Station,
 } from '@ez2listen/core';
 import { getWebAudioEngine } from './web-audio-engine';
+import {
+  deleteOfflinePack as deleteOfflinePackFromStorage,
+  downloadArchivePackToIndexedDb,
+  getDownloadedPack,
+  getOfflineStorageStats,
+  getTrackBlob,
+  listDownloadedPacks,
+} from './offline-pack-storage';
 import {
   CLOUD_SYNC_SCHEMA_VERSION,
   MAX_FAVORITE_STATIONS,
@@ -63,6 +74,15 @@ export interface WebPlayerState {
   sleepEndsAtMs: number | null;
   previewingKey: string | null;
   preferredCountryCode: string | null;
+  downloadedPacks: DownloadedOfflinePack[];
+  downloadProgressByPackId: Record<string, OfflineDownloadProgress>;
+  activeOfflinePackId: string | null;
+  activeOfflineTrackIndex: number;
+  offlineCurrentTimeSec: number;
+  offlineDurationSec: number;
+  offlineShuffle: boolean;
+  offlineRepeatMode: 'all' | 'one' | 'off';
+  offlineStorageBytes: number;
 
   setStations: (stations: Station[]) => void;
   markStationOffline: (stationId: string) => void;
@@ -85,6 +105,15 @@ export interface WebPlayerState {
   playPreviewTrack: (song: LikedSong | NowPlayingTrack) => Promise<void>;
   stopPreviewTrack: () => void;
   refreshNowPlaying: () => Promise<NowPlayingApiResponse | null>;
+  initOfflinePacks: () => Promise<void>;
+  downloadOfflinePack: (packId: string) => Promise<DownloadedOfflinePack | null>;
+  cancelOfflineDownload: (packId: string) => void;
+  deleteOfflinePack: (packId: string) => Promise<void>;
+  playOfflinePackTrack: (packId: string, trackIndex?: number) => Promise<void>;
+  playAdjacentOfflineTrack: (direction: -1 | 1) => Promise<void>;
+  seekOfflineTrack: (seconds: number) => void;
+  toggleOfflineShuffle: () => void;
+  cycleOfflineRepeatMode: () => void;
   exportSyncProfile: () => CloudSyncProfile;
   applySyncedProfile: (profile: CloudSyncProfile) => void;
 }
@@ -97,6 +126,16 @@ let nowPlayingPollTimer: ReturnType<typeof setInterval> | null = null;
 let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
 let sleepClearHandle: ReturnType<typeof setTimeout> | null = null;
 let engineSubscribed = false;
+const offlineDownloadAbortControllers = new Map<string, AbortController>();
+
+function pickShuffledTrackIndex(length: number, currentIndex: number): number {
+  if (length <= 1) return 0;
+  let candidate = Math.floor(Math.random() * length);
+  if (candidate === currentIndex) {
+    candidate = (currentIndex + 1 + Math.floor(Math.random() * (length - 1))) % length;
+  }
+  return candidate;
+}
 
 function getDefaultFlatBands(): EqBandGain[] {
   const flat = BUILTIN_EQ_PRESETS.find((preset) => preset.id === 'flat') ?? BUILTIN_EQ_PRESETS[0];
@@ -205,10 +244,18 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         const engine = getWebAudioEngine();
         engine.setMediaSessionNavigationHandlers({
           onPreviousTrack: () => {
-            void get().playAdjacentStation(-1);
+            if (get().activeOfflinePackId) {
+              void get().playAdjacentOfflineTrack(-1);
+            } else {
+              void get().playAdjacentStation(-1);
+            }
           },
           onNextTrack: () => {
-            void get().playAdjacentStation(1);
+            if (get().activeOfflinePackId) {
+              void get().playAdjacentOfflineTrack(1);
+            } else {
+              void get().playAdjacentStation(1);
+            }
           },
         });
         engine.subscribe((engineState) => {
@@ -219,8 +266,47 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             adShieldActive: engineState.adShieldActive,
             adShieldReason: engineState.adShieldReason,
             previewingKey: engineState.isPreviewPlaying ? prev.previewingKey : null,
+            offlineCurrentTimeSec: prev.activeOfflinePackId
+              ? (engineState.currentTimeSec ?? 0)
+              : 0,
+            offlineDurationSec: prev.activeOfflinePackId
+              ? (engineState.durationSec ?? 0) > 0
+                ? engineState.durationSec
+                : prev.offlineDurationSec
+              : 0,
           }));
         });
+      };
+
+      const handleOfflineTrackEnded = async (): Promise<void> => {
+        const state = get();
+        if (!state.activeOfflinePackId) return;
+        const pack = state.downloadedPacks.find((p) => p.packId === state.activeOfflinePackId);
+        if (!pack || pack.tracks.length === 0) return;
+
+        if (state.offlineRepeatMode === 'one') {
+          await get().playOfflinePackTrack(pack.packId, state.activeOfflineTrackIndex);
+          return;
+        }
+
+        if (state.offlineShuffle) {
+          if (pack.tracks.length === 1) {
+            if (state.offlineRepeatMode === 'all') {
+              await get().playOfflinePackTrack(pack.packId, 0);
+            }
+            return;
+          }
+          const nextIdx = pickShuffledTrackIndex(pack.tracks.length, state.activeOfflineTrackIndex);
+          await get().playOfflinePackTrack(pack.packId, nextIdx);
+          return;
+        }
+
+        const nextIdx = state.activeOfflineTrackIndex + 1;
+        if (nextIdx < pack.tracks.length) {
+          await get().playOfflinePackTrack(pack.packId, nextIdx);
+        } else if (state.offlineRepeatMode === 'all') {
+          await get().playOfflinePackTrack(pack.packId, 0);
+        }
       };
 
       return {
@@ -253,6 +339,15 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         sleepEndsAtMs: null,
         previewingKey: null,
         preferredCountryCode: null,
+        downloadedPacks: [],
+        downloadProgressByPackId: {},
+        activeOfflinePackId: null,
+        activeOfflineTrackIndex: 0,
+        offlineCurrentTimeSec: 0,
+        offlineDurationSec: 0,
+        offlineShuffle: false,
+        offlineRepeatMode: 'all',
+        offlineStorageBytes: 0,
 
         setStations: (stations: Station[]) => {
           set({ stations });
@@ -315,6 +410,10 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             nowPlaying: null,
             adShieldActive: false,
             adShieldReason: undefined,
+            activeOfflinePackId: null,
+            activeOfflineTrackIndex: 0,
+            offlineCurrentTimeSec: 0,
+            offlineDurationSec: 0,
           });
 
           try {
@@ -372,6 +471,10 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           const state = get();
           if (state.isPlaying) {
             engine.pause();
+            return;
+          }
+          if (state.activeOfflinePackId) {
+            await engine.resume();
             return;
           }
           if (state.activeStation) {
@@ -664,6 +767,228 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           }
         },
 
+        initOfflinePacks: async (): Promise<void> => {
+          const [packs, stats] = await Promise.all([
+            listDownloadedPacks(),
+            getOfflineStorageStats(),
+          ]);
+          set({
+            downloadedPacks: packs,
+            offlineStorageBytes: stats.totalBytes,
+          });
+        },
+
+        downloadOfflinePack: async (packId: string): Promise<DownloadedOfflinePack | null> => {
+          const catalogPack = getOfflinePackById(packId);
+          if (!catalogPack || catalogPack.desktopOnly) {
+            return null;
+          }
+          if (offlineDownloadAbortControllers.has(packId)) {
+            return null;
+          }
+
+          const controller = new AbortController();
+          offlineDownloadAbortControllers.set(packId, controller);
+
+          try {
+            const downloaded = await downloadArchivePackToIndexedDb(catalogPack, {
+              signal: controller.signal,
+              onProgress: (progress) => {
+                set((prev) => ({
+                  downloadProgressByPackId: {
+                    ...prev.downloadProgressByPackId,
+                    [packId]: progress,
+                  },
+                }));
+              },
+            });
+
+            const [packs, stats] = await Promise.all([
+              listDownloadedPacks(),
+              getOfflineStorageStats(),
+            ]);
+            set({
+              downloadedPacks: packs,
+              offlineStorageBytes: stats.totalBytes,
+            });
+            return downloaded;
+          } catch (err) {
+            const isCancelled =
+              controller.signal.aborted ||
+              (err instanceof DOMException && err.name === 'AbortError') ||
+              (err instanceof Error && err.name === 'AbortError');
+            if (isCancelled) {
+              set((prev) => {
+                const existing = prev.downloadProgressByPackId[packId];
+                return {
+                  downloadProgressByPackId: {
+                    ...prev.downloadProgressByPackId,
+                    [packId]: existing
+                      ? { ...existing, status: 'cancelled' }
+                      : {
+                          packId,
+                          status: 'cancelled',
+                          currentTrackIndex: 0,
+                          totalTracks: catalogPack.estimatedTrackCount,
+                          bytesDownloaded: 0,
+                          totalBytesEstimate: catalogPack.estimatedSizeMb * 1024 * 1024,
+                          percent: 0,
+                        },
+                  },
+                };
+              });
+            }
+            return null;
+          } finally {
+            offlineDownloadAbortControllers.delete(packId);
+          }
+        },
+
+        cancelOfflineDownload: (packId: string): void => {
+          const controller = offlineDownloadAbortControllers.get(packId);
+          if (controller) {
+            controller.abort();
+          }
+          set((prev) => {
+            const existing = prev.downloadProgressByPackId[packId];
+            if (!existing) return prev;
+            return {
+              downloadProgressByPackId: {
+                ...prev.downloadProgressByPackId,
+                [packId]: { ...existing, status: 'cancelled' },
+              },
+            };
+          });
+        },
+
+        deleteOfflinePack: async (packId: string): Promise<void> => {
+          const activeController = offlineDownloadAbortControllers.get(packId);
+          if (activeController) {
+            activeController.abort();
+            offlineDownloadAbortControllers.delete(packId);
+          }
+
+          if (get().activeOfflinePackId === packId) {
+            getWebAudioEngine().stop();
+            set({
+              activeOfflinePackId: null,
+              activeOfflineTrackIndex: 0,
+              offlineCurrentTimeSec: 0,
+              offlineDurationSec: 0,
+              isPlaying: false,
+              isBuffering: false,
+              dspActive: false,
+            });
+          }
+
+          await deleteOfflinePackFromStorage(packId);
+          const [packs, stats] = await Promise.all([
+            listDownloadedPacks(),
+            getOfflineStorageStats(),
+          ]);
+
+          set((prev) => {
+            const nextProgress = { ...prev.downloadProgressByPackId };
+            delete nextProgress[packId];
+            return {
+              downloadedPacks: packs,
+              offlineStorageBytes: stats.totalBytes,
+              downloadProgressByPackId: nextProgress,
+            };
+          });
+        },
+
+        playOfflinePackTrack: async (packId: string, trackIndex = 0): Promise<void> => {
+          ensureEngineBinding();
+          const state = get();
+          const pack =
+            state.downloadedPacks.find((p) => p.packId === packId) ??
+            (await getDownloadedPack(packId));
+          if (!pack || pack.tracks.length === 0) return;
+
+          const safeIndex = clamp(Math.trunc(trackIndex), 0, pack.tracks.length - 1);
+          const track = pack.tracks[safeIndex];
+          if (!track) return;
+
+          const blob = await getTrackBlob(pack.packId, track.id);
+          if (!blob) return;
+
+          clearNowPlayingPoll();
+          const engine = getWebAudioEngine();
+          engine.setVolume(state.volume);
+          engine.setMuted(state.muted);
+          const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
+          engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
+
+          set((prev) => ({
+            downloadedPacks: prev.downloadedPacks.some((p) => p.packId === pack.packId)
+              ? prev.downloadedPacks
+              : [pack, ...prev.downloadedPacks],
+            activeStation: null,
+            nowPlaying: null,
+            adShieldActive: false,
+            adShieldReason: undefined,
+            activeOfflinePackId: pack.packId,
+            activeOfflineTrackIndex: safeIndex,
+            offlineCurrentTimeSec: 0,
+            offlineDurationSec: track.durationSeconds ?? 0,
+          }));
+
+          await engine.playOfflineBlob(
+            blob,
+            {
+              title: track.title,
+              artist: track.artist,
+              album: track.album ?? pack.title,
+              artworkUrl: track.artworkUrl ?? pack.artworkUrl,
+            },
+            {
+              onEnded: () => {
+                void handleOfflineTrackEnded();
+              },
+            },
+          );
+        },
+
+        playAdjacentOfflineTrack: async (direction: -1 | 1): Promise<void> => {
+          const state = get();
+          if (!state.activeOfflinePackId) return;
+          const pack = state.downloadedPacks.find((p) => p.packId === state.activeOfflinePackId);
+          if (!pack || pack.tracks.length === 0) return;
+
+          const nextIndex =
+            state.offlineShuffle && pack.tracks.length > 1
+              ? pickShuffledTrackIndex(pack.tracks.length, state.activeOfflineTrackIndex)
+              : (state.activeOfflineTrackIndex + direction + pack.tracks.length) %
+                pack.tracks.length;
+
+          await get().playOfflinePackTrack(pack.packId, nextIndex);
+        },
+
+        seekOfflineTrack: (seconds: number): void => {
+          const state = get();
+          if (!state.activeOfflinePackId) return;
+          const max = state.offlineDurationSec > 0 ? state.offlineDurationSec : Math.max(0, seconds);
+          const clamped = clamp(Number.isFinite(seconds) ? seconds : 0, 0, max);
+          getWebAudioEngine().seekOffline(clamped);
+          set({ offlineCurrentTimeSec: clamped });
+        },
+
+        toggleOfflineShuffle: (): void => {
+          set((prev) => ({ offlineShuffle: !prev.offlineShuffle }));
+        },
+
+        cycleOfflineRepeatMode: (): void => {
+          set((prev) => ({
+            offlineRepeatMode:
+              prev.offlineRepeatMode === 'all'
+                ? 'one'
+                : prev.offlineRepeatMode === 'one'
+                  ? 'off'
+                  : 'all',
+          }));
+        },
+
         exportSyncProfile: (): CloudSyncProfile => {
           const state = get();
           const stationMap = new Map<string, Station>();
@@ -766,6 +1091,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         eqBands: state.eqBands,
         blockedAdsCount: state.blockedAdsCount,
         preferredCountryCode: state.preferredCountryCode,
+        offlineShuffle: state.offlineShuffle,
+        offlineRepeatMode: state.offlineRepeatMode,
       }),
     },
   ),
