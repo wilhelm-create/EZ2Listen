@@ -7,6 +7,7 @@ import {
   Clock,
   Heart,
   Pause,
+  Pin,
   Play,
   Radio,
   Search,
@@ -15,12 +16,14 @@ import {
   Sliders,
   Smartphone,
   Sparkles,
+  User,
   Volume2,
   VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
 import { useWebPlayerStore } from '../lib/web-store';
+import { useGoogleDriveSync } from '../lib/use-google-drive-sync';
 import { getCategoryById, type CategoryId } from '../lib/categories';
 import {
   parseWelcomePreset,
@@ -31,6 +34,7 @@ import { StationBrowser } from './StationBrowser';
 import { LikedSongsDrawer } from './LikedSongsDrawer';
 import { WebShareModal } from './WebShareModal';
 import { InstallAppModal, useInstallPwa } from './InstallAppModal';
+import { AccountSyncModal } from './AccountSyncModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -100,6 +104,7 @@ export function WebPlayerShell({
     dspActive,
     likedSongs,
     pinnedStationIds,
+    favoriteStations,
     volume,
     muted,
     activeEqPresetId,
@@ -132,7 +137,24 @@ export function WebPlayerShell({
   const [eqDrawerOpen, setEqDrawerOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
+
+  const {
+    configured: googleConfigured,
+    loadingSession,
+    user: syncUser,
+    syncStatus,
+    lastSyncedAtIso,
+    syncError,
+    authError,
+    clearAuthError,
+    signIn,
+    signOut,
+    syncNow,
+    exportBackupJson,
+    importBackupJson,
+  } = useGoogleDriveSync();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [remoteStations, setRemoteStations] = useState<Station[]>([]);
   const [artistMatch, setArtistMatch] = useState<ArtistSearchMatch | null>(null);
@@ -304,6 +326,11 @@ export function WebPlayerShell({
     return likedSongs.some((song) => song.canonicalKey === nowPlaying.canonicalKey);
   }, [likedSongs, nowPlaying]);
 
+  const isActiveStationPinned = useMemo(() => {
+    if (!activeStation) return false;
+    return pinnedStationIds.includes(activeStation.id);
+  }, [activeStation, pinnedStationIds]);
+
   const handlePlayStation = (station: Station): void => {
     void playStation(station);
   };
@@ -403,6 +430,43 @@ export function WebPlayerShell({
               <span>{likedSongs.length}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setAccountModalOpen(true)}
+              aria-label={syncUser ? `Account: ${syncUser.email}` : 'Sign in & Sync'}
+              title={syncUser ? `Synced with ${syncUser.email}` : 'Sign in & Sync'}
+              className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+            >
+              {syncUser ? (
+                <>
+                  {syncUser.picture ? (
+                    <img
+                      src={syncUser.picture}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="h-4 w-4 rounded-full object-cover"
+                    />
+                  ) : (
+                    <User className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+                  )}
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      syncStatus === 'syncing'
+                        ? 'animate-pulse bg-[#3b6df6]'
+                        : syncStatus === 'error'
+                          ? 'bg-rose-500'
+                          : 'bg-emerald-500'
+                    }`}
+                  />
+                </>
+              ) : (
+                <>
+                  <User className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
+                  <span className="hidden sm:inline">Sign in</span>
+                </>
+              )}
+            </button>
+
             {!isStandalone ? (
               <button
                 type="button"
@@ -483,6 +547,7 @@ export function WebPlayerShell({
           activeStationId={activeStation?.id ?? null}
           isPlaying={isPlaying}
           pinnedStationIds={pinnedStationIds}
+          favoriteStations={favoriteStations}
           onPlayStation={handlePlayStation}
           onTogglePlayPause={() => {
             void togglePlayPause();
@@ -560,6 +625,27 @@ export function WebPlayerShell({
               className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
             >
               <SkipForward className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!activeStation}
+              onClick={() => {
+                if (activeStation) togglePinStation(activeStation);
+              }}
+              aria-label={
+                isActiveStationPinned ? 'Remove station from favorites' : 'Save station to favorites'
+              }
+              title={
+                isActiveStationPinned ? 'Remove station from favorites' : 'Save station to favorites'
+              }
+              className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                isActiveStationPinned
+                  ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
+                  : 'text-slate-500 hover:bg-slate-900/5 hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400'
+              }`}
+            >
+              <Pin className={`h-4 w-4 ${isActiveStationPinned ? 'fill-current' : ''}`} />
             </button>
 
             <button
@@ -711,6 +797,26 @@ export function WebPlayerShell({
         isIos={isIos}
         installedJustNow={installedJustNow}
         onTriggerNativeInstall={triggerNativeInstall}
+      />
+
+      <AccountSyncModal
+        open={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+        configured={googleConfigured}
+        loadingSession={loadingSession}
+        user={syncUser}
+        syncStatus={syncStatus}
+        lastSyncedAtIso={lastSyncedAtIso}
+        syncError={syncError}
+        authError={authError}
+        pinnedCount={pinnedStationIds.length}
+        likedCount={likedSongs.length}
+        onSignIn={signIn}
+        onSignOut={signOut}
+        onSyncNow={syncNow}
+        onExportBackup={exportBackupJson}
+        onImportBackup={importBackupJson}
+        onDismissAuthError={clearAuthError}
       />
     </div>
   );

@@ -12,7 +12,6 @@ import {
   Headphones,
   Loader2,
   Music2,
-  Pause,
   Pin,
   Plane,
   Play,
@@ -58,9 +57,10 @@ export interface StationBrowserProps {
   activeStationId: string | null;
   isPlaying: boolean;
   pinnedStationIds: string[];
+  favoriteStations?: Station[];
   onPlayStation: (station: Station) => void;
   onTogglePlayPause: () => void;
-  onTogglePin: (stationId: string) => void;
+  onTogglePin: (station: Station) => void;
 }
 
 const CATEGORY_ICONS: Record<PrimaryCategoryId, React.ComponentType<{ className?: string }>> = {
@@ -452,6 +452,7 @@ export function StationBrowser({
   activeStationId,
   isPlaying,
   pinnedStationIds,
+  favoriteStations = [],
   onPlayStation,
   onTogglePlayPause,
   onTogglePin,
@@ -462,6 +463,27 @@ export function StationBrowser({
     if (!isOffline) return stations;
     return stations.filter((s) => s.providerId === 'soundscape');
   }, [stations, isOffline]);
+
+  const resolvedFavoriteStations = useMemo(() => {
+    if (pinnedStationIds.length === 0) return [];
+    const byId = new Map<string, Station>();
+    for (const s of favoriteStations) {
+      if (!isOffline || s.providerId === 'soundscape') {
+        byId.set(s.id, s);
+      }
+    }
+    for (const s of availableStations) {
+      byId.set(s.id, s);
+    }
+    const list: Station[] = [];
+    for (const id of pinnedStationIds) {
+      const resolved = byId.get(id);
+      if (resolved) {
+        list.push(resolved);
+      }
+    }
+    return list;
+  }, [pinnedStationIds, favoriteStations, availableStations, isOffline]);
 
   const categoriesWithStations = useMemo(
     () => getCategoriesWithStations(availableStations, pinnedSet),
@@ -572,26 +594,34 @@ export function StationBrowser({
   if (!isSearchMode && !hasOpenCategory) {
     return (
       <section aria-label="Radio Categories" className="space-y-8">
-        {/* Featured Live Strip — inspired by Apple Music Radio flagship stations */}
-        {featuredStations.length > 0 ? (
-          <div>
-            <h2 className="mb-3 px-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Featured Live
-            </h2>
-            <div className="grid gap-3.5 sm:grid-cols-3">
-              {featuredStations.map((station) => {
+        {/* User's Favorite / Pinned Radio Stations */}
+        {resolvedFavoriteStations.length > 0 ? (
+          <div aria-label="Your Favorite Stations">
+            <div className="mb-3 flex items-center justify-between px-1">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Your Favorite Stations
+              </h2>
+              <span className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                {resolvedFavoriteStations.length}{' '}
+                {resolvedFavoriteStations.length === 1 ? 'saved' : 'saved'}
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {resolvedFavoriteStations.map((station) => {
                 const isActive = activeStationId === station.id;
                 const isLivePlaying = isActive && isPlaying;
                 return (
-                  <button
+                  <article
                     key={station.id}
-                    type="button"
-                    onClick={() => handleStationClick(station)}
-                    className={`apple-glass-card group flex items-center justify-between gap-3 rounded-3xl p-3.5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${
+                    className={`apple-glass-card group flex items-center justify-between gap-2.5 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
                       isActive ? 'ring-2 ring-[#3b6df6]/45 dark:ring-sky-400/50' : ''
                     }`}
                   >
-                    <div className="flex min-w-0 items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleStationClick(station)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
+                    >
                       <StationArtworkTile
                         station={station}
                         isActive={isActive}
@@ -602,21 +632,91 @@ export function StationBrowser({
                           {station.name}
                         </p>
                         <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                          {formatStationSubtitle(station)}
+                          {isLivePlaying ? 'Playing now' : formatStationSubtitle(station)}
                         </p>
                       </div>
-                    </div>
+                    </button>
 
-                    <span
-                      className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
-                        isLivePlaying
-                          ? 'bg-[#3b6df6] text-white'
-                          : 'bg-slate-900/5 text-slate-700 group-hover:bg-[#3b6df6] group-hover:text-white dark:bg-white/10 dark:text-slate-200'
+                    <button
+                      type="button"
+                      onClick={() => onTogglePin(station)}
+                      aria-label={`Unpin ${station.name}`}
+                      title="Remove from favorites"
+                      className="shrink-0 rounded-xl bg-[#3b6df6]/12 p-2 text-[#3b6df6] transition hover:bg-rose-500/12 hover:text-rose-500 dark:bg-sky-400/15 dark:text-sky-400 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
+                    >
+                      <Pin className="h-4 w-4 fill-current" />
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Featured Live Strip — inspired by Apple Music Radio flagship stations */}
+        {featuredStations.length > 0 ? (
+          <div>
+            <h2 className="mb-3 px-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Featured Live
+            </h2>
+            <div className="grid gap-3.5 sm:grid-cols-3">
+              {featuredStations.map((station) => {
+                const isActive = activeStationId === station.id;
+                const isLivePlaying = isActive && isPlaying;
+                const isPinned = pinnedSet.has(station.id);
+                return (
+                  <div
+                    key={station.id}
+                    className={`apple-glass-card group flex items-center justify-between gap-2 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
+                      isActive ? 'ring-2 ring-[#3b6df6]/45 dark:ring-sky-400/50' : ''
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleStationClick(station)}
+                      className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <StationArtworkTile
+                          station={station}
+                          isActive={isActive}
+                          isPlaying={isPlaying}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {station.name}
+                          </p>
+                          <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                            {formatStationSubtitle(station)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          isLivePlaying
+                            ? 'bg-[#3b6df6] text-white'
+                            : 'bg-slate-900/5 text-slate-700 group-hover:bg-[#3b6df6] group-hover:text-white dark:bg-white/10 dark:text-slate-200'
+                        }`}
+                      >
+                        {isLivePlaying ? 'Live' : 'Listen'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onTogglePin(station)}
+                      aria-label={isPinned ? `Unpin ${station.name}` : `Pin ${station.name}`}
+                      title={isPinned ? 'Remove from favorites' : 'Save to favorites'}
+                      className={`shrink-0 rounded-xl p-2 transition ${
+                        isPinned
+                          ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
+                          : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
                       }`}
                     >
-                      {isLivePlaying ? 'Live' : 'Listen'}
-                    </span>
-                  </button>
+                      <Pin className={`h-4 w-4 ${isPinned ? 'fill-current' : ''}`} />
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -963,7 +1063,7 @@ export function StationBrowser({
 
                 <button
                   type="button"
-                  onClick={() => onTogglePin(station.id)}
+                  onClick={() => onTogglePin(station)}
                   aria-label={isPinned ? `Unpin ${station.name}` : `Pin ${station.name}`}
                   title={isPinned ? 'Unpin station' : 'Pin station'}
                   className={`shrink-0 rounded-xl p-2 transition ${
@@ -972,11 +1072,7 @@ export function StationBrowser({
                       : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
                   }`}
                 >
-                  {isActive && isPlaying ? (
-                    <Pause className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-                  ) : (
-                    <Pin className="h-4 w-4" />
-                  )}
+                  <Pin className={`h-4 w-4 ${isPinned ? 'fill-current' : ''}`} />
                 </button>
               </article>
             );

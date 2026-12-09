@@ -58,6 +58,7 @@ import sitemap from '../src/app/sitemap';
 import { EmbedPlayerWidget } from '../src/components/EmbedPlayerWidget';
 import { WebPlayerShell } from '../src/components/WebPlayerShell';
 import { sanitizeStayName } from '../src/lib/stay-params';
+import { useWebPlayerStore } from '../src/lib/web-store';
 
 const FORBIDDEN_ADDRESS_REGEX = /\b(Str\.|Strada|Sector|Bulevard|Bd\.|Bl\.|Sc\.|Ap\.)\b/i;
 const FORBIDDEN_PRICE_POINTS_REGEX = /(€\s*\d|\d+\s*€|\bEUR\b|\bPoints\b|\bPuncte\b|\bPoint Packs\b)/i;
@@ -82,6 +83,8 @@ describe('Privacy page legal & privacy compliance', () => {
     expect(text).toContain('ez2stay.com');
     expect(text).toContain('Open Source (Apache-2.0)');
     expect(text).toContain('Third-Party Public Streams & Notice');
+    expect(text).toContain('drive.appdata');
+    expect(text).toContain('ez2listen-profile-v1.json');
     expect(text).not.toMatch(/submit a verified ad-free stream/i);
 
     expect(text).not.toMatch(FORBIDDEN_ADDRESS_REGEX);
@@ -140,10 +143,10 @@ describe('Download page & redirects', () => {
     expect(text).toContain('Android');
 
     expect(html).toContain(
-      'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Setup-1.0.0-x64.exe',
+      'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Setup-1.1.0-x64.exe',
     );
     expect(html).toContain(
-      'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Portable-1.0.0-x64.exe',
+      'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/EZ2Listen-Portable-1.1.0-x64.exe',
     );
     expect(html).toContain(
       'https://github.com/wilhelm-create/EZ2Listen/releases/latest/download/SHA256SUMS.txt',
@@ -227,11 +230,13 @@ describe('EmbedPlayerWidget & ?stay= sanitization', () => {
 describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mobile Sleep Timer', () => {
   it('renders categories first, opens stations when clicking a category, supports ?stay=, Install App modal, mobile Sleep Timer, and SiteBrandFooter', () => {
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ stations: [] }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
+    globalThis.fetch = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ stations: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
     );
 
     try {
@@ -454,6 +459,130 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
     } finally {
       document.documentElement.classList.remove('dark');
       window.localStorage.removeItem('ez2listen-theme');
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('renders Favorite Stations on Home (including remote snapshots), Dock Pin button, and Account & Google Drive Sync modal', async () => {
+    useWebPlayerStore.setState({
+      pinnedStationIds: [],
+      favoriteStations: [],
+      likedSongs: [],
+      activeStation: null,
+      pinnedStationTimestamps: {},
+      deletedStationIds: {},
+      deletedSongKeys: {},
+    });
+
+    const remoteFavorite = {
+      id: 'radiobrowser:fav-remote-1',
+      providerId: 'radiobrowser' as const,
+      remoteId: 'fav-remote-1',
+      name: 'FIP Remote Favorite',
+      countryCode: 'FR',
+      adFreeTier: 'verified_zero_ads' as const,
+      tags: ['eclectic'],
+      streams: [
+        {
+          url: 'https://icecast.radiofrance.fr/fip-hifi.aac',
+          protocol: 'icecast' as const,
+          codec: 'AAC' as const,
+          bitrateKbps: 192,
+          label: 'AAC 192 kbps',
+        },
+      ],
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/auth/session')) {
+        return new Response(
+          JSON.stringify({
+            configured: true,
+            user: {
+              sub: 'sub-1',
+              email: 'alex@gmail.com',
+              name: 'Alex Radio',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/sync/drive')) {
+        return new Response(JSON.stringify({ fileId: null, profile: null }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ stations: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      const initialStations = [
+        ...getSoundscapeStations(),
+        ...getRadioParadiseStations(),
+        ...getCuratedZeroAdStations(),
+      ];
+
+      useWebPlayerStore.getState().togglePinStation(remoteFavorite);
+
+      render(
+        React.createElement(WebPlayerShell, {
+          initialStations,
+        }),
+      );
+
+      // Home screen shows Your Favorite Stations with remote snapshot
+      expect(screen.getByLabelText('Your Favorite Stations')).toBeTruthy();
+      expect(screen.getByText('FIP Remote Favorite')).toBeTruthy();
+
+      // Unpinning from Home Favorite section removes it
+      fireEvent.click(screen.getByRole('button', { name: 'Unpin FIP Remote Favorite' }));
+      expect(screen.queryByLabelText('Your Favorite Stations')).toBeNull();
+
+      // Playing a Featured station and pinning from the Player Dock saves it to favorites
+      const swissJazzListenBtn = screen.getByRole('button', { name: /Radio Swiss Jazz.*Listen/i });
+      fireEvent.click(swissJazzListenBtn);
+
+      const dockPinBtn = screen.getByRole('button', { name: 'Save station to favorites' });
+      fireEvent.click(dockPinBtn);
+      expect(useWebPlayerStore.getState().pinnedStationIds).toContain(
+        useWebPlayerStore.getState().activeStation?.id,
+      );
+
+      // Account modal opens and shows signed-in Google user + Sync Now + Sign out + JSON backup
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Account: alex@gmail.com' })).toBeTruthy();
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Account: alex@gmail.com' }));
+      expect(screen.getByRole('dialog', { name: 'Account & Google Drive Sync' })).toBeTruthy();
+      expect(screen.getByText('Alex Radio')).toBeTruthy();
+      expect(screen.getByText('alex@gmail.com')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Sync Now' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Export Backup (.json)' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Import Backup (.json)' })).toBeTruthy();
+
+      // Clicking Sign out returns to signed-out view with "Continue with Google"
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeTruthy();
+      });
+    } finally {
+      useWebPlayerStore.setState({
+        pinnedStationIds: [],
+        favoriteStations: [],
+        likedSongs: [],
+        activeStation: null,
+        pinnedStationTimestamps: {},
+        deletedStationIds: {},
+        deletedSongKeys: {},
+      });
       globalThis.fetch = originalFetch;
     }
   });

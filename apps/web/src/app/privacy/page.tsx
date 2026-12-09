@@ -46,13 +46,22 @@ export default function PrivacyPage(): React.ReactElement {
             <div className="rounded-2xl border border-slate-900/10 bg-white/70 p-6 dark:border-white/10 dark:bg-slate-900/60">
               <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-white">
                 <Lock className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-                <span>Local-First Storage &amp; Zero Tracking</span>
+                <span>Local-First Storage &amp; Optional Google Drive Sync</span>
               </h2>
               <p className="mt-2 text-slate-600 dark:text-slate-300">
-                EZ2Listen requires no user account and runs with zero third-party advertising trackers. Your liked
-                songs, pinned stations, volume level, and equalizer preferences are stored exclusively in your
-                browser&apos;s <code className="font-semibold text-[#3b6df6] dark:text-sky-400">localStorage</code> (or locally on disk
-                in the Windows 11 desktop application).
+                EZ2Listen requires no user account and runs with zero third-party advertising trackers. By default,
+                your liked songs, pinned stations, volume level, and equalizer preferences are stored exclusively in
+                your browser&apos;s <code className="font-semibold text-[#3b6df6] dark:text-sky-400">localStorage</code> (or
+                locally on disk in the Windows 11 desktop application).
+              </p>
+              <p className="mt-2 text-slate-600 dark:text-slate-300">
+                If you optionally choose to sign in with Google to sync favorites across devices, EZ2Listen requests
+                only your basic profile (<code className="font-semibold text-[#3b6df6] dark:text-sky-400">openid email profile</code>)
+                and Google Drive&apos;s private hidden app folder (<code className="font-semibold text-[#3b6df6] dark:text-sky-400">drive.appdata</code>)
+                to store a single <code className="font-semibold text-[#3b6df6] dark:text-sky-400">ez2listen-profile-v1.json</code> file
+                inside your own Google Drive. EZ2Listen cannot access any other files in your Google Drive, stores
+                zero user profiles or favorites in any server database, and keeps your OAuth session in an encrypted{' '}
+                <code className="font-semibold text-[#3b6df6] dark:text-sky-400">HttpOnly</code> cookie.
               </p>
               <p className="mt-2 text-slate-500 dark:text-slate-400">
                 When you play a third-party radio stream, your browser connects directly to that broadcaster&apos;s

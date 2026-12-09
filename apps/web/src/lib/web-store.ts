@@ -17,6 +17,12 @@ import {
   type Station,
 } from '@ez2listen/core';
 import { getWebAudioEngine } from './web-audio-engine';
+import {
+  CLOUD_SYNC_SCHEMA_VERSION,
+  MAX_FAVORITE_STATIONS,
+  MAX_TOMBSTONES,
+  type CloudSyncProfile,
+} from './cloud-sync-schema';
 
 export interface LoadStationsParams {
   provider?: ProviderId;
@@ -40,6 +46,11 @@ export interface WebPlayerState {
   blockedAdsCount: number;
   likedSongs: LikedSong[];
   pinnedStationIds: string[];
+  favoriteStations: Station[];
+  pinnedStationTimestamps: Record<string, string>;
+  deletedStationIds: Record<string, string>;
+  deletedSongKeys: Record<string, string>;
+  profileUpdatedAtIso: string;
   volume: number;
   muted: boolean;
   strictAdFreeOnly: boolean;
@@ -60,7 +71,7 @@ export interface WebPlayerState {
   triggerManualAdSkip: () => void;
   restoreFromAdShield: () => void;
   toggleLikeSong: (track?: NowPlayingTrack | null) => void;
-  togglePinStation: (stationId: string) => void;
+  togglePinStation: (stationOrId: string | Station) => void;
   setVolume: (v: number) => void;
   toggleMute: () => void;
   setStrictAdFreeOnly: (v: boolean) => void;
@@ -71,6 +82,8 @@ export interface WebPlayerState {
   playPreviewTrack: (song: LikedSong | NowPlayingTrack) => Promise<void>;
   stopPreviewTrack: () => void;
   refreshNowPlaying: () => Promise<NowPlayingApiResponse | null>;
+  exportSyncProfile: () => CloudSyncProfile;
+  applySyncedProfile: (profile: CloudSyncProfile) => void;
 }
 
 const STORAGE_KEY = 'ez2listen-web-v1';
@@ -138,6 +151,30 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+function pruneTimestampRecord(
+  record: Readonly<Record<string, string>>,
+  maxEntries: number,
+): Record<string, string> {
+  const entries = Object.entries(record);
+  if (entries.length <= maxEntries) {
+    return { ...record };
+  }
+  entries.sort((a, b) => (Date.parse(b[1]) || 0) - (Date.parse(a[1]) || 0));
+  return Object.fromEntries(entries.slice(0, maxEntries));
+}
+
+function readPersistedTheme(): 'light' | 'dark' | undefined {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
+    return undefined;
+  }
+  try {
+    const val = window.localStorage.getItem('ez2listen-theme');
+    return val === 'dark' || val === 'light' ? val : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function clearNowPlayingPoll(): void {
   if (nowPlayingPollTimer !== null) {
     clearInterval(nowPlayingPollTimer);
@@ -197,6 +234,11 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         blockedAdsCount: 0,
         likedSongs: [],
         pinnedStationIds: [],
+        favoriteStations: [],
+        pinnedStationTimestamps: {},
+        deletedStationIds: {},
+        deletedSongKeys: {},
+        profileUpdatedAtIso: '1970-01-01T00:00:00.000Z',
         volume: 0.85,
         muted: false,
         strictAdFreeOnly: true,
@@ -364,37 +406,93 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         toggleLikeSong: (track?: NowPlayingTrack | null): void => {
           const target = track ?? get().nowPlaying;
           if (!target) return;
+          const nowIso = new Date().toISOString();
 
           set((prev) => {
             const exists = prev.likedSongs.some(
               (item) => item.canonicalKey === target.canonicalKey,
             );
             if (exists) {
+              const nextDeleted = pruneTimestampRecord(
+                { ...prev.deletedSongKeys, [target.canonicalKey]: nowIso },
+                MAX_TOMBSTONES,
+              );
               return {
                 likedSongs: prev.likedSongs.filter(
                   (item) => item.canonicalKey !== target.canonicalKey,
                 ),
+                deletedSongKeys: nextDeleted,
+                profileUpdatedAtIso: nowIso,
               };
             }
             const nextSong: LikedSong = {
               ...target,
-              likedAtIso: new Date().toISOString(),
+              likedAtIso: nowIso,
               userTags: [],
             };
+            const nextDeleted = { ...prev.deletedSongKeys };
+            delete nextDeleted[target.canonicalKey];
+            delete nextDeleted[target.canonicalKey.trim().toLowerCase()];
             return {
               likedSongs: dedupeLikedSongs([nextSong, ...prev.likedSongs]),
+              deletedSongKeys: nextDeleted,
+              profileUpdatedAtIso: nowIso,
             };
           });
         },
 
-        togglePinStation: (stationId: string): void => {
+        togglePinStation: (stationOrId: string | Station): void => {
+          const stationId = typeof stationOrId === 'string' ? stationOrId : stationOrId.id;
           if (!stationId) return;
+          const nowIso = new Date().toISOString();
+
           set((prev) => {
             const exists = prev.pinnedStationIds.includes(stationId);
+            if (exists) {
+              const nextPinnedTimestamps = { ...prev.pinnedStationTimestamps };
+              delete nextPinnedTimestamps[stationId];
+              const nextDeleted = pruneTimestampRecord(
+                { ...prev.deletedStationIds, [stationId]: nowIso },
+                MAX_TOMBSTONES,
+              );
+              return {
+                pinnedStationIds: prev.pinnedStationIds.filter((id) => id !== stationId),
+                favoriteStations: prev.favoriteStations.filter((s) => s.id !== stationId),
+                pinnedStationTimestamps: nextPinnedTimestamps,
+                deletedStationIds: nextDeleted,
+                profileUpdatedAtIso: nowIso,
+              };
+            }
+
+            const resolvedSnapshot =
+              typeof stationOrId !== 'string'
+                ? stationOrId
+                : prev.stations.find((s) => s.id === stationId) ??
+                  prev.favoriteStations.find((s) => s.id === stationId) ??
+                  (prev.activeStation?.id === stationId ? prev.activeStation : null);
+
+            const nextFavoriteStations = resolvedSnapshot
+              ? [
+                  resolvedSnapshot,
+                  ...prev.favoriteStations.filter((s) => s.id !== stationId),
+                ].slice(0, MAX_FAVORITE_STATIONS)
+              : prev.favoriteStations;
+
+            const nextDeleted = { ...prev.deletedStationIds };
+            delete nextDeleted[stationId];
+
             return {
-              pinnedStationIds: exists
-                ? prev.pinnedStationIds.filter((id) => id !== stationId)
-                : [...prev.pinnedStationIds, stationId],
+              pinnedStationIds: [...prev.pinnedStationIds, stationId].slice(
+                0,
+                MAX_FAVORITE_STATIONS,
+              ),
+              favoriteStations: nextFavoriteStations,
+              pinnedStationTimestamps: pruneTimestampRecord(
+                { ...prev.pinnedStationTimestamps, [stationId]: nowIso },
+                MAX_TOMBSTONES,
+              ),
+              deletedStationIds: nextDeleted,
+              profileUpdatedAtIso: nowIso,
             };
           });
         },
@@ -402,21 +500,34 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         setVolume: (v: number): void => {
           const clamped = clamp(v, 0, 1);
           getWebAudioEngine().setVolume(clamped);
-          set({ volume: clamped, muted: clamped === 0 ? true : get().muted });
+          set({
+            volume: clamped,
+            muted: clamped === 0 ? true : get().muted,
+            profileUpdatedAtIso: new Date().toISOString(),
+          });
         },
 
         toggleMute: (): void => {
           const nextMuted = !get().muted;
           getWebAudioEngine().setMuted(nextMuted);
-          set({ muted: nextMuted });
+          set({
+            muted: nextMuted,
+            profileUpdatedAtIso: new Date().toISOString(),
+          });
         },
 
         setStrictAdFreeOnly: (v: boolean): void => {
-          set({ strictAdFreeOnly: v });
+          set({
+            strictAdFreeOnly: v,
+            profileUpdatedAtIso: new Date().toISOString(),
+          });
         },
 
         setAdShieldMode: (mode: AdShieldMode): void => {
-          set({ adShieldMode: mode });
+          set({
+            adShieldMode: mode,
+            profileUpdatedAtIso: new Date().toISOString(),
+          });
         },
 
         setEqPreset: (id: string): void => {
@@ -427,6 +538,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           set({
             activeEqPresetId: preset.id,
             eqBands: bands,
+            profileUpdatedAtIso: new Date().toISOString(),
           });
         },
 
@@ -439,6 +551,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           set({
             activeEqPresetId: 'custom',
             eqBands: nextBands,
+            profileUpdatedAtIso: new Date().toISOString(),
           });
         },
 
@@ -538,6 +651,88 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             return null;
           }
         },
+
+        exportSyncProfile: (): CloudSyncProfile => {
+          const state = get();
+          const stationMap = new Map<string, Station>();
+          for (const s of state.stations) {
+            stationMap.set(s.id, s);
+          }
+          if (state.activeStation) {
+            stationMap.set(state.activeStation.id, state.activeStation);
+          }
+          for (const s of state.favoriteStations) {
+            stationMap.set(s.id, s);
+          }
+
+          const favoriteStations: Station[] = [];
+          for (const id of state.pinnedStationIds) {
+            const snap = stationMap.get(id);
+            if (snap) {
+              favoriteStations.push(snap);
+            }
+          }
+
+          return {
+            version: CLOUD_SYNC_SCHEMA_VERSION,
+            updatedAtIso: state.profileUpdatedAtIso || '1970-01-01T00:00:00.000Z',
+            pinnedStationIds: [...state.pinnedStationIds],
+            favoriteStations,
+            pinnedStationTimestamps: { ...state.pinnedStationTimestamps },
+            deletedStationIds: { ...state.deletedStationIds },
+            likedSongs: dedupeLikedSongs([...state.likedSongs]),
+            deletedSongKeys: { ...state.deletedSongKeys },
+            preferences: {
+              volume: state.volume,
+              muted: state.muted,
+              strictAdFreeOnly: state.strictAdFreeOnly,
+              adShieldMode: state.adShieldMode,
+              activeEqPresetId: state.activeEqPresetId,
+              eqBands: state.eqBands.map((b) => ({ ...b })),
+              theme: readPersistedTheme(),
+            },
+          };
+        },
+
+        applySyncedProfile: (profile: CloudSyncProfile): void => {
+          const eqBands =
+            profile.preferences.eqBands.length > 0
+              ? profile.preferences.eqBands.map((b) => ({ ...b }))
+              : getDefaultFlatBands();
+          const preset = BUILTIN_EQ_PRESETS.find(
+            (p) => p.id === profile.preferences.activeEqPresetId,
+          );
+          const engine = getWebAudioEngine();
+          engine.setVolume(profile.preferences.volume);
+          engine.setMuted(profile.preferences.muted);
+          engine.setEqBands(eqBands, preset?.preampDb ?? 0);
+
+          if (profile.preferences.theme && typeof document !== 'undefined') {
+            const isDark = profile.preferences.theme === 'dark';
+            document.documentElement.classList.toggle('dark', isDark);
+            try {
+              window.localStorage.setItem('ez2listen-theme', profile.preferences.theme);
+            } catch {
+              // Ignore storage quota errors
+            }
+          }
+
+          set({
+            likedSongs: dedupeLikedSongs([...profile.likedSongs]),
+            pinnedStationIds: [...profile.pinnedStationIds],
+            favoriteStations: [...profile.favoriteStations],
+            pinnedStationTimestamps: { ...profile.pinnedStationTimestamps },
+            deletedStationIds: { ...profile.deletedStationIds },
+            deletedSongKeys: { ...profile.deletedSongKeys },
+            profileUpdatedAtIso: profile.updatedAtIso,
+            volume: profile.preferences.volume,
+            muted: profile.preferences.muted,
+            strictAdFreeOnly: profile.preferences.strictAdFreeOnly,
+            adShieldMode: profile.preferences.adShieldMode,
+            activeEqPresetId: profile.preferences.activeEqPresetId,
+            eqBands,
+          });
+        },
       };
     },
     {
@@ -546,6 +741,11 @@ export const useWebPlayerStore = create<WebPlayerState>()(
       partialize: (state) => ({
         likedSongs: state.likedSongs,
         pinnedStationIds: state.pinnedStationIds,
+        favoriteStations: state.favoriteStations,
+        pinnedStationTimestamps: state.pinnedStationTimestamps,
+        deletedStationIds: state.deletedStationIds,
+        deletedSongKeys: state.deletedSongKeys,
+        profileUpdatedAtIso: state.profileUpdatedAtIso,
         volume: state.volume,
         muted: state.muted,
         strictAdFreeOnly: state.strictAdFreeOnly,
