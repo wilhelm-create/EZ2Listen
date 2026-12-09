@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+.next
+**/.next
+apps/desktop/dist
+apps/desktop/out
+dist
+out
+coverage
+playwright-report
+test-results
+.git
+.env*
+*.tsbuildinfo
