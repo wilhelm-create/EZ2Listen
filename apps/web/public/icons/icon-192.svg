@@ -1,24 +1,106 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" role="img" aria-label="EZ2Listen 192">
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 512 512" role="img" aria-label="EZ2Listen 192">
   <defs>
-    <linearGradient id="ez2-bg-192" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#090D16" />
-      <stop offset="55%" stop-color="#0F172A" />
-      <stop offset="100%" stop-color="#1E3A8A" />
+    <clipPath id="ez2-i192-squircle-clip">
+      <rect width="512" height="512" rx="116" />
+    </clipPath>
+    <clipPath id="ez2-i192-inner-clip">
+      <rect x="20" y="20" width="472" height="472" rx="98" />
+    </clipPath>
+
+    <linearGradient id="ez2-i192-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1020" />
+      <stop offset="52%" stop-color="#0f162e" />
+      <stop offset="100%" stop-color="#141b36" />
     </linearGradient>
-    <linearGradient id="ez2-wave-192" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#93C5FD" />
-      <stop offset="100%" stop-color="#3B82F6" />
+
+    <radialGradient id="ez2-i192-aura-sky" cx="18%" cy="18%" r="60%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="ez2-i192-aura-iris" cx="42%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.36" />
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="ez2-i192-aura-orchid" cx="76%" cy="28%" r="56%">
+      <stop offset="0%" stop-color="#a855f7" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="ez2-i192-aura-rose" cx="82%" cy="84%" r="60%">
+      <stop offset="0%" stop-color="#ec4899" stop-opacity="0.30" />
+      <stop offset="100%" stop-color="#ec4899" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="ez2-i192-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.44" />
+      <stop offset="50%" stop-color="#818cf8" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#f472b6" stop-opacity="0.30" />
+    </linearGradient>
+
+    <radialGradient id="ez2-i192-halo-fill" cx="50%" cy="45%" r="52%">
+      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.22" />
+      <stop offset="72%" stop-color="#38bdf8" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0.04" />
+    </radialGradient>
+    <linearGradient id="ez2-i192-halo-stroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.48" />
+      <stop offset="50%" stop-color="#818cf8" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#f472b6" stop-opacity="0.42" />
+    </linearGradient>
+
+    <linearGradient id="ez2-i192-wave-1" x1="0%" y1="25%" x2="100%" y2="75%">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="100%" stop-color="#818cf8" />
+    </linearGradient>
+    <linearGradient id="ez2-i192-wave-2" x1="0%" y1="75%" x2="100%" y2="25%">
+      <stop offset="0%" stop-color="#818cf8" />
+      <stop offset="100%" stop-color="#c084fc" />
+    </linearGradient>
+    <linearGradient id="ez2-i192-wave-3" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#c084fc" />
+      <stop offset="100%" stop-color="#f472b6" />
+    </linearGradient>
+
+    <linearGradient id="ez2-i192-edge" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.25" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#fbcfe8" stop-opacity="0.35" />
+    </linearGradient>
+
+    <linearGradient id="ez2-i192-bars" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="52%" stop-color="#bae6fd" />
+      <stop offset="100%" stop-color="#c084fc" />
     </linearGradient>
   </defs>
-  <rect width="192" height="192" rx="42" fill="url(#ez2-bg-192)" />
-  <rect x="10" y="10" width="172" height="172" rx="34" fill="none" stroke="#60A5FA" stroke-opacity="0.24" stroke-width="2" />
-  <circle cx="96" cy="96" r="63" fill="#1E3A8A" fill-opacity="0.24" stroke="#3B82F6" stroke-opacity="0.35" stroke-width="1.5" />
-  <g fill="url(#ez2-wave-192)">
-    <rect x="51" y="81" width="9" height="30" rx="4.5" />
-    <rect x="69" y="61" width="9" height="70" rx="4.5" />
-    <rect x="87" y="48" width="9" height="96" rx="4.5" />
-    <rect x="105" y="66" width="9" height="60" rx="4.5" />
-    <rect x="123" y="55" width="9" height="82" rx="4.5" />
-    <rect x="141" y="80" width="9" height="32" rx="4.5" />
+
+  <g clip-path="url(#ez2-i192-squircle-clip)">
+    <rect width="512" height="512" rx="116" fill="url(#ez2-i192-bg)" />
+    <rect width="512" height="512" fill="url(#ez2-i192-aura-sky)" />
+    <rect width="512" height="512" fill="url(#ez2-i192-aura-iris)" />
+    <rect width="512" height="512" fill="url(#ez2-i192-aura-orchid)" />
+    <rect width="512" height="512" fill="url(#ez2-i192-aura-rose)" />
   </g>
+
+  <circle cx="256" cy="256" r="158" fill="url(#ez2-i192-halo-fill)" stroke="url(#ez2-i192-halo-stroke)" stroke-width="2.5" />
+
+  <g clip-path="url(#ez2-i192-inner-clip)">
+    <path d="M 16 250 C 110 140, 200 145, 256 232 C 312 319, 400 318, 496 208 L 496 258 C 400 368, 306 364, 250 278 C 194 192, 112 192, 16 300 Z" fill="url(#ez2-i192-wave-1)" fill-opacity="0.78" />
+    <path d="M 16 250 C 110 140, 200 145, 256 232 C 312 319, 400 318, 496 208" fill="none" stroke="url(#ez2-i192-edge)" stroke-width="2.2" stroke-linecap="round" />
+
+    <path d="M 16 204 C 118 326, 206 328, 262 242 C 318 156, 404 158, 496 258 L 496 312 C 402 214, 322 212, 266 296 C 210 380, 114 382, 16 256 Z" fill="url(#ez2-i192-wave-2)" fill-opacity="0.74" />
+    <path d="M 16 204 C 118 326, 206 328, 262 242 C 318 156, 404 158, 496 258" fill="none" stroke="url(#ez2-i192-edge)" stroke-width="2.2" stroke-linecap="round" />
+
+    <path d="M 16 294 C 102 296, 174 202, 256 202 C 338 202, 410 296, 496 286 L 496 332 C 408 342, 334 252, 256 252 C 178 252, 104 344, 16 340 Z" fill="url(#ez2-i192-wave-3)" fill-opacity="0.82" />
+    <path d="M 16 294 C 102 296, 174 202, 256 202 C 338 202, 410 296, 496 286" fill="none" stroke="url(#ez2-i192-edge)" stroke-width="2.2" stroke-linecap="round" />
+  </g>
+
+  <g fill="url(#ez2-i192-bars)" fill-opacity="0.92" stroke="#ffffff" stroke-opacity="0.72" stroke-width="2">
+    <rect x="146" y="218" width="28" height="76" rx="14" />
+    <rect x="194" y="176" width="28" height="160" rx="14" />
+    <rect x="242" y="144" width="28" height="224" rx="14" />
+    <rect x="290" y="184" width="28" height="144" rx="14" />
+    <rect x="338" y="210" width="28" height="92" rx="14" />
+  </g>
+
+  <rect x="20" y="20" width="472" height="472" rx="98" fill="none" stroke="url(#ez2-i192-rim)" stroke-width="3" />
 </svg>

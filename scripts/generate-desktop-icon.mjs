@@ -67,7 +67,14 @@ function encodePngRgba(width, height, rgba) {
   ]);
 }
 
-function wrapPngAsIco(pngBuffer) {
+export function wrapPngAsIco(pngBuffer) {
+  let width = 256;
+  let height = 256;
+  if (pngBuffer.length >= 24 && pngBuffer.subarray(12, 16).toString('ascii') === 'IHDR') {
+    width = pngBuffer.readUInt32BE(16);
+    height = pngBuffer.readUInt32BE(20);
+  }
+
   // ICONDIR (6 bytes)
   const iconDir = Buffer.alloc(6);
   iconDir.writeUInt16LE(0, 0); // reserved
@@ -76,8 +83,8 @@ function wrapPngAsIco(pngBuffer) {
 
   // ICONDIRENTRY (16 bytes)
   const entry = Buffer.alloc(16);
-  entry[0] = 0; // width = 0 means 256px
-  entry[1] = 0; // height = 0 means 256px
+  entry[0] = width >= 256 ? 0 : width; // width = 0 means 256px
+  entry[1] = height >= 256 ? 0 : height; // height = 0 means 256px
   entry[2] = 0; // color palette count
   entry[3] = 0; // reserved
   entry.writeUInt16LE(1, 4); // color planes
@@ -202,15 +209,21 @@ function renderIconPixels() {
   return rgba;
 }
 
-mkdirSync(buildDir, { recursive: true });
-const rgba = renderIconPixels();
-const pngBuffer = encodePngRgba(SIZE, SIZE, rgba);
-const icoBuffer = wrapPngAsIco(pngBuffer);
+const isMain =
+  Boolean(process.argv[1]) &&
+  resolve(process.argv[1]).toLowerCase() === __filename.toLowerCase();
 
-const pngPath = resolve(buildDir, 'icon.png');
-const icoPath = resolve(buildDir, 'icon.ico');
-writeFileSync(pngPath, pngBuffer);
-writeFileSync(icoPath, icoBuffer);
+if (isMain) {
+  mkdirSync(buildDir, { recursive: true });
+  const rgba = renderIconPixels();
+  const pngBuffer = encodePngRgba(SIZE, SIZE, rgba);
+  const icoBuffer = wrapPngAsIco(pngBuffer);
 
-console.log(`Generated ${pngPath} (${pngBuffer.length} bytes)`);
-console.log(`Generated ${icoPath} (${icoBuffer.length} bytes)`);
+  const pngPath = resolve(buildDir, 'icon.png');
+  const icoPath = resolve(buildDir, 'icon.ico');
+  writeFileSync(pngPath, pngBuffer);
+  writeFileSync(icoPath, icoBuffer);
+
+  console.log(`Generated ${pngPath} (${pngBuffer.length} bytes)`);
+  console.log(`Generated ${icoPath} (${icoBuffer.length} bytes)`);
+}

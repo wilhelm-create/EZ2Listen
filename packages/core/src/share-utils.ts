@@ -159,23 +159,48 @@ export function renderShareCardToCanvas(
     return canvas.toDataURL('image/png');
   }
 
-  const primary = payload.station?.accentPrimary ?? '#3B82F6';
-  const secondary = payload.station?.accentSecondary ?? '#0F172A';
+  const primary = payload.station?.accentPrimary ?? '#3b6df6';
+  const secondary = payload.station?.accentSecondary ?? '#0b1020';
 
   const bgGradient = ctx.createLinearGradient(0, 0, size, size);
-  bgGradient.addColorStop(0, secondary);
-  bgGradient.addColorStop(0.55, '#0F172A');
+  bgGradient.addColorStop(0, '#0b1020');
+  bgGradient.addColorStop(0.32, secondary);
+  bgGradient.addColorStop(0.68, '#1e1b4b');
   bgGradient.addColorStop(1, primary);
   ctx.fillStyle = bgGradient;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle glass card container
+  if (typeof ctx.createRadialGradient === 'function') {
+    const skyWash = ctx.createRadialGradient(size * 0.16, size * 0.18, 24, size * 0.16, size * 0.18, size * 0.56);
+    skyWash.addColorStop(0, 'rgba(59, 109, 246, 0.36)');
+    skyWash.addColorStop(1, 'rgba(59, 109, 246, 0)');
+    ctx.fillStyle = skyWash;
+    ctx.fillRect(0, 0, size, size);
+
+    const lavenderWash = ctx.createRadialGradient(size * 0.84, size * 0.2, 24, size * 0.84, size * 0.2, size * 0.54);
+    lavenderWash.addColorStop(0, 'rgba(139, 92, 246, 0.34)');
+    lavenderWash.addColorStop(1, 'rgba(139, 92, 246, 0)');
+    ctx.fillStyle = lavenderWash;
+    ctx.fillRect(0, 0, size, size);
+
+    const roseWash = ctx.createRadialGradient(size * 0.54, size * 0.88, 24, size * 0.54, size * 0.88, size * 0.52);
+    roseWash.addColorStop(0, 'rgba(236, 72, 153, 0.26)');
+    roseWash.addColorStop(1, 'rgba(236, 72, 153, 0)');
+    ctx.fillStyle = roseWash;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  // Subtle frosted glass card container with intertwined sky-lavender-rose border
   ctx.save();
   drawRoundedRect(ctx, 72, 72, size - 144, size - 144, 40);
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+  ctx.fillStyle = 'rgba(11, 16, 32, 0.74)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-  ctx.lineWidth = 2;
+  const cardBorderGrad = ctx.createLinearGradient(72, 72, size - 72, size - 72);
+  cardBorderGrad.addColorStop(0, 'rgba(59, 109, 246, 0.45)');
+  cardBorderGrad.addColorStop(0.5, 'rgba(139, 92, 246, 0.42)');
+  cardBorderGrad.addColorStop(1, 'rgba(236, 72, 153, 0.38)');
+  ctx.strokeStyle = cardBorderGrad;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
   ctx.restore();
 

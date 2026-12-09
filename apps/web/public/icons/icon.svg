@@ -1,24 +1,241 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="EZ2Listen">
+  <style>
+    :root {
+      --ez-bg-1: #f6f8fd;
+      --ez-bg-2: #eef2ff;
+      --ez-bg-3: #f5efff;
+      --ez-aura-sky: #bae6fd;
+      --ez-aura-sky-op: 0.72;
+      --ez-aura-iris: #c7d2fe;
+      --ez-aura-iris-op: 0.62;
+      --ez-aura-orchid: #e9d5ff;
+      --ez-aura-orchid-op: 0.68;
+      --ez-aura-rose: #fbcfe8;
+      --ez-aura-rose-op: 0.74;
+      --ez-rim-1: #ffffff;
+      --ez-rim-1-op: 0.95;
+      --ez-rim-2: #e0e7ff;
+      --ez-rim-2-op: 0.58;
+      --ez-rim-3: #c7d2fe;
+      --ez-rim-3-op: 0.72;
+      --ez-halo-f1: #ffffff;
+      --ez-halo-f1-op: 0.65;
+      --ez-halo-f2: #e0e7ff;
+      --ez-halo-f2-op: 0.24;
+      --ez-halo-f3: #c7d2fe;
+      --ez-halo-f3-op: 0.10;
+      --ez-halo-s1: #ffffff;
+      --ez-halo-s1-op: 0.92;
+      --ez-halo-s2: #818cf8;
+      --ez-halo-s2-op: 0.34;
+      --ez-halo-s3: #f472b6;
+      --ez-halo-s3-op: 0.30;
+      --ez-wave-1-op: 0.72;
+      --ez-wave-2-op: 0.68;
+      --ez-wave-3-op: 0.74;
+      --ez-edge-1: #ffffff;
+      --ez-edge-1-op: 0.35;
+      --ez-edge-2: #ffffff;
+      --ez-edge-2-op: 0.92;
+      --ez-edge-3: #ffffff;
+      --ez-edge-3-op: 0.45;
+      --ez-bar-1: #3b6df6;
+      --ez-bar-2: #6366f1;
+      --ez-bar-3: #a855f7;
+      --ez-bar-op: 0.90;
+      --ez-bar-stroke-op: 0.80;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --ez-bg-1: #f6f8fd;
+        --ez-bg-2: #eef2ff;
+        --ez-bg-3: #f5efff;
+      }
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ez-bg-1: #0b1020;
+        --ez-bg-2: #0f162e;
+        --ez-bg-3: #141b36;
+        --ez-aura-sky: #38bdf8;
+        --ez-aura-sky-op: 0.34;
+        --ez-aura-iris: #6366f1;
+        --ez-aura-iris-op: 0.36;
+        --ez-aura-orchid: #a855f7;
+        --ez-aura-orchid-op: 0.34;
+        --ez-aura-rose: #ec4899;
+        --ez-aura-rose-op: 0.30;
+        --ez-rim-1: #bae6fd;
+        --ez-rim-1-op: 0.44;
+        --ez-rim-2: #818cf8;
+        --ez-rim-2-op: 0.22;
+        --ez-rim-3: #f472b6;
+        --ez-rim-3-op: 0.30;
+        --ez-halo-f1: #6366f1;
+        --ez-halo-f1-op: 0.22;
+        --ez-halo-f2: #38bdf8;
+        --ez-halo-f2-op: 0.10;
+        --ez-halo-f3: #a855f7;
+        --ez-halo-f3-op: 0.04;
+        --ez-halo-s1: #7dd3fc;
+        --ez-halo-s1-op: 0.48;
+        --ez-halo-s2: #818cf8;
+        --ez-halo-s2-op: 0.34;
+        --ez-halo-s3: #f472b6;
+        --ez-halo-s3-op: 0.42;
+        --ez-wave-1-op: 0.78;
+        --ez-wave-2-op: 0.74;
+        --ez-wave-3-op: 0.82;
+        --ez-edge-1: #e0f2fe;
+        --ez-edge-1-op: 0.25;
+        --ez-edge-2: #ffffff;
+        --ez-edge-2-op: 0.72;
+        --ez-edge-3: #fbcfe8;
+        --ez-edge-3-op: 0.35;
+        --ez-bar-1: #ffffff;
+        --ez-bar-2: #bae6fd;
+        --ez-bar-3: #c084fc;
+        --ez-bar-op: 0.92;
+        --ez-bar-stroke-op: 0.72;
+      }
+    }
+
+    .ez-bg-1 { stop-color: var(--ez-bg-1); }
+    .ez-bg-2 { stop-color: var(--ez-bg-2); }
+    .ez-bg-3 { stop-color: var(--ez-bg-3); }
+    .ez-aura-sky-on { stop-color: var(--ez-aura-sky); stop-opacity: var(--ez-aura-sky-op); }
+    .ez-aura-sky-off { stop-color: var(--ez-aura-sky); stop-opacity: 0; }
+    .ez-aura-iris-on { stop-color: var(--ez-aura-iris); stop-opacity: var(--ez-aura-iris-op); }
+    .ez-aura-iris-off { stop-color: var(--ez-aura-iris); stop-opacity: 0; }
+    .ez-aura-orchid-on { stop-color: var(--ez-aura-orchid); stop-opacity: var(--ez-aura-orchid-op); }
+    .ez-aura-orchid-off { stop-color: var(--ez-aura-orchid); stop-opacity: 0; }
+    .ez-aura-rose-on { stop-color: var(--ez-aura-rose); stop-opacity: var(--ez-aura-rose-op); }
+    .ez-aura-rose-off { stop-color: var(--ez-aura-rose); stop-opacity: 0; }
+    .ez-rim-1 { stop-color: var(--ez-rim-1); stop-opacity: var(--ez-rim-1-op); }
+    .ez-rim-2 { stop-color: var(--ez-rim-2); stop-opacity: var(--ez-rim-2-op); }
+    .ez-rim-3 { stop-color: var(--ez-rim-3); stop-opacity: var(--ez-rim-3-op); }
+    .ez-halo-f1 { stop-color: var(--ez-halo-f1); stop-opacity: var(--ez-halo-f1-op); }
+    .ez-halo-f2 { stop-color: var(--ez-halo-f2); stop-opacity: var(--ez-halo-f2-op); }
+    .ez-halo-f3 { stop-color: var(--ez-halo-f3); stop-opacity: var(--ez-halo-f3-op); }
+    .ez-halo-s1 { stop-color: var(--ez-halo-s1); stop-opacity: var(--ez-halo-s1-op); }
+    .ez-halo-s2 { stop-color: var(--ez-halo-s2); stop-opacity: var(--ez-halo-s2-op); }
+    .ez-halo-s3 { stop-color: var(--ez-halo-s3); stop-opacity: var(--ez-halo-s3-op); }
+    .ez-wave-1 { fill-opacity: var(--ez-wave-1-op); }
+    .ez-wave-2 { fill-opacity: var(--ez-wave-2-op); }
+    .ez-wave-3 { fill-opacity: var(--ez-wave-3-op); }
+    .ez-edge-1 { stop-color: var(--ez-edge-1); stop-opacity: var(--ez-edge-1-op); }
+    .ez-edge-2 { stop-color: var(--ez-edge-2); stop-opacity: var(--ez-edge-2-op); }
+    .ez-edge-3 { stop-color: var(--ez-edge-3); stop-opacity: var(--ez-edge-3-op); }
+    .ez-bar-1 { stop-color: var(--ez-bar-1); }
+    .ez-bar-2 { stop-color: var(--ez-bar-2); }
+    .ez-bar-3 { stop-color: var(--ez-bar-3); }
+    .ez-bars { fill-opacity: var(--ez-bar-op); stroke-opacity: var(--ez-bar-stroke-op); }
+  </style>
+
   <defs>
-    <linearGradient id="ez2-bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#090D16" />
-      <stop offset="55%" stop-color="#0F172A" />
-      <stop offset="100%" stop-color="#1E3A8A" />
+    <clipPath id="ez2-ic-squircle-clip">
+      <rect width="512" height="512" rx="116" />
+    </clipPath>
+    <clipPath id="ez2-ic-inner-clip">
+      <rect x="20" y="20" width="472" height="472" rx="98" />
+    </clipPath>
+
+    <linearGradient id="ez2-ic-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f6f8fd" class="ez-bg-1" />
+      <stop offset="52%" stop-color="#eef2ff" class="ez-bg-2" />
+      <stop offset="100%" stop-color="#f5efff" class="ez-bg-3" />
     </linearGradient>
-    <linearGradient id="ez2-wave" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#93C5FD" />
-      <stop offset="100%" stop-color="#3B82F6" />
+
+    <radialGradient id="ez2-ic-aura-sky" cx="18%" cy="18%" r="60%">
+      <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.72" class="ez-aura-sky-on" />
+      <stop offset="100%" stop-color="#bae6fd" stop-opacity="0" class="ez-aura-sky-off" />
+    </radialGradient>
+    <radialGradient id="ez2-ic-aura-iris" cx="40%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#c7d2fe" stop-opacity="0.62" class="ez-aura-iris-on" />
+      <stop offset="100%" stop-color="#c7d2fe" stop-opacity="0" class="ez-aura-iris-off" />
+    </radialGradient>
+    <radialGradient id="ez2-ic-aura-orchid" cx="76%" cy="28%" r="58%">
+      <stop offset="0%" stop-color="#e9d5ff" stop-opacity="0.68" class="ez-aura-orchid-on" />
+      <stop offset="100%" stop-color="#e9d5ff" stop-opacity="0" class="ez-aura-orchid-off" />
+    </radialGradient>
+    <radialGradient id="ez2-ic-aura-rose" cx="82%" cy="84%" r="60%">
+      <stop offset="0%" stop-color="#fbcfe8" stop-opacity="0.74" class="ez-aura-rose-on" />
+      <stop offset="100%" stop-color="#fbcfe8" stop-opacity="0" class="ez-aura-rose-off" />
+    </radialGradient>
+
+    <linearGradient id="ez2-ic-rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95" class="ez-rim-1" />
+      <stop offset="50%" stop-color="#e0e7ff" stop-opacity="0.58" class="ez-rim-2" />
+      <stop offset="100%" stop-color="#c7d2fe" stop-opacity="0.72" class="ez-rim-3" />
+    </linearGradient>
+
+    <radialGradient id="ez2-ic-halo-fill" cx="50%" cy="45%" r="52%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65" class="ez-halo-f1" />
+      <stop offset="72%" stop-color="#e0e7ff" stop-opacity="0.24" class="ez-halo-f2" />
+      <stop offset="100%" stop-color="#c7d2fe" stop-opacity="0.10" class="ez-halo-f3" />
+    </radialGradient>
+    <linearGradient id="ez2-ic-halo-stroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92" class="ez-halo-s1" />
+      <stop offset="50%" stop-color="#818cf8" stop-opacity="0.34" class="ez-halo-s2" />
+      <stop offset="100%" stop-color="#f472b6" stop-opacity="0.30" class="ez-halo-s3" />
+    </linearGradient>
+
+    <linearGradient id="ez2-ic-wave-1" x1="0%" y1="25%" x2="100%" y2="75%">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="100%" stop-color="#818cf8" />
+    </linearGradient>
+    <linearGradient id="ez2-ic-wave-2" x1="0%" y1="75%" x2="100%" y2="25%">
+      <stop offset="0%" stop-color="#818cf8" />
+      <stop offset="100%" stop-color="#c084fc" />
+    </linearGradient>
+    <linearGradient id="ez2-ic-wave-3" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#c084fc" />
+      <stop offset="100%" stop-color="#f472b6" />
+    </linearGradient>
+
+    <linearGradient id="ez2-ic-edge" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.35" class="ez-edge-1" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.92" class="ez-edge-2" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.45" class="ez-edge-3" />
+    </linearGradient>
+
+    <linearGradient id="ez2-ic-bars" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3b6df6" class="ez-bar-1" />
+      <stop offset="52%" stop-color="#6366f1" class="ez-bar-2" />
+      <stop offset="100%" stop-color="#a855f7" class="ez-bar-3" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#ez2-bg)" />
-  <rect x="28" y="28" width="456" height="456" rx="92" fill="none" stroke="#60A5FA" stroke-opacity="0.22" stroke-width="4" />
-  <circle cx="256" cy="256" r="168" fill="#1E3A8A" fill-opacity="0.24" stroke="#3B82F6" stroke-opacity="0.35" stroke-width="3" />
-  <g fill="url(#ez2-wave)">
-    <rect x="136" y="216" width="24" height="80" rx="12" />
-    <rect x="184" y="164" width="24" height="184" rx="12" />
-    <rect x="232" y="128" width="24" height="256" rx="12" />
-    <rect x="280" y="176" width="24" height="160" rx="12" />
-    <rect x="328" y="148" width="24" height="216" rx="12" />
-    <rect x="376" y="212" width="24" height="88" rx="12" />
+
+  <g clip-path="url(#ez2-ic-squircle-clip)">
+    <rect width="512" height="512" rx="116" fill="url(#ez2-ic-bg)" />
+    <rect width="512" height="512" fill="url(#ez2-ic-aura-sky)" />
+    <rect width="512" height="512" fill="url(#ez2-ic-aura-iris)" />
+    <rect width="512" height="512" fill="url(#ez2-ic-aura-orchid)" />
+    <rect width="512" height="512" fill="url(#ez2-ic-aura-rose)" />
   </g>
+
+  <circle cx="256" cy="256" r="158" fill="url(#ez2-ic-halo-fill)" stroke="url(#ez2-ic-halo-stroke)" stroke-width="2.5" />
+
+  <g clip-path="url(#ez2-ic-inner-clip)">
+    <path class="ez-wave-1" d="M 16 250 C 110 140, 200 145, 256 232 C 312 319, 400 318, 496 208 L 496 258 C 400 368, 306 364, 250 278 C 194 192, 112 192, 16 300 Z" fill="url(#ez2-ic-wave-1)" fill-opacity="0.72" />
+    <path d="M 16 250 C 110 140, 200 145, 256 232 C 312 319, 400 318, 496 208" fill="none" stroke="url(#ez2-ic-edge)" stroke-width="2.2" stroke-linecap="round" />
+
+    <path class="ez-wave-2" d="M 16 204 C 118 326, 206 328, 262 242 C 318 156, 404 158, 496 258 L 496 312 C 402 214, 322 212, 266 296 C 210 380, 114 382, 16 256 Z" fill="url(#ez2-ic-wave-2)" fill-opacity="0.68" />
+    <path d="M 16 204 C 118 326, 206 328, 262 242 C 318 156, 404 158, 496 258" fill="none" stroke="url(#ez2-ic-edge)" stroke-width="2.2" stroke-linecap="round" />
+
+    <path class="ez-wave-3" d="M 16 294 C 102 296, 174 202, 256 202 C 338 202, 410 296, 496 286 L 496 332 C 408 342, 334 252, 256 252 C 178 252, 104 344, 16 340 Z" fill="url(#ez2-ic-wave-3)" fill-opacity="0.74" />
+    <path d="M 16 294 C 102 296, 174 202, 256 202 C 338 202, 410 296, 496 286" fill="none" stroke="url(#ez2-ic-edge)" stroke-width="2.2" stroke-linecap="round" />
+  </g>
+
+  <g class="ez-bars" fill="url(#ez2-ic-bars)" fill-opacity="0.90" stroke="#ffffff" stroke-opacity="0.80" stroke-width="2">
+    <rect x="146" y="218" width="28" height="76" rx="14" />
+    <rect x="194" y="176" width="28" height="160" rx="14" />
+    <rect x="242" y="144" width="28" height="224" rx="14" />
+    <rect x="290" y="184" width="28" height="144" rx="14" />
+    <rect x="338" y="210" width="28" height="92" rx="14" />
+  </g>
+
+  <rect x="20" y="20" width="472" height="472" rx="98" fill="none" stroke="url(#ez2-ic-rim)" stroke-width="3" />
 </svg>

@@ -63,6 +63,7 @@ import { AccountSyncModal } from './AccountSyncModal';
 import { HostReferralModal } from './HostReferralModal';
 import { MixBuilderModal } from './MixBuilderModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
+import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
@@ -698,13 +699,11 @@ export function WebPlayerShell({
               }}
               className="flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
             >
-              <div
-                className="flex h-8 w-8 items-center justify-center rounded-2xl text-white shadow-sm sm:h-9 sm:w-9"
-                style={{ background: 'linear-gradient(135deg, #60A5FA, #818CF8)' }}
-              >
-                <Radio className="h-4 w-4" />
-              </div>
-              <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white">EZ2Listen</span>
+              <BrandLogo
+                size="md"
+                showWordmark
+                wordmarkClassName="text-base font-bold tracking-tight text-slate-900 dark:text-white"
+              />
             </button>
           </div>
 

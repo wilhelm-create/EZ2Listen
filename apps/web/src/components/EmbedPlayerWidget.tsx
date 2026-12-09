@@ -18,6 +18,7 @@ import { getStationDisplayName } from '../lib/i18n/display';
 import { absoluteSiteUrl, DEFAULT_LOCALE, isLocale, publicPath, type Locale } from '../lib/i18n/locales';
 import { getDictionary } from '../lib/i18n/messages';
 import { getWebAudioEngine } from '../lib/web-audio-engine';
+import { BrandLogo } from './BrandLogo';
 import {
   parseCountryParam,
   parseWelcomePreset,
@@ -631,7 +632,8 @@ export function EmbedPlayerWidget({
           </div>
 
           <footer className="flex flex-wrap items-end justify-between gap-4">
-            <div className="text-xs text-slate-400">
+            <div className="inline-flex items-center gap-2 text-xs text-slate-400">
+              <BrandLogo size="xs" showWordmark={false} />
               <span className="font-semibold text-slate-200">EZ2Listen</span> ·{' '}
               <a
                 href={kioskQrHref}
@@ -691,13 +693,13 @@ export function EmbedPlayerWidget({
   const containerClass = isGuide2026
     ? 'theme-guide2026 min-h-screen w-full p-3 sm:p-4'
     : isLight
-      ? 'min-h-screen w-full bg-slate-50 p-3 text-slate-900 sm:p-4'
+      ? 'ez-pastel-canvas min-h-screen w-full p-3 text-slate-900 sm:p-4'
       : 'ez-mesh-bg min-h-screen w-full p-3 text-slate-100 sm:p-4';
 
   const cardClass = isGuide2026
     ? 'g26-glass rounded-3xl p-4 shadow-sm'
     : isLight
-      ? 'rounded-3xl border border-slate-200 bg-white p-4 shadow-sm'
+      ? 'ez-glass-card rounded-3xl p-4 shadow-sm'
       : 'ez-glass rounded-3xl p-4 shadow-xl';
 
   const mutedTextClass = isGuide2026
@@ -747,7 +749,10 @@ export function EmbedPlayerWidget({
                   {kioskCopy.localBadgePrefix} · {safeCountry}
                 </span>
               ) : null}
-              <span className={`text-[11px] font-medium ${mutedTextClass}`}>EZ2Listen</span>
+              <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${mutedTextClass}`}>
+                <BrandLogo size="xs" showWordmark={false} />
+                <span>EZ2Listen</span>
+              </span>
             </div>
 
             <h1 className="mt-2 text-base font-bold tracking-tight sm:text-lg">{heading}</h1>

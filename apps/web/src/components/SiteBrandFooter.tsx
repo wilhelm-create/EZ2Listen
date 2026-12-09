@@ -9,6 +9,7 @@ import { useI18n } from '../lib/i18n/context';
 import { ez2stayUrl, publicPath, type Locale } from '../lib/i18n/locales';
 import { getDictionary } from '../lib/i18n/messages';
 import { getOfficialSocialProfiles, type SocialProfileLink } from '../lib/seo/brand';
+import { BrandLogo } from './BrandLogo';
 
 export interface SiteBrandFooterProps {
   locale?: Locale;
@@ -77,7 +78,12 @@ export function SiteBrandFooter({
     >
       <div className="apple-glass-card rounded-3xl px-5 py-4 sm:px-6 sm:py-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
+          <div className="space-y-1.5">
+            <BrandLogo
+              size="xs"
+              showWordmark
+              wordmarkClassName="text-xs font-bold tracking-tight text-slate-900 dark:text-white"
+            />
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
               {dict.footer.builtAndSponsoredBy}{' '}
               <a

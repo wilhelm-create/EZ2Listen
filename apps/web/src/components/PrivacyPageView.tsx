@@ -6,6 +6,7 @@ import { getDictionary } from '../lib/i18n/messages';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { ThemeToggle } from './ThemeToggle';
+import { BrandLogo } from './BrandLogo';
 
 export interface PrivacyPageViewProps {
   locale: Locale;
@@ -21,14 +22,24 @@ export function PrivacyPageView({ locale }: PrivacyPageViewProps): React.ReactEl
   return (
     <div className="ez-pastel-canvas min-h-screen text-slate-900 dark:text-slate-100">
       <header className="sticky top-0 z-30 border-b border-white/70 bg-white/65 backdrop-blur-2xl dark:border-white/10 dark:bg-[#0d1426]/75">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3.5 sm:px-6">
-          <Link
-            href={homeHref}
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 transition hover:text-[#3b6df6] dark:text-slate-200 dark:hover:text-sky-400"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            <span>{dict.common.backToRadio}</span>
-          </Link>
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2.5 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-3.5">
+            <Link
+              href={homeHref}
+              className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 transition hover:text-[#3b6df6] dark:text-slate-200 dark:hover:text-sky-400"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>{dict.common.backToRadio}</span>
+            </Link>
+            <span className="h-4 w-px bg-slate-300/70 dark:bg-white/15" aria-hidden="true" />
+            <Link href={homeHref} className="inline-flex items-center">
+              <BrandLogo
+                size="sm"
+                showWordmark
+                wordmarkClassName="text-sm font-bold tracking-tight text-slate-900 dark:text-white"
+              />
+            </Link>
+          </div>
           <nav className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
             <Link href={downloadHref} className="transition hover:text-slate-900 dark:hover:text-white">
               {dict.common.navDownload}

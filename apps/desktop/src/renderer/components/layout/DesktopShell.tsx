@@ -48,6 +48,7 @@ import {
   type MoreGenreGroup,
   type PrimaryCategoryId,
 } from '../../lib/categories';
+import { BrandLogo } from '../BrandLogo';
 import { PlayerBar } from '../player/PlayerBar';
 import { EqPanel } from '../player/EqPanel';
 import { ShareModal } from '../modals/ShareModal';
@@ -1357,15 +1358,11 @@ export function DesktopAppRoot() {
               }}
               className="flex items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
             >
-              <div
-                className="flex h-8 w-8 items-center justify-center rounded-2xl text-white shadow-sm"
-                style={{ background: 'linear-gradient(135deg, #60A5FA, #818CF8)' }}
-              >
-                <Radio className="h-4 w-4" />
-              </div>
-              <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
-                EZ2Listen
-              </span>
+              <BrandLogo
+                size="sm"
+                showWordmark
+                wordmarkClassName="text-sm font-bold tracking-tight text-slate-900 dark:text-white"
+              />
             </button>
 
             <nav aria-label="Primary Navigation" className="hidden items-center gap-1 md:flex">
