@@ -199,7 +199,7 @@ test.describe('EZ2Listen Web PWA & Embed E2E', () => {
     request,
     page,
   }) => {
-    const routes = ['/privacy', '/download', '/broadcasters', '/llms.txt', '/sitemap.xml'];
+    const routes = ['/privacy', '/download', '/llms.txt', '/sitemap.xml'];
     for (const route of routes) {
       const res = await request.get(`${WEB_BASE_URL}${route}`);
       expect(res.status(), `Expected HTTP 200 for ${route}`).toBe(200);
@@ -208,6 +208,12 @@ test.describe('EZ2Listen Web PWA & Embed E2E', () => {
         FORBIDDEN_LEGACY_PROVIDER_REGEX,
       );
     }
+
+    const legacyBroadcastersRes = await request.get(`${WEB_BASE_URL}/broadcasters`, {
+      maxRedirects: 0,
+    });
+    expect(legacyBroadcastersRes.status()).toBe(308);
+    expect(legacyBroadcastersRes.headers()['location']).toMatch(/\/privacy$/);
 
     const stationsRes = await request.get(`${WEB_BASE_URL}/api/stations`);
     expect(stationsRes.status()).toBe(200);

@@ -62,9 +62,6 @@ export function SiteBrandFooter(): React.ReactElement {
               <Link href="/download" className="transition hover:text-slate-100">
                 Download &amp; Install
               </Link>
-              <Link href="/broadcasters" className="transition hover:text-slate-100">
-                Broadcasters
-              </Link>
               <Link href="/privacy" className="transition hover:text-slate-100">
                 Privacy &amp; Legal
               </Link>

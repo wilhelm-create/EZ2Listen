@@ -26,9 +26,6 @@ export default function PrivacyPage(): React.ReactElement {
             <Link href="/download" className="transition hover:text-slate-100">
               Windows 11 App
             </Link>
-            <Link href="/broadcasters" className="transition hover:text-slate-100">
-              Broadcasters
-            </Link>
           </nav>
         </div>
       </header>
@@ -81,6 +78,23 @@ export default function PrivacyPage(): React.ReactElement {
                 </a>
                 . The core platform is free to use without a credit card, and embeds never autoplay audio without an
                 explicit guest click. No personal guest data is shared between an embedding guidebook and EZ2Listen.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-6">
+              <h2 className="text-base font-semibold text-white">
+                Third-Party Public Streams &amp; Notice
+              </h2>
+              <p className="mt-2 text-slate-300">
+                EZ2Listen acts solely as a technical player and index: browsers connect directly to official
+                public origin streams with zero audio re-hosting or proxying on our servers. Commercial lobby
+                embeds (<code className="text-sky-300">preset=lobby-safe</code>) play only in-browser procedural
+                soundscapes. Any rightsholder or station operator wishing to remove an indexed public directory link
+                may contact{' '}
+                <a href="mailto:contact@ez2listen.com" className="font-medium text-blue-400 hover:underline">
+                  contact@ez2listen.com
+                </a>
+                .
               </p>
             </div>
 

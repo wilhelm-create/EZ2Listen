@@ -116,9 +116,6 @@ export default function DownloadPage(): React.ReactElement {
             <span>Back to Web Player</span>
           </Link>
           <nav className="flex items-center gap-4 text-sm text-slate-400">
-            <Link href="/broadcasters" className="transition hover:text-slate-100">
-              Broadcasters
-            </Link>
             <Link href="/privacy" className="transition hover:text-slate-100">
               Privacy
             </Link>

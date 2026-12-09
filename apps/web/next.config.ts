@@ -5,6 +5,15 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  async redirects() {
+    return [
+      {
+        source: '/broadcasters',
+        destination: '/privacy',
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {

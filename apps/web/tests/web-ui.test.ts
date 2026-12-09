@@ -52,7 +52,6 @@ vi.mock('next/link', () => ({
 import nextConfig from '../next.config';
 import PrivacyPage from '../src/app/privacy/page';
 import DownloadPage from '../src/app/download/page';
-import BroadcastersPage from '../src/app/broadcasters/page';
 import { GET as getLlmsTxt } from '../src/app/llms.txt/route';
 import robots from '../src/app/robots';
 import sitemap from '../src/app/sitemap';
@@ -82,6 +81,8 @@ describe('Privacy page legal & privacy compliance', () => {
     expect(text).toContain('contact@ez2listen.com');
     expect(text).toContain('ez2stay.com');
     expect(text).toContain('Open Source (Apache-2.0)');
+    expect(text).toContain('Third-Party Public Streams & Notice');
+    expect(text).not.toMatch(/submit a verified ad-free stream/i);
 
     expect(text).not.toMatch(FORBIDDEN_ADDRESS_REGEX);
     expect(text).not.toMatch(FORBIDDEN_PRICE_POINTS_REGEX);
@@ -119,12 +120,12 @@ describe('SEO & GEO routes (llms.txt, robots.ts, sitemap.ts)', () => {
     const urls = entries.map((entry) => entry.url);
     expect(urls).toContain('https://ez2listen.com');
     expect(urls).toContain('https://ez2listen.com/download');
-    expect(urls).toContain('https://ez2listen.com/broadcasters');
+    expect(urls).not.toContain('https://ez2listen.com/broadcasters');
     expect(urls).toContain('https://ez2listen.com/privacy');
   });
 });
 
-describe('Download and Broadcasters pages', () => {
+describe('Download page & redirects', () => {
   it('renders Download page with PWA platforms, direct GitHub Release links, Open Source card, and zero youradio', () => {
     const { container } = render(React.createElement(DownloadPage));
     const text = container.textContent ?? '';
@@ -155,14 +156,14 @@ describe('Download and Broadcasters pages', () => {
     expect(text).not.toMatch(FORBIDDEN_YOURADIO_REGEX);
   });
 
-  it('renders Broadcasters page with direct origin streaming, opt-out contact, and SiteBrandFooter', () => {
-    const { container } = render(React.createElement(BroadcastersPage));
-    const text = container.textContent ?? '';
-    expect(text).toContain('$0');
-    expect(text).toContain('contact@ez2listen.com');
-    expect(text).toContain('Built & sponsored by EZ2Stay');
-    expect(text).not.toMatch(FORBIDDEN_ADDRESS_REGEX);
-    expect(text).not.toMatch(FORBIDDEN_PRICE_POINTS_REGEX);
+  it('redirects /broadcasters permanently to /privacy', async () => {
+    const redirectRules = await nextConfig.redirects?.();
+    expect(Array.isArray(redirectRules)).toBe(true);
+    expect(redirectRules).toContainEqual({
+      source: '/broadcasters',
+      destination: '/privacy',
+      permanent: true,
+    });
   });
 });
 

@@ -5,7 +5,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: ['/', '/download', '/broadcasters', '/privacy', '/embed', '/llms.txt'],
+        allow: ['/', '/download', '/privacy', '/embed', '/llms.txt'],
         disallow: ['/api/'],
       },
     ],

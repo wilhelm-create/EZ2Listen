@@ -247,12 +247,6 @@ export function WebPlayerShell({
                 <Download className="h-3.5 w-3.5" />
                 <span>Download</span>
               </Link>
-              <Link href="/broadcasters" className="transition hover:text-blue-400">
-                Broadcasters
-              </Link>
-              <Link href="/privacy" className="transition hover:text-blue-400">
-                Privacy
-              </Link>
             </nav>
           </div>
 
