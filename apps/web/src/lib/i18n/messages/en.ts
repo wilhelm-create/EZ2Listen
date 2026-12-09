@@ -364,8 +364,52 @@ export const EN_DICTIONARY: SiteDictionary = {
         title: 'Meditation & Yoga',
         subtitle: 'Mindfulness, healing bowls & zen soundscapes',
       },
+      'flac-lossless': {
+        title: 'FLAC Lossless',
+        subtitle: 'Audiophile 16/24-bit FLAC streams with zero ads',
+      },
+      'generative-music': {
+        title: '0-MB Generative Music',
+        subtitle: 'Infinite offline procedural pads, Rhodes & bowls',
+      },
+      balkan: {
+        title: 'Balkan & Eastern Folk',
+        subtitle: 'Balkan brass, Romanian roots & Eastern European folk',
+      },
+      synthwave: {
+        title: 'Synthwave & Vaporwave',
+        subtitle: 'Outrun, chillsynth, darksynth & retro neon',
+      },
+      'deep-focus': {
+        title: 'Deep Focus & Coding',
+        subtitle: '40Hz binaural, deep space drones & flow streams',
+      },
+      'cafe-bistro': {
+        title: 'Café & Bistro',
+        subtitle: 'Cozy café murmur, vinyl crackle & acoustic lounge',
+      },
     },
     soundscapes: {
+      'gen-eno-ambient': {
+        name: 'Generative Ambient Drift (0-MB Music)',
+        description:
+          'Infinite asynchronous pentatonic pads and warm reverb loops — zero repetition, 100% lobby-safe.',
+      },
+      'gen-lofi-rhodes': {
+        name: 'Generative Lo-Fi Rhodes (0-MB Music)',
+        description:
+          'Algorithmic FM electric piano jazz chords, soft brushed beats, and warm vinyl dust — 100% offline.',
+      },
+      'gen-deep-space': {
+        name: 'Deep Space Harmonic Bed (0-MB Music)',
+        description:
+          'Minimalist sub-bass drone and crystalline harmonic shimmers engineered for deep coding & focus.',
+      },
+      'gen-singing-bowls': {
+        name: 'Tibetan Singing Bowls (0-MB Music)',
+        description:
+          'Modal acoustic bronze bowl harmonics and soft meditative chimes for spa, yoga, and evening wind-down.',
+      },
       'brown-noise': {
         name: 'Brown Noise (Dorm Sleep Shield)',
         description:
@@ -403,6 +447,50 @@ export const EN_DICTIONARY: SiteDictionary = {
         name: 'Alpine Creek & Breeze (Cabin & Glamping)',
         description:
           'Modulated bandpass alpine water flow layered with a gentle mountain breeze for cabins and glamping.',
+      },
+      'rain-on-tent': {
+        name: 'Rain on Tent / Cabin Roof',
+        description:
+          'Resonant raindrop taps on taut canvas and timber roof for glamping, cabins, and deep rest.',
+      },
+      'night-train': {
+        name: 'Night Train / Sleeper Rail',
+        description:
+          'Gentle bogie rumble and rhythmic rail-joint cadence for sleeper trains and late-night focus.',
+      },
+      'distant-thunder': {
+        name: 'Distant Thunderstorm',
+        description:
+          'Steady evening rain bed punctuated by warm rolling low-frequency valley thunder.',
+      },
+      'cozy-bistro': {
+        name: 'Cozy Café / Bistro Murmur',
+        description:
+          'Unintelligible warm cafe chatter with subtle ceramic clinks — ideal solo-work companion or radio overlay.',
+      },
+      'summer-crickets': {
+        name: 'Summer Night Crickets',
+        description: 'Gentle stereo summer evening crickets over a warm alpine breeze floor.',
+      },
+      'vinyl-crackle': {
+        name: 'Warm Vinyl Crackle',
+        description:
+          'Subtle analog turntable surface dust and tape warmth — built to layer over Jazz or Classical radio.',
+      },
+      'white-noise': {
+        name: 'White Noise (Full-Spectrum Mask)',
+        description:
+          'Clean full-spectrum masking noise softened above 10 kHz for tinnitus relief and nursery sleep.',
+      },
+      'green-noise': {
+        name: 'Green Noise (Nature Mid-Band)',
+        description:
+          'Nature-centered 500 Hz mid-band noise tuned for ADHD focus, reading, and calm sleep.',
+      },
+      'binaural-4hz-sleep': {
+        name: '4Hz Theta Sleep Waves',
+        description:
+          'Gentle 4 Hz delta/theta binaural entrainment over warm brown air for deep restorative sleep.',
       },
     },
   },
@@ -557,7 +645,7 @@ export const EN_DICTIONARY: SiteDictionary = {
     heroDescPart2: 'on Windows 11 with a local',
     heroDescPart3:
       'StreamProxy, universal 10-band EQ, 5-minute Live DVR, and 30-second pre-roll recording.',
-    downloadWinCta: 'Download EZ2Listen v1.2.0 (Windows 11 x64)',
+    downloadWinCta: 'Download EZ2Listen v1.3.0 (Windows 11 x64)',
     openWebRadio: 'Open Web Radio',
     platformsAria: 'Mobile and Web PWA Platforms',
     iosBadge: 'iOS & iPadOS',
@@ -578,7 +666,7 @@ export const EN_DICTIONARY: SiteDictionary = {
     desktopWebTitle: 'macOS & Desktop Web App',
     desktopWebDesc:
       'Run directly in any modern browser or install as a dockable PWA window on macOS (Safari, Chrome, Arc, Brave, Edge) with lossless FLAC streaming and 10-band soundscape EQ.',
-    packagesHeading: 'Windows 11 Native Studio v1.2.0 (EZ2Listen.exe)',
+    packagesHeading: 'Windows 11 Native Studio v1.3.0 (EZ2Listen.exe)',
     packagesSubtitle:
       'Zero cloud accounts required. All settings, liked songs, custom streams, and DVR recordings stay 100% local on your PC.',
     verifySha256: 'Verify SHA256SUMS.txt',

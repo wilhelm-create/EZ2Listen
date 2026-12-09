@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   BUILTIN_EQ_PRESETS,
   DEFAULT_APP_SETTINGS,
+  MAX_SOUNDSCAPE_MIX_LAYERS,
   SOUNDSCAPE_CONFIGS,
   buildCanonicalTrackKey,
   type AdDetectionResult,
@@ -18,6 +19,7 @@ import {
   type PinnedStation,
   type RecordingResult,
   type SoundscapeId,
+  type SoundscapeMixLayer,
   type Station,
   type StationFolder,
   type StreamTelemetry,
@@ -59,6 +61,8 @@ export interface PlayerStoreState {
 
   volume: number;
   muted: boolean;
+  overlayLayers: SoundscapeMixLayer[];
+  overlayVolume: number;
   sleepTimerRemainingSec: number;
   sleepTimerTotalSec: number;
   previewingUrl: string | null;
@@ -115,6 +119,10 @@ export interface PlayerStoreState {
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   setVolume: (volume: number) => void;
   toggleMute: () => void;
+  startSoundscapeMix: (layers: SoundscapeMixLayer[]) => void;
+  toggleOverlayLayer: (id: SoundscapeId, defaultGain?: number) => void;
+  setOverlayVolume: (volume: number) => void;
+  clearOverlay: () => void;
   setSleepTimer: (minutes: number) => void;
   cancelSleepTimer: () => void;
   playPreview: (url: string) => Promise<void>;
@@ -263,6 +271,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   volume: 0.85,
   muted: false,
+  overlayLayers: [],
+  overlayVolume: 0.35,
   sleepTimerRemainingSec: 0,
   sleepTimerTotalSec: 0,
   previewingUrl: null,
@@ -428,8 +438,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       onGainRamp: (gain) => engine.setSleepGainMultiplier(gain),
       onComplete: () => {
         engine.pause();
+        engine.stopOverlay();
         engine.setSleepGainMultiplier(1);
-        set({ sleepTimerRemainingSec: 0, sleepTimerTotalSec: 0 });
+        set({ sleepTimerRemainingSec: 0, sleepTimerTotalSec: 0, overlayLayers: [] });
         get().showToast('Sleep timer finished — playback paused.');
       },
     });
@@ -916,6 +927,58 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const nextMuted = !get().muted;
     getDesktopAudioEngine().setMuted(nextMuted);
     set({ muted: nextMuted });
+  },
+
+  startSoundscapeMix: (layers) => {
+    const engine = getDesktopAudioEngine();
+    const bridge = getBridge();
+    if (bridge) {
+      void bridge.stopStream().catch(() => {});
+    }
+    engine.startMix(layers);
+    set({
+      activeOfflinePackId: null,
+      activeOfflineTrackIndex: 0,
+      offlineCurrentTimeSec: 0,
+      offlineDurationSec: 0,
+      telemetry: {
+        ...DEFAULT_TELEMETRY,
+        status: layers.length > 0 ? 'playing' : 'idle',
+        codec: 'WEBAUDIO',
+      },
+    });
+  },
+
+  toggleOverlayLayer: (id, defaultGain = 70) => {
+    const engine = getDesktopAudioEngine();
+    const current = get().overlayLayers;
+    const exists = current.some((layer) => layer.id === id);
+    let next: SoundscapeMixLayer[];
+    if (exists) {
+      next = current.filter((layer) => layer.id !== id);
+    } else if (current.length >= MAX_SOUNDSCAPE_MIX_LAYERS) {
+      next = [...current.slice(1), { id, gain: defaultGain }];
+    } else {
+      next = [...current, { id, gain: defaultGain }];
+    }
+
+    if (next.length === 0) {
+      engine.stopOverlay();
+    } else {
+      engine.startOverlay(next);
+    }
+    set({ overlayLayers: next });
+  },
+
+  setOverlayVolume: (volume) => {
+    const clamped = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0.35;
+    getDesktopAudioEngine().setOverlayVolume(clamped);
+    set({ overlayVolume: clamped });
+  },
+
+  clearOverlay: () => {
+    getDesktopAudioEngine().stopOverlay();
+    set({ overlayLayers: [] });
   },
 
   setSleepTimer: (minutes) => {

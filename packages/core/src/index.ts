@@ -18,8 +18,16 @@ export {
   parseSoundscapeMix,
   serializeSoundscapeMix,
   getSoundscapeStations,
+  createNoiseBuffer,
   SoundscapeGenerator,
+  type NoiseBufferMode,
 } from './soundscapes';
+export {
+  isGenerativeSoundscapeId,
+  startGenerativeLayer,
+  type GenerativeSoundscapeId,
+  type GenerativeLayerHandle,
+} from './generative-audio';
 export {
   generateQrMatrix,
   type QrErrorCorrectionLevel,
@@ -39,6 +47,10 @@ export {
   fetchFipNowPlaying,
   fetchNtsNowPlaying,
 } from './providers/fip-swiss-nts';
+export {
+  getWorldExpandedStations,
+  fetchFranceMusiqueNowPlaying,
+} from './providers/world-expanded';
 export {
   getAudiophilePublicStations,
   fetchKexpNowPlaying,
@@ -73,9 +85,16 @@ export {
   getOfflinePackById,
   resolveArchivePackTracks,
   resolveRadioParadiseBlock,
+  searchArchiveCcPacks,
   formatOfflineDuration,
   formatStorageBytes,
+  type SearchArchiveCcPacksOptions,
 } from './offline-packs';
+export {
+  parseM3uPlaylist,
+  parseOpmlPlaylist,
+  exportStationsToM3u,
+} from './playlist-parser';
 export {
   VISUALIZER_MODES,
   MIX_SCENE_ORDER,

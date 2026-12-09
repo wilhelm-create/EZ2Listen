@@ -13,6 +13,7 @@ const RP_BLOCK_DEFAULTS = {
   licenseUrl: 'https://radioparadise.com',
   attributionText: 'Radio Paradise Official Offline Block (AAC 320k)',
   desktopOnly: true,
+  commercialSafe: false,
 } as const;
 
 /** Curated offline audio packs for Web + Desktop (Archive.org CC) and Desktop-only (Radio Paradise blocks). */
@@ -33,6 +34,7 @@ export const CURATED_OFFLINE_PACKS: readonly OfflinePackCatalogItem[] = [
     estimatedSizeMb: 68,
     estimatedTrackCount: 12,
     desktopOnly: false,
+    commercialSafe: false,
   },
   {
     id: 'ia:DWK217',
@@ -50,6 +52,7 @@ export const CURATED_OFFLINE_PACKS: readonly OfflinePackCatalogItem[] = [
     estimatedSizeMb: 95,
     estimatedTrackCount: 15,
     desktopOnly: false,
+    commercialSafe: false,
   },
   {
     id: 'ia:NS050',
@@ -67,6 +70,7 @@ export const CURATED_OFFLINE_PACKS: readonly OfflinePackCatalogItem[] = [
     estimatedSizeMb: 64,
     estimatedTrackCount: 15,
     desktopOnly: false,
+    commercialSafe: false,
   },
   {
     id: 'ia:musopen-chopin',
@@ -84,6 +88,7 @@ export const CURATED_OFFLINE_PACKS: readonly OfflinePackCatalogItem[] = [
     estimatedSizeMb: 55,
     estimatedTrackCount: 22,
     desktopOnly: false,
+    commercialSafe: true,
   },
   {
     id: 'ia:Vkrsnl037CandlegravityAMomentForMyself',
@@ -101,6 +106,7 @@ export const CURATED_OFFLINE_PACKS: readonly OfflinePackCatalogItem[] = [
     estimatedSizeMb: 42,
     estimatedTrackCount: 6,
     desktopOnly: false,
+    commercialSafe: false,
   },
   {
     id: 'ia:DWK031',
@@ -118,6 +124,295 @@ export const CURATED_OFFLINE_PACKS: readonly OfflinePackCatalogItem[] = [
     estimatedSizeMb: 32,
     estimatedTrackCount: 4,
     desktopOnly: false,
+    commercialSafe: false,
+  },
+  {
+    id: 'ia:OpenGoldbergVariations',
+    source: 'archive-cc',
+    archiveIdentifier: 'OpenGoldbergVariations',
+    title: 'J.S. Bach — The Open Goldberg Variations',
+    subtitle: 'BWV 988 (Kimiko Ishizaka, Piano)',
+    description: "Studio-recorded Bösendorfer grand piano performance of Bach's Goldberg Variations dedicated to the public domain.",
+    moodTag: 'Classical Piano',
+    licenseName: 'CC0 1.0 Public Domain',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    attributionText: 'Kimiko Ishizaka — Open Goldberg Project (CC0)',
+    artworkUrl: 'https://archive.org/services/img/OpenGoldbergVariations',
+    estimatedMinutes: 82,
+    estimatedSizeMb: 98,
+    estimatedTrackCount: 31,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:bach-well-tempered-clavier-book-1',
+    source: 'archive-cc',
+    archiveIdentifier: 'bach-well-tempered-clavier-book-1',
+    title: 'J.S. Bach — Well-Tempered Clavier, Book 1',
+    subtitle: '24 Preludes & Fugues (Kimiko Ishizaka)',
+    description: "Complete Book 1 of Bach's timeless solo piano preludes and fugues in public-domain studio quality.",
+    moodTag: 'Classical Piano',
+    licenseName: 'Public Domain Mark 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
+    attributionText: 'Kimiko Ishizaka — Open Well-Tempered Clavier (PDM 1.0)',
+    artworkUrl: 'https://archive.org/services/img/bach-well-tempered-clavier-book-1',
+    estimatedMinutes: 109,
+    estimatedSizeMb: 122,
+    estimatedTrackCount: 48,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:cassetteur-art-of-the-fugue-v1',
+    source: 'archive-cc',
+    archiveIdentifier: 'cassetteur-art-of-the-fugue-v1',
+    title: 'J.S. Bach — The Art of the Fugue',
+    subtitle: 'BWV 1080 (Kimiko Ishizaka, Piano)',
+    description: 'Contemplative counterpoint and solo piano fugues recorded in studio fidelity under CC0.',
+    moodTag: 'Classical Piano',
+    licenseName: 'CC0 1.0 Public Domain',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    attributionText: 'Kimiko Ishizaka — Art of the Fugue (CC0)',
+    artworkUrl: 'https://archive.org/services/img/cassetteur-art-of-the-fugue-v1',
+    estimatedMinutes: 78,
+    estimatedSizeMb: 94,
+    estimatedTrackCount: 20,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:Antonio11BeethovenSonatas',
+    source: 'archive-cc',
+    archiveIdentifier: 'Antonio11BeethovenSonatas',
+    title: 'Beethoven — Moonlight & Appassionata Sonatas',
+    subtitle: 'Solo Piano Sonatas (CC0)',
+    description: "Expressive solo piano recordings of Beethoven's Moonlight and Appassionata sonatas.",
+    moodTag: 'Classical Piano',
+    licenseName: 'CC0 1.0 Public Domain',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    attributionText: 'Antonio11 — Beethoven Piano Sonatas (CC0)',
+    artworkUrl: 'https://archive.org/services/img/Antonio11BeethovenSonatas',
+    estimatedMinutes: 36,
+    estimatedSizeMb: 34,
+    estimatedTrackCount: 5,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:Vivaldi_gloria2011',
+    source: 'archive-cc',
+    archiveIdentifier: 'Vivaldi_gloria2011',
+    title: 'Vivaldi — Gloria in D Major',
+    subtitle: 'St Matthews Concert Choir (CC0)',
+    description: "Uplifting Baroque choral and orchestral live concert performance of Vivaldi's Gloria.",
+    moodTag: 'Baroque Classical',
+    licenseName: 'CC0 1.0 Public Domain',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    attributionText: 'St Matthews Concert Choir — Vivaldi Gloria (CC0)',
+    artworkUrl: 'https://archive.org/services/img/Vivaldi_gloria2011',
+    estimatedMinutes: 30,
+    estimatedSizeMb: 56,
+    estimatedTrackCount: 11,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:TheGymnopediesIterations',
+    source: 'archive-cc',
+    archiveIdentifier: 'TheGymnopediesIterations',
+    title: 'Erik Satie — The Gymnopédies Iterations',
+    subtitle: 'Ambient Minimalist Piano (PDM 1.0)',
+    description: "Gentle, hypnotic minimalist piano iterations inspired by Erik Satie's Gymnopédies for calm lobbies and reading.",
+    moodTag: 'Minimalist Piano',
+    licenseName: 'Public Domain Mark 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
+    attributionText: 'Thomas Park — Satie Gymnopédies Iterations (Treetrunk, PDM 1.0)',
+    artworkUrl: 'https://archive.org/services/img/TheGymnopediesIterations',
+    estimatedMinutes: 49,
+    estimatedSizeMb: 60,
+    estimatedTrackCount: 11,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:BeethovenSymphonyNo.7_807',
+    source: 'archive-cc',
+    archiveIdentifier: 'BeethovenSymphonyNo.7_807',
+    title: 'Beethoven — Symphony No. 7 in A Major',
+    subtitle: 'Philadelphia Orchestra / Stokowski (1927 PD)',
+    description: "Historic public-domain orchestral recording of Beethoven's rhythmic Seventh Symphony.",
+    moodTag: 'Classical Orchestra',
+    licenseName: 'Public Domain Mark 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
+    attributionText: 'Philadelphia Orchestra / Leopold Stokowski (PDM 1.0)',
+    artworkUrl: 'https://archive.org/services/img/BeethovenSymphonyNo.7_807',
+    estimatedMinutes: 36,
+    estimatedSizeMb: 83,
+    estimatedTrackCount: 4,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:BrahmsSymphonyNo.1',
+    source: 'archive-cc',
+    archiveIdentifier: 'BrahmsSymphonyNo.1',
+    title: 'Brahms — Symphony No. 1 in C Minor',
+    subtitle: 'Philadelphia Orchestra / Stokowski (1927 PD)',
+    description: "Historic public-domain symphonic recording of Brahms' monumental First Symphony.",
+    moodTag: 'Classical Orchestra',
+    licenseName: 'Public Domain Mark 1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/mark/1.0/',
+    attributionText: 'Philadelphia Orchestra / Leopold Stokowski (PDM 1.0)',
+    artworkUrl: 'https://archive.org/services/img/BrahmsSymphonyNo.1',
+    estimatedMinutes: 40,
+    estimatedSizeMb: 93,
+    estimatedTrackCount: 4,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:leerosevere_musicforpodcasts_6',
+    source: 'archive-cc',
+    archiveIdentifier: 'leerosevere_musicforpodcasts_6',
+    title: 'Lee Rosevere — Music For Podcasts 6',
+    subtitle: 'Warm Ambient & Study Instrumentals',
+    description: 'Clean, unobtrusive ambient and mellow instrumental cues crafted for creators, podcasts, and focus.',
+    moodTag: 'Ambient',
+    licenseName: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    attributionText: 'Lee Rosevere — Music For Podcasts 6 (CC BY 4.0)',
+    artworkUrl: 'https://archive.org/services/img/leerosevere_musicforpodcasts_6',
+    estimatedMinutes: 42,
+    estimatedSizeMb: 98,
+    estimatedTrackCount: 17,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:leerosevere_musicforpodcasts_5',
+    source: 'archive-cc',
+    archiveIdentifier: 'leerosevere_musicforpodcasts_5',
+    title: 'Lee Rosevere — Music For Podcasts 5',
+    subtitle: 'Lo-Fi Chill & Instrumental Beds',
+    description: 'Laid-back instrumental grooves and atmospheric textures built for background listening and OBS streams.',
+    moodTag: 'Lo-Fi Chill',
+    licenseName: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    attributionText: 'Lee Rosevere — Music For Podcasts 5 (CC BY 4.0)',
+    artworkUrl: 'https://archive.org/services/img/leerosevere_musicforpodcasts_5',
+    estimatedMinutes: 40,
+    estimatedSizeMb: 92,
+    estimatedTrackCount: 17,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:bof060',
+    source: 'archive-cc',
+    archiveIdentifier: 'bof060',
+    title: 'Grove of Whispers — The Sheltering Sky',
+    subtitle: 'Long-Form Deep Ambient',
+    description: 'Expansive, serene ambient soundscapes designed for deep work, flights, and quiet rest.',
+    moodTag: 'Deep Ambient',
+    licenseName: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    attributionText: 'Grove of Whispers — The Sheltering Sky (CC BY 4.0)',
+    artworkUrl: 'https://archive.org/services/img/bof060',
+    estimatedMinutes: 52,
+    estimatedSizeMb: 88,
+    estimatedTrackCount: 3,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:aquatone-mental-images',
+    source: 'archive-cc',
+    archiveIdentifier: 'aquatone-mental-images',
+    title: 'Aquatone — Mental Images',
+    subtitle: 'Chill Electronic & Atmospheric',
+    description: 'Melodic chillout electronica and glowing synth pads for evening coding and lounge sessions.',
+    moodTag: 'Electronic',
+    licenseName: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    attributionText: 'Aquatone — Mental Images (CC BY 4.0)',
+    artworkUrl: 'https://archive.org/services/img/aquatone-mental-images',
+    estimatedMinutes: 67,
+    estimatedSizeMb: 154,
+    estimatedTrackCount: 12,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:Lingua_Lustra_-_Violet',
+    source: 'archive-cc',
+    archiveIdentifier: 'Lingua_Lustra_-_Violet',
+    title: 'Lingua Lustra — Violet',
+    subtitle: 'Downtempo & Dub Ambient',
+    description: 'Warm analog downtempo chords and gentle dub-ambient pulses for late-night focus.',
+    moodTag: 'Downtempo',
+    licenseName: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    attributionText: 'Lingua Lustra — Violet (CC BY 3.0)',
+    artworkUrl: 'https://archive.org/services/img/Lingua_Lustra_-_Violet',
+    estimatedMinutes: 48,
+    estimatedSizeMb: 110,
+    estimatedTrackCount: 6,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:FNet018',
+    source: 'archive-cc',
+    archiveIdentifier: 'FNet018',
+    title: 'Fature — Choice by Definition',
+    subtitle: 'Jazz-Infused Downtempo Beats',
+    description: 'Smooth jazz-inflected downtempo instrumentals and mellow beats from FatureNet.',
+    moodTag: 'Jazz',
+    licenseName: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    attributionText: 'Fature — FatureNet [FNet018] (CC BY 3.0)',
+    artworkUrl: 'https://archive.org/services/img/FNet018',
+    estimatedMinutes: 37,
+    estimatedSizeMb: 86,
+    estimatedTrackCount: 9,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:OrquestaDePerros-RolesYOficios',
+    source: 'archive-cc',
+    archiveIdentifier: 'OrquestaDePerros-RolesYOficios',
+    title: 'Orquesta de Perros — Roles y Oficios',
+    subtitle: 'Acoustic Latin Folk & Ensemble',
+    description: 'Organic acoustic folk and warm Latin ensemble arrangements with lively storytelling spirit.',
+    moodTag: 'World / Folk',
+    licenseName: 'CC BY 3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/',
+    attributionText: 'Orquesta de Perros — Roles y Oficios (CC BY 3.0)',
+    artworkUrl: 'https://archive.org/services/img/OrquestaDePerros-RolesYOficios',
+    estimatedMinutes: 43,
+    estimatedSizeMb: 63,
+    estimatedTrackCount: 12,
+    desktopOnly: false,
+    commercialSafe: true,
+  },
+  {
+    id: 'ia:doubleinfinity',
+    source: 'archive-cc',
+    archiveIdentifier: 'doubleinfinity',
+    title: 'Orquesta Arrecife — Double Infinity',
+    subtitle: 'Acoustic & Indie Instrumental',
+    description: 'Crisp acoustic guitar and chamber-indie instrumental vignettes for relaxed daytime listening.',
+    moodTag: 'Acoustic',
+    licenseName: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    attributionText: 'Orquesta Arrecife — Double Infinity (CC BY 4.0)',
+    artworkUrl: 'https://archive.org/services/img/doubleinfinity',
+    estimatedMinutes: 18,
+    estimatedSizeMb: 41,
+    estimatedTrackCount: 9,
+    desktopOnly: false,
+    commercialSafe: true,
   },
   {
     ...RP_BLOCK_DEFAULTS,
@@ -158,6 +453,16 @@ export const CURATED_OFFLINE_PACKS: readonly OfflinePackCatalogItem[] = [
     description: 'Pre-cached world music, Afrobeat, and global groove block from Radio Paradise.',
     moodTag: 'World',
     artworkUrl: 'https://img.radioparadise.com/channels/chan-3.jpg',
+  },
+  {
+    ...RP_BLOCK_DEFAULTS,
+    id: 'rp:block:5',
+    rpChannelId: '5',
+    title: 'Radio Paradise — Beyond Mix Offline Block',
+    subtitle: '~30 min AAC 320k Beyond Block',
+    description: 'Pre-cached ambient, electronic, and adventurous instrumental block from Radio Paradise.',
+    moodTag: 'Beyond',
+    artworkUrl: 'https://img.radioparadise.com/channels/chan-0.jpg',
   },
 ];
 
@@ -616,4 +921,244 @@ export function formatStorageBytes(bytes: number): string {
     return `${(bytes / mb).toFixed(1)} MB`;
   }
   return `${(bytes / gb).toFixed(1)} GB`;
+}
+
+export interface SearchArchiveCcPacksOptions {
+  commercialOnly?: boolean;
+  limit?: number;
+  fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+}
+
+function readFirstString(value: unknown): string | undefined {
+  const direct = readString(value);
+  if (direct) {
+    return direct;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const candidate = readString(item);
+      if (candidate) {
+        return candidate;
+      }
+    }
+  }
+  return undefined;
+}
+
+function stripHtmlAndTruncate(raw: string, maxLength = 220): string {
+  const plain = raw
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (plain.length <= maxLength) {
+    return plain;
+  }
+  return `${plain.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+function normalizeArchiveLicenseUrl(rawUrl: string | undefined): string {
+  if (!rawUrl) {
+    return 'https://creativecommons.org/';
+  }
+  const trimmed = rawUrl.trim();
+  if (/^http:\/\/creativecommons\.org\//i.test(trimmed)) {
+    return trimmed.replace(/^http:\/\//i, 'https://');
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return 'https://creativecommons.org/';
+}
+
+function classifyArchiveLicense(licenseUrl: string): {
+  licenseName: string;
+  commercialSafe: boolean;
+} {
+  const lower = licenseUrl.toLowerCase();
+  const versionMatch = /\/(\d+\.\d+)(?:\/|$)/.exec(lower);
+  const versionSuffix = versionMatch ? ` ${versionMatch[1]}` : '';
+
+  if (lower.includes('/publicdomain/zero')) {
+    return {
+      licenseName: `CC0${versionSuffix || ' 1.0'} Public Domain`,
+      commercialSafe: true,
+    };
+  }
+  if (lower.includes('/publicdomain/mark')) {
+    return {
+      licenseName: `Public Domain Mark${versionSuffix || ' 1.0'}`,
+      commercialSafe: true,
+    };
+  }
+  if (lower.includes('publicdomain')) {
+    return {
+      licenseName: 'Public Domain',
+      commercialSafe: true,
+    };
+  }
+  if (lower.includes('by-nc-nd')) {
+    return {
+      licenseName: `CC BY-NC-ND${versionSuffix}`,
+      commercialSafe: false,
+    };
+  }
+  if (lower.includes('by-nc-sa')) {
+    return {
+      licenseName: `CC BY-NC-SA${versionSuffix}`,
+      commercialSafe: false,
+    };
+  }
+  if (lower.includes('by-nc') || lower.includes('/nc/') || lower.includes('-nc')) {
+    return {
+      licenseName: `CC BY-NC${versionSuffix}`,
+      commercialSafe: false,
+    };
+  }
+  if (lower.includes('by-sa')) {
+    return {
+      licenseName: `CC BY-SA${versionSuffix}`,
+      commercialSafe: true,
+    };
+  }
+  if (lower.includes('by-nd')) {
+    return {
+      licenseName: `CC BY-ND${versionSuffix}`,
+      commercialSafe: true,
+    };
+  }
+  if (lower.includes('creativecommons.org/licenses/by')) {
+    return {
+      licenseName: `CC BY${versionSuffix}`,
+      commercialSafe: true,
+    };
+  }
+  return {
+    licenseName: 'Creative Commons',
+    commercialSafe: false,
+  };
+}
+
+/**
+ * Searches Archive.org for Creative Commons / Public Domain audio items and maps them
+ * into `OfflinePackCatalogItem` entries.
+ */
+export async function searchArchiveCcPacks(
+  query: string,
+  options?: SearchArchiveCcPacksOptions,
+): Promise<OfflinePackCatalogItem[]> {
+  const commercialOnly = options?.commercialOnly ?? false;
+  const rawLimit = options?.limit ?? 20;
+  const limit = Math.max(1, Math.min(50, Math.trunc(Number.isFinite(rawLimit) ? rawLimit : 20)));
+  const fetchImpl = options?.fetchImpl ?? fetch;
+
+  const trimmedQuery = query.trim().replace(/[\r\n]+/g, ' ');
+  const queryParts: string[] = [];
+  if (trimmedQuery.length > 0) {
+    queryParts.push(`(${trimmedQuery})`);
+  }
+  queryParts.push('mediatype:audio');
+  queryParts.push('(licenseurl:*creativecommons* OR licenseurl:*publicdomain*)');
+  if (commercialOnly) {
+    queryParts.push('-licenseurl:*nc*');
+  }
+
+  const params = new URLSearchParams();
+  params.set('q', queryParts.join(' AND '));
+  for (const field of [
+    'identifier',
+    'title',
+    'creator',
+    'description',
+    'licenseurl',
+    'subject',
+    'item_size',
+  ]) {
+    params.append('fl[]', field);
+  }
+  params.append('sort[]', 'downloads desc');
+  params.set('rows', String(limit));
+  params.set('page', '1');
+  params.set('output', 'json');
+
+  const url = `https://archive.org/advancedsearch.php?${params.toString()}`;
+  const response = await fetchImpl(url, {
+    signal: options?.signal,
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`Archive.org search request failed (${response.status}).`);
+  }
+
+  const payload: unknown = await response.json();
+  if (!isRecord(payload) || !isRecord(payload.response) || !Array.isArray(payload.response.docs)) {
+    return [];
+  }
+
+  const seenIds = new Set<string>();
+  const results: OfflinePackCatalogItem[] = [];
+
+  for (const rawDoc of payload.response.docs) {
+    if (!isRecord(rawDoc)) {
+      continue;
+    }
+    const identifier = readFirstString(rawDoc.identifier);
+    if (!identifier || seenIds.has(identifier)) {
+      continue;
+    }
+
+    const title = readFirstString(rawDoc.title) ?? identifier;
+    const creator = readFirstString(rawDoc.creator);
+    const rawDescription = readFirstString(rawDoc.description);
+    const rawLicenseUrl = readFirstString(rawDoc.licenseurl);
+    const licenseUrl = normalizeArchiveLicenseUrl(rawLicenseUrl);
+    const { licenseName, commercialSafe } = classifyArchiveLicense(licenseUrl);
+
+    if (commercialOnly && !commercialSafe) {
+      continue;
+    }
+
+    seenIds.add(identifier);
+
+    const rawSubject = readFirstString(rawDoc.subject);
+    const moodTag =
+      rawSubject && rawSubject.length <= 32 ? rawSubject : 'Archive CC';
+    const itemSizeBytes = readFiniteNumber(rawDoc.item_size);
+    const estimatedSizeMb =
+      itemSizeBytes !== undefined && itemSizeBytes > 0
+        ? Math.max(1, Math.round(itemSizeBytes / (1024 * 1024)))
+        : 45;
+    const estimatedMinutes = Math.max(5, Math.min(180, Math.round(estimatedSizeMb * 0.7)));
+    const description = rawDescription
+      ? stripHtmlAndTruncate(rawDescription)
+      : `Creative Commons audio pack from Archive.org (${licenseName}).`;
+    const attributionText = creator
+      ? `${creator} (${licenseName})`
+      : `${title} (${licenseName})`;
+
+    results.push({
+      id: `ia:${identifier}`,
+      source: 'archive-cc',
+      archiveIdentifier: identifier,
+      title,
+      subtitle: creator ?? 'Archive.org Creative Commons',
+      description,
+      moodTag,
+      licenseName,
+      licenseUrl,
+      attributionText,
+      artworkUrl: `https://archive.org/services/img/${encodeURIComponent(identifier)}`,
+      estimatedMinutes,
+      estimatedSizeMb,
+      estimatedTrackCount: 8,
+      desktopOnly: false,
+      commercialSafe,
+    });
+  }
+
+  return results;
 }

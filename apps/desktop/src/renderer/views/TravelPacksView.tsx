@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   formatOfflineDuration,
   formatStorageBytes,
   getOfflinePackCatalog,
   isSafeExternalUrl,
+  searchArchiveCcPacks,
   type DownloadedOfflinePack,
   type OfflineDownloadProgress,
   type OfflinePackCatalogItem,
@@ -22,10 +23,38 @@ import {
   Plane,
   Play,
   Radio,
+  Search,
+  ShieldCheck,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { usePlayerStore } from '../store/use-player-store';
+
+type LicenseFilter = 'all' | 'commercial' | 'personal';
+
+function CommercialBadge({ commercialSafe }: { commercialSafe?: boolean }) {
+  if (commercialSafe) {
+    return (
+      <span
+        title="CC0 / CC-BY — cleared for hotel lobbies, cafés, and commercial spaces"
+        className="inline-flex items-center gap-1 rounded-full border border-[#3b6df6]/30 bg-[#3b6df6]/10 px-2 py-0.5 text-[10px] font-semibold text-[#2563eb] dark:border-sky-400/35 dark:bg-sky-400/15 dark:text-sky-300"
+      >
+        <ShieldCheck className="h-3 w-3" />
+        Lobby / Commercial Safe
+      </span>
+    );
+  }
+  return (
+    <span
+      title="Non-Commercial (NC) or listener-supported personal listening only"
+      className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-300"
+    >
+      <UserCheck className="h-3 w-3" />
+      Personal Only (NC)
+    </span>
+  );
+}
 
 function CatalogPackCard({
   item,
@@ -68,6 +97,7 @@ function CatalogPackCard({
             <span className="rounded-full bg-[#3b6df6]/12 px-2 py-0.5 text-[10px] font-semibold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
               {item.moodTag}
             </span>
+            <CommercialBadge commercialSafe={item.commercialSafe} />
             <span className="rounded-full bg-slate-900/5 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-white/10 dark:text-slate-300">
               ~{item.estimatedMinutes} min · ~{item.estimatedSizeMb} MB
             </span>
@@ -184,16 +214,60 @@ export function TravelPacksView() {
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
 
   const [expandedPackIds, setExpandedPackIds] = useState<Record<string, boolean>>({});
+  const [licenseFilter, setLicenseFilter] = useState<LicenseFilter>('all');
+  const [archiveQuery, setArchiveQuery] = useState('');
+  const [archiveResults, setArchiveResults] = useState<OfflinePackCatalogItem[]>([]);
+  const [searchingArchive, setSearchingArchive] = useState(false);
 
   const catalog = useMemo(() => getOfflinePackCatalog({ includeDesktopOnly: true }), []);
-  const rpBlocks = useMemo(
-    () => catalog.filter((item) => item.source === 'radioparadise-block'),
+  const catalogById = useMemo(
+    () => new Map(catalog.map((item) => [item.id, item])),
     [catalog]
+  );
+
+  const filteredCatalog = useMemo(() => {
+    if (licenseFilter === 'commercial') {
+      return catalog.filter((item) => item.commercialSafe === true);
+    }
+    if (licenseFilter === 'personal') {
+      return catalog.filter((item) => !item.commercialSafe);
+    }
+    return catalog;
+  }, [catalog, licenseFilter]);
+
+  const rpBlocks = useMemo(
+    () => filteredCatalog.filter((item) => item.source === 'radioparadise-block'),
+    [filteredCatalog]
   );
   const archivePacks = useMemo(
-    () => catalog.filter((item) => item.source === 'archive-cc'),
+    () => filteredCatalog.filter((item) => item.source === 'archive-cc'),
+    [filteredCatalog]
+  );
+  const commercialSafeCount = useMemo(
+    () => catalog.filter((item) => item.commercialSafe === true).length,
     [catalog]
   );
+
+  const handleArchiveSearch = async (e: FormEvent) => {
+    e.preventDefault();
+    const q = archiveQuery.trim();
+    if (!q) {
+      setArchiveResults([]);
+      return;
+    }
+    setSearchingArchive(true);
+    try {
+      const results = await searchArchiveCcPacks(q, {
+        commercialOnly: licenseFilter === 'commercial',
+        limit: 8,
+      });
+      setArchiveResults(results);
+    } catch {
+      setArchiveResults([]);
+    } finally {
+      setSearchingArchive(false);
+    }
+  };
 
   const downloadedById = useMemo(
     () => new Map(downloadedPacks.map((p) => [p.packId, p])),
@@ -253,6 +327,111 @@ export function TravelPacksView() {
         </div>
       </header>
 
+      {/* License Filter Pills & Archive.org CC Search */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { id: 'all', label: `All Packs (${catalog.length})` },
+              { id: 'commercial', label: `Lobby / Commercial Safe (${commercialSafeCount})` },
+              { id: 'personal', label: `Personal Only (${catalog.length - commercialSafeCount})` },
+            ] as const
+          ).map((pill) => {
+            const active = licenseFilter === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setLicenseFilter(pill.id)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                    : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90'
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <form onSubmit={(e) => void handleArchiveSearch(e)} className="flex items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={archiveQuery}
+              onChange={(e) => setArchiveQuery(e.target.value)}
+              placeholder="Search Archive.org CC packs..."
+              aria-label="Search Archive.org Creative Commons packs"
+              className="apple-glass-pill w-56 rounded-full py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={searchingArchive}
+            className="rounded-full bg-[#3b6df6] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2b5ce6] disabled:opacity-50"
+          >
+            {searchingArchive ? 'Searching...' : 'Search'}
+          </button>
+        </form>
+      </div>
+
+      {archiveResults.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Archive.org CC Search Results ({archiveResults.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setArchiveResults([]);
+                setArchiveQuery('');
+              }}
+              className="text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+            >
+              Clear results
+            </button>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {archiveResults.map((item) => (
+              <article
+                key={item.id}
+                className="apple-glass-card flex items-center justify-between gap-3 rounded-3xl p-4"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-full bg-[#3b6df6]/12 px-2 py-0.5 text-[10px] font-semibold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
+                      {item.moodTag}
+                    </span>
+                    <CommercialBadge commercialSafe={item.commercialSafe} />
+                  </div>
+                  <h3 className="mt-1 truncate text-sm font-bold text-slate-900 dark:text-white">
+                    {item.title}
+                  </h3>
+                  <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                    {item.licenseName} · {item.attributionText}
+                  </p>
+                </div>
+                {item.archiveIdentifier && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleOpenExternal(`https://archive.org/details/${encodeURIComponent(item.archiveIdentifier!)}`)
+                    }
+                    className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-white hover:text-[#3b6df6] dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Archive
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Downloaded & Ready Offline */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
@@ -306,6 +485,11 @@ export function TravelPacksView() {
                           <span className="rounded-full bg-[#3b6df6]/12 px-2 py-0.5 text-[10px] font-semibold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
                             {pack.moodTag}
                           </span>
+                          <CommercialBadge
+                            commercialSafe={
+                              pack.commercialSafe ?? catalogById.get(pack.packId)?.commercialSafe
+                            }
+                          />
                           <span className="rounded-full bg-slate-900/5 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-white/10 dark:text-slate-300">
                             {pack.tracks.length} tracks ·{' '}
                             {formatOfflineDuration(pack.totalDurationSeconds)} ·{' '}

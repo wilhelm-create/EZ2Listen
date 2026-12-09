@@ -1,6 +1,12 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { Pin, Play, Plus, Radio, ShieldCheck, Waves } from 'lucide-react';
-import { PROVIDER_METADATA, type ProviderId } from '@ez2listen/core';
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Download, Pin, Play, Plus, Radio, ShieldCheck, Upload, Waves } from 'lucide-react';
+import {
+  PROVIDER_METADATA,
+  exportStationsToM3u,
+  parseM3uPlaylist,
+  parseOpmlPlaylist,
+  type ProviderId,
+} from '@ez2listen/core';
 import { usePlayerStore } from '../store/use-player-store';
 
 type SourceTab =
@@ -8,19 +14,35 @@ type SourceTab =
   | 'flac'
   | 'somafm'
   | 'curated'
+  | 'indie'
   | 'romania'
   | 'soundscape'
   | 'custom';
 
 const TABS: ReadonlyArray<{ id: SourceTab; label: string }> = [
   { id: 'all', label: 'All Zero-Ad' },
-  { id: 'flac', label: 'FLAC Lossless (RP · Rondo Classic)' },
+  { id: 'flac', label: 'FLAC Lossless (RP · FLAC Showcase · Rondo)' },
   { id: 'somafm', label: 'SomaFM' },
-  { id: 'curated', label: 'FIP / Swiss / KEXP / WQXR / Dublab / NTS / Nightride' },
+  { id: 'curated', label: 'Public & Curated (FIP · France Musique · Concertzender · Public)' },
+  { id: 'indie', label: 'Indie & Community (NTS · Nightride · Indie)' },
   { id: 'romania', label: 'Romania RO' },
-  { id: 'soundscape', label: 'Soundscapes (0 MB)' },
-  { id: 'custom', label: 'Custom URL / .m3u / .pls' },
+  { id: 'soundscape', label: '0-MB Music & Soundscapes (21)' },
+  { id: 'custom', label: 'Custom URL / M3U / OPML' },
 ];
+
+const FLAC_PROVIDER_IDS: readonly ProviderId[] = ['radioparadise', 'flacradio', 'rondo'];
+const PUBLIC_CURATED_PROVIDER_IDS: readonly ProviderId[] = [
+  'fip',
+  'francemusique',
+  'swiss',
+  'fluxfm',
+  'kexp',
+  'wqxr',
+  'dublab',
+  'concertzender',
+  'publicradio',
+];
+const INDIE_COMMUNITY_PROVIDER_IDS: readonly ProviderId[] = ['nts', 'nightride', 'indieradio'];
 
 export function MultiSourcesView() {
   const stations = usePlayerStore((s) => s.stations);
@@ -31,12 +53,15 @@ export function MultiSourcesView() {
   const pinStation = usePlayerStore((s) => s.pinStation);
   const unpinStation = usePlayerStore((s) => s.unpinStation);
   const addCustomStation = usePlayerStore((s) => s.addCustomStation);
+  const showToast = usePlayerStore((s) => s.showToast);
 
   const [tab, setTab] = useState<SourceTab>('all');
   const [customName, setCustomName] = useState('');
   const [customUrl, setCustomUrl] = useState('');
   const [customTags, setCustomTags] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [importingPlaylist, setImportingPlaylist] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const pinnedIds = useMemo(
     () => new Set(pinnedStations.map((p) => p.station.id)),
@@ -54,21 +79,17 @@ export function MultiSourcesView() {
     return combinedStations.filter((station) => {
       if (tab === 'all') return true;
       if (tab === 'flac') {
-        const flacIds: readonly ProviderId[] = ['radioparadise', 'rondo'];
-        return flacIds.includes(station.providerId);
+        return (
+          FLAC_PROVIDER_IDS.includes(station.providerId) ||
+          station.streams.some((s) => s.codec === 'FLAC')
+        );
       }
       if (tab === 'somafm') return station.providerId === 'somafm';
       if (tab === 'curated') {
-        const curatedIds: readonly ProviderId[] = [
-          'fip',
-          'swiss',
-          'kexp',
-          'wqxr',
-          'dublab',
-          'nts',
-          'nightride',
-        ];
-        return curatedIds.includes(station.providerId);
+        return PUBLIC_CURATED_PROVIDER_IDS.includes(station.providerId);
+      }
+      if (tab === 'indie') {
+        return INDIE_COMMUNITY_PROVIDER_IDS.includes(station.providerId);
       }
       if (tab === 'romania') {
         return (
@@ -107,6 +128,60 @@ export function MultiSourcesView() {
     }
   };
 
+  const handleImportPlaylistFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingPlaylist(true);
+    try {
+      const content = await file.text();
+      const lowerName = file.name.toLowerCase();
+      const parsed =
+        lowerName.endsWith('.opml') || lowerName.endsWith('.xml') || content.trimStart().startsWith('<')
+          ? parseOpmlPlaylist(content)
+          : parseM3uPlaylist(content);
+
+      if (parsed.length === 0) {
+        showToast('No valid http/https radio streams found in playlist.');
+        return;
+      }
+
+      let importedCount = 0;
+      for (const item of parsed.slice(0, 50)) {
+        const streamUrl = item.streams[0]?.url;
+        if (!streamUrl) continue;
+        const created = await addCustomStation({
+          name: item.name,
+          url: streamUrl,
+          tags: item.tags,
+          description: item.description,
+        });
+        if (created) importedCount += 1;
+      }
+      showToast(`Imported ${importedCount} station${importedCount === 1 ? '' : 's'} from ${file.name}.`);
+      setTab('custom');
+    } finally {
+      setImportingPlaylist(false);
+    }
+  };
+
+  const handleExportM3u = () => {
+    const targets = customStations.length > 0 ? customStations : pinnedStations.map((p) => p.station);
+    if (targets.length === 0) {
+      showToast('Add custom or pinned stations first to export an M3U playlist.');
+      return;
+    }
+    const m3uContent = exportStationsToM3u(targets);
+    const blob = new Blob([m3uContent], { type: 'audio/x-mpegurl;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'ez2listen-stations.m3u';
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${targets.length} stations to ez2listen-stations.m3u.`);
+  };
+
   return (
     <section className="flex h-full flex-col gap-5 overflow-y-auto p-6">
       <header>
@@ -118,8 +193,9 @@ export function MultiSourcesView() {
           Multi-Source Radio &amp; Soundscapes
         </h1>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Radio Paradise &amp; Rondo Classic FLAC, FluxFM 320k, SomaFM, FIP, Radio Swiss, KEXP,
-          WQXR, Dublab, NTS, Nightride FM, Romania RO, procedural Soundscapes, and custom streams.
+          Radio Paradise, Lossless FLAC Showcase &amp; Rondo Classic FLAC, France Musique,
+          Concertzender, World Public Radio, FluxFM 320k, SomaFM, FIP, Radio Swiss, KEXP, WQXR,
+          Dublab, NTS, Nightride FM, Independent &amp; Community, 21 0-MB Soundscapes, and M3U/OPML imports.
         </p>
       </header>
 
@@ -178,8 +254,35 @@ export function MultiSourcesView() {
             value={customTags}
             onChange={(e) => setCustomTags(e.target.value)}
             placeholder="Optional tags (comma-separated: jazz, chill, hi-fi)"
-            className="rounded-xl border border-slate-900/10 bg-white/75 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-[#3b6df6] dark:border-white/10 dark:bg-slate-900/70 dark:text-slate-100 dark:focus:border-sky-400 md:col-span-4"
+            className="rounded-xl border border-slate-900/10 bg-white/75 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-[#3b6df6] dark:border-white/10 dark:bg-slate-900/70 dark:text-slate-100 dark:focus:border-sky-400 md:col-span-2"
           />
+          <div className="flex flex-wrap items-center justify-end gap-2 md:col-span-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".m3u,.m3u8,.opml,.xml"
+              onChange={(e) => void handleImportPlaylistFile(e)}
+              className="hidden"
+              aria-label="Import M3U or OPML playlist file"
+            />
+            <button
+              type="button"
+              disabled={importingPlaylist}
+              onClick={() => fileInputRef.current?.click()}
+              className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-[#3b6df6] disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-sky-300"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              {importingPlaylist ? 'Importing...' : 'Import M3U / OPML'}
+            </button>
+            <button
+              type="button"
+              onClick={handleExportM3u}
+              className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-[#3b6df6] dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-sky-300"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export M3U
+            </button>
+          </div>
         </form>
       )}
 

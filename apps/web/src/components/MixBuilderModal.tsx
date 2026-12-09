@@ -149,8 +149,8 @@ export function MixBuilderModal({
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isRo
-                  ? 'Combină până la 3 straturi Web Audio offline · 100% fără taxe PRO / UCMR-ADA'
-                  : 'Blend up to 3 offline Web Audio layers · 100% royalty-free & lobby-safe'}
+                  ? `Combină până la ${MAX_SOUNDSCAPE_MIX_LAYERS} straturi Web Audio offline · 100% fără taxe PRO / UCMR-ADA`
+                  : `Blend up to ${MAX_SOUNDSCAPE_MIX_LAYERS} offline Web Audio layers · 100% royalty-free & lobby-safe`}
               </p>
             </div>
           </div>
@@ -200,7 +200,7 @@ export function MixBuilderModal({
           </div>
         </div>
 
-        {/* Layer Picker (up to 3) */}
+        {/* Layer Picker (up to 4) grouped by category */}
         <div className="mt-5">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -213,26 +213,59 @@ export function MixBuilderModal({
             </span>
           </div>
 
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {SOUNDSCAPE_CONFIGS.map((cfg) => {
-              const selected = activeLayerIds.has(cfg.id);
-              const disabledAdd = !selected && draftLayers.length >= MAX_SOUNDSCAPE_MIX_LAYERS;
-              return (
-                <button
-                  key={cfg.id}
-                  type="button"
-                  disabled={disabledAdd}
-                  onClick={() => handleToggleLayer(cfg.id)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                    selected
-                      ? 'bg-[#3b6df6] text-white shadow-sm'
-                      : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/80'
-                  }`}
-                >
-                  {cfg.name}
-                </button>
-              );
-            })}
+          <div className="mt-3 space-y-3">
+            {[
+              {
+                key: 'music',
+                title: isRo ? 'Muzică Generativă 0-MB' : '0-MB Generative Music',
+                items: SOUNDSCAPE_CONFIGS.filter((cfg) => cfg.category === 'music'),
+              },
+              {
+                key: 'nature-travel',
+                title: isRo ? 'Natură & Călătorie' : 'Nature & Travel',
+                items: SOUNDSCAPE_CONFIGS.filter(
+                  (cfg) => cfg.category === 'nature' || cfg.category === 'travel',
+                ),
+              },
+              {
+                key: 'noise-focus',
+                title: isRo ? 'Zgomot & Concentrare' : 'Noise & Focus',
+                items: SOUNDSCAPE_CONFIGS.filter(
+                  (cfg) =>
+                    cfg.category === 'noise' ||
+                    cfg.category === 'focus' ||
+                    !cfg.category,
+                ),
+              },
+            ].map((group) => (
+              <div key={group.key}>
+                <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  {group.title}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {group.items.map((cfg) => {
+                    const selected = activeLayerIds.has(cfg.id);
+                    const disabledAdd =
+                      !selected && draftLayers.length >= MAX_SOUNDSCAPE_MIX_LAYERS;
+                    return (
+                      <button
+                        key={cfg.id}
+                        type="button"
+                        disabled={disabledAdd}
+                        onClick={() => handleToggleLayer(cfg.id)}
+                        className={`rounded-full px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                          selected
+                            ? 'bg-[#3b6df6] text-white shadow-sm'
+                            : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/80'
+                        }`}
+                      >
+                        {cfg.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 

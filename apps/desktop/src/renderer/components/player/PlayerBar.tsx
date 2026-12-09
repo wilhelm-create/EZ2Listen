@@ -18,13 +18,22 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
+  Waves,
 } from 'lucide-react';
 import { useState } from 'react';
-import { formatOfflineDuration } from '@ez2listen/core';
+import { formatOfflineDuration, type SoundscapeId } from '@ez2listen/core';
 import { usePlayerStore } from '../../store/use-player-store';
 import { SpectrumVisualizer } from './SpectrumVisualizer';
 
 const SLEEP_OPTIONS = [0, 15, 30, 45, 60] as const;
+
+const OVERLAY_PRESETS: ReadonlyArray<{ id: SoundscapeId; label: string }> = [
+  { id: 'soft-rain', label: '+ Rain' },
+  { id: 'vinyl-crackle', label: '+ Vinyl' },
+  { id: 'cozy-bistro', label: '+ Café' },
+  { id: 'binaural-40hz', label: '+ 40Hz' },
+  { id: 'gen-eno-ambient', label: '+ Eno Pad' },
+];
 
 function formatTimer(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -44,6 +53,8 @@ export function PlayerBar() {
   const muted = usePlayerStore((s) => s.muted);
   const sleepTimerRemainingSec = usePlayerStore((s) => s.sleepTimerRemainingSec);
   const eqPanelOpen = usePlayerStore((s) => s.eqPanelOpen);
+  const overlayLayers = usePlayerStore((s) => s.overlayLayers);
+  const overlayVolume = usePlayerStore((s) => s.overlayVolume);
 
   const activeOfflinePackId = usePlayerStore((s) => s.activeOfflinePackId);
   const downloadedPacks = usePlayerStore((s) => s.downloadedPacks);
@@ -61,6 +72,9 @@ export function PlayerBar() {
   const toggleEqPanel = usePlayerStore((s) => s.toggleEqPanel);
   const setVolume = usePlayerStore((s) => s.setVolume);
   const toggleMute = usePlayerStore((s) => s.toggleMute);
+  const toggleOverlayLayer = usePlayerStore((s) => s.toggleOverlayLayer);
+  const setOverlayVolume = usePlayerStore((s) => s.setOverlayVolume);
+  const clearOverlay = usePlayerStore((s) => s.clearOverlay);
   const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
   const toggleFullscreen = usePlayerStore((s) => s.toggleFullscreen);
   const playAdjacentOfflineTrack = usePlayerStore((s) => s.playAdjacentOfflineTrack);
@@ -69,6 +83,7 @@ export function PlayerBar() {
   const cycleOfflineRepeatMode = usePlayerStore((s) => s.cycleOfflineRepeatMode);
 
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
+  const [overlayMenuOpen, setOverlayMenuOpen] = useState(false);
 
   const activeOfflinePack = activeOfflinePackId
     ? downloadedPacks.find((p) => p.packId === activeOfflinePackId) ?? null
@@ -320,6 +335,92 @@ export function PlayerBar() {
         >
           <Share2 className="h-4 w-4" />
         </button>
+
+        {/* Radio + Ambience Overlay Dropdown */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setOverlayMenuOpen((prev) => !prev);
+              setSleepMenuOpen(false);
+            }}
+            aria-label="Radio + Ambience Overlay"
+            title="Layer procedural Rain, Vinyl, Café, 40Hz, or Eno Pad over Radio"
+            className={`flex items-center gap-1 rounded-full px-2 py-1.5 text-xs transition ${
+              overlayLayers.length > 0 || overlayMenuOpen
+                ? 'bg-[#3b6df6]/15 text-[#3b6df6] dark:bg-sky-500/25 dark:text-sky-300'
+                : 'text-slate-600 hover:bg-slate-900/5 hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-300'
+            }`}
+          >
+            <Waves className="h-4 w-4" />
+            {overlayLayers.length > 0 && (
+              <span className="font-mono text-[10px] font-semibold">+{overlayLayers.length}</span>
+            )}
+          </button>
+
+          {overlayMenuOpen && (
+            <div className="apple-glass-dock absolute bottom-12 right-0 w-64 rounded-2xl p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Radio + Ambience Overlay
+                </p>
+                {overlayLayers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearOverlay}
+                    className="text-[10px] font-semibold text-rose-500 hover:text-rose-600 dark:text-rose-300"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {OVERLAY_PRESETS.map((preset) => {
+                  const active = overlayLayers.some((l) => l.id === preset.id);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => toggleOverlayLayer(preset.id)}
+                      aria-pressed={active}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                        active
+                          ? 'bg-[#3b6df6] text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                          : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 flex items-center gap-2">
+                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                  Level
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={overlayVolume}
+                  aria-label="Ambience Overlay Volume"
+                  onChange={(e) => setOverlayVolume(Number(e.target.value))}
+                  className="h-1 flex-1 cursor-pointer accent-[#3b6df6]"
+                />
+                <span className="w-8 text-right font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                  {Math.round(overlayVolume * 100)}%
+                </span>
+              </div>
+
+              <p className="mt-2 text-[10px] text-slate-400 dark:text-slate-500">
+                Post-EQ &amp; station-persistent · fades with Sleep Timer
+              </p>
+            </div>
+          )}
+        </div>
 
         <button
           type="button"

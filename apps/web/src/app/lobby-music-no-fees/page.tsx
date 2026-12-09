@@ -127,7 +127,7 @@ export default function LobbyMusicNoFeesPage(): React.ReactElement {
                   Important Public Performance & PRO Legal Disclaimer
                 </h2>
                 <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300 sm:text-sm">
-                  Only EZ2Listen&apos;s 8 mathematical procedural soundscapes (<code>lobbySafe: true</code>)
+                  Only EZ2Listen&apos;s 21 mathematical procedural soundscapes (<code>lobbySafe: true</code>)
                   are 100% free of copyrighted sound recordings and performing rights organization
                   (PRO) repertoire such as UCMR-ADA, CREDIDAM, UPFR, ASCAP, BMI, PRS, GEMA, or
                   SACEM. Third-party live internet radio stations in the general directory broadcast
@@ -144,7 +144,7 @@ export default function LobbyMusicNoFeesPage(): React.ReactElement {
 
           <section className="apple-glass-card mt-6 rounded-3xl p-6">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              8 Strictly Lobby-Safe Procedural Soundscapes
+              21 Strictly Lobby-Safe Procedural Music &amp; Soundscapes
             </h2>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {SOUNDSCAPE_CONFIGS.map((sc) => (

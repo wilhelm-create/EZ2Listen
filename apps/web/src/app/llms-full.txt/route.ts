@@ -3,6 +3,7 @@ import {
   SOUNDSCAPE_CONFIGS,
   getAudiophilePublicStations,
   getRadioParadiseStations,
+  getWorldExpandedStations,
 } from '@ez2listen/core';
 import {
   LOCALES,
@@ -14,7 +15,7 @@ import {
 import { EZ2LISTEN_BRAND, getOfficialSocialProfiles } from '../../lib/seo/brand';
 
 const FLAC_STATIONS_SECTION = [
-  '## Verified Lossless FLAC & Flagship Zero-Ad Streams',
+  '## Verified Lossless FLAC & Flagship Zero-Ad Streams (131+ Curated Stations)',
   ...getRadioParadiseStations().map(
     (station) =>
       `- ${station.name} (${station.brandName}): ${station.description} [FLAC Lossless + AAC 320k]`,
@@ -22,17 +23,26 @@ const FLAC_STATIONS_SECTION = [
   ...getAudiophilePublicStations().map(
     (station) => `- ${station.name} (${station.brandName}): ${station.description}`,
   ),
+  ...getWorldExpandedStations()
+    .filter((station) => station.providerId === 'flacradio')
+    .map(
+      (station) =>
+        `- ${station.name} (${station.brandName}): ${station.description} [FLAC Lossless]`,
+    ),
+  '- France Musique (Radio France): 10 public-service classical, baroque, piano zen, opera, jazz, and Ocora world channels with zero commercials.',
+  '- Concertzender NL: 9 Dutch specialty public streams spanning Baroque, Bach, Early Music, Jazz, World, and Balkan/Folk.',
+  '- World Public & Community Radio: WFMU, KCRW, WWOZ, WBGO, Jazz24, KUTX, All Classical, YourClassical MPR, Venice Classic, ByteFM, Radio Meuh, Ambient Sleeping Pill, and more — 0% ads.',
   '- SomaFM: 35+ commercial-free underground, ambient, chill, and electronic channels from San Francisco.',
-  '- FIP (Radio France): 11 curated public-service music channels with zero commercials.',
+  '- FIP & Mouv’ (Radio France): Curated public-service music channels with zero commercials.',
   '- Radio Swiss (Jazz, Classic, Pop): Pure Swiss public music broadcasts with zero ads and zero presenters.',
-  '- NTS Radio: Global underground radio with 2 live channels and infinite mixtapes.',
+  '- NTS Radio: Global underground radio with 2 live channels and all 16 themed 24/7 infinite mixtapes.',
   '- Nightride FM & Nightwave Plaza: 320 kbps Synthwave, Chillsynth, Vaporwave, and Lo-Fi with zero ads.',
   '- Romanian Public & Cultural Directory: Community-verified Radio Browser discovery including local cultural broadcasts.',
 ].join('\n');
 
 const SOUNDSCAPES_SECTION = [
-  '## 8 Procedural Offline Sleep & Travel Soundscapes (0 MB, Airplane-Mode Ready)',
-  'All 8 soundscapes are synthesized in real time via the Web Audio API with zero network bandwidth, zero royalties, and full lobby-safe clearance:',
+  `## ${SOUNDSCAPE_CONFIGS.length} Procedural Offline Soundscapes & 0-MB Generative Music (0 MB, Airplane-Mode Ready)`,
+  `All ${SOUNDSCAPE_CONFIGS.length} soundscapes and 0-MB generative music beds are synthesized in real time via the Web Audio API with zero network bandwidth, zero royalties, and full lobby-safe clearance:`,
   ...SOUNDSCAPE_CONFIGS.map(
     (soundscape, index) =>
       `${index + 1}. ${soundscape.name} (id: soundscape:${soundscape.id}) — ${soundscape.description}`,
@@ -85,6 +95,8 @@ ${SOUNDSCAPES_SECTION}
 - 10-band Web Audio equalizer with 10 built-in audiophile presets (Flat, Vocal Clarity, Warm Bass, Late Night, Jazz Club, Classical Hall, Electronic, Rock Punch, Podcast & Voice, Audiophile V-Shape).
 - Smooth 10-second Sleep Timer fade-out for dorms, flights, and hotel rooms.
 - Direct origin audio streaming with zero audio re-streaming and optional 16 KB ICY burst metadata discovery.
+- Independent Radio + Ambience Overlay: blend procedural rain, vinyl crackle, café murmur, 40Hz focus, or generative ambient pads underneath any live radio stream.
+- Custom stream URLs & M3U/OPML playlist import/export stored locally in the browser, plus live Archive.org Creative Commons (CC0/CC-BY) offline pack discovery.
 - Local-first favorites and liked songs exportable as JSON, CSV, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
 
 ## Windows 11 Native Desktop Studio (EZ2Listen.exe v1.2.0)
@@ -97,7 +109,7 @@ ${SOUNDSCAPES_SECTION}
 
 ## Canonical Deep-Links & Programmatic SEO Guides
 - Direct Station Deep-Link: ${SITE_BASE_URL}/?station=radioparadise:main (supports slug or station ID)
-- Multi-Layer Soundscape Mix Deep-Link (up to 3 procedural layers): ${SITE_BASE_URL}/?mix=brown-noise:80,soft-rain:45
+- Multi-Layer Soundscape Mix Deep-Link (up to 4 procedural layers): ${SITE_BASE_URL}/?mix=brown-noise:80,soft-rain:45
 - Built-in Offline Mix Recipes: Hostel Dorm Shield (brown-noise:80,pink-noise:45), Red-Eye Flight Cabin (cabin-flight:85,brown-noise:40), Rainy Cabin Fireplace (soft-rain:75,warm-fireplace:55,mountain-creek:25), 40Hz Deep Coding (binaural-40hz:65,pink-noise:35)
 - Locked Commercial Lobby-Safe Mode: ${SITE_BASE_URL}/?preset=lobby-safe and ${SITE_BASE_URL}/embed?preset=lobby-safe
 - Pre-Flight PWA Install Trigger: ${SITE_BASE_URL}/?install=1
@@ -111,7 +123,7 @@ ${SOUNDSCAPES_SECTION}
   - lang: en | ro | es | de
   - compact: 1 | 0
   - stay: optional sanitized property welcome name for guest guidebooks (including ez2stay.com).
-- Note: preset=lobby-safe restricts playback strictly to the 8 royalty-free procedural soundscapes safe for commercial lobbies and receptions.
+- Note: preset=lobby-safe restricts playback strictly to the ${SOUNDSCAPE_CONFIGS.length} royalty-free procedural soundscapes and 0-MB generative music beds safe for commercial lobbies and receptions.
 
 ## Privacy, Security & Optional Consent Mode v2 Telemetry
 - Zero mandatory accounts, zero paywalls, zero audio commercials, and zero behavioral ad-tracking.

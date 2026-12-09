@@ -2,13 +2,26 @@ import Hls from 'hls.js';
 import {
   BUILTIN_EQ_PRESETS,
   EQ_BAND_FREQUENCIES,
+  MAX_SOUNDSCAPE_MIX_LAYERS,
   SoundscapeGenerator,
+  VALID_SOUNDSCAPE_IDS,
+  parseSoundscapeMix,
+  serializeSoundscapeMix,
   type EqBandGain,
   type SoundscapeId,
+  type SoundscapeMixLayer,
   type Station,
   type StreamEndpoint,
   type StreamTelemetry,
 } from '@ez2listen/core';
+
+export {
+  MAX_SOUNDSCAPE_MIX_LAYERS,
+  VALID_SOUNDSCAPE_IDS,
+  parseSoundscapeMix,
+  serializeSoundscapeMix,
+  type SoundscapeMixLayer,
+};
 
 export interface WebAudioEngineState {
   status: StreamTelemetry['status'];
@@ -33,17 +46,6 @@ interface WindowWithWebkitAudio extends Window {
   AudioContext?: typeof AudioContext;
   webkitAudioContext?: typeof AudioContext;
 }
-
-const VALID_SOUNDSCAPE_IDS: ReadonlySet<SoundscapeId> = new Set<SoundscapeId>([
-  'brown-noise',
-  'pink-noise',
-  'cabin-flight',
-  'mountain-creek',
-  'soft-rain',
-  'ocean-waves',
-  'warm-fireplace',
-  'binaural-40hz',
-]);
 
 export interface MediaSessionMetadataInput {
   title: string;
@@ -85,19 +87,12 @@ export function extractSoundscapeId(input: string | undefined): SoundscapeId | n
     : null;
 }
 
-export interface SoundscapeMixLayer {
-  id: SoundscapeId;
-  gain: number; // 1..100
-}
-
 export interface SoundscapeMixPreset {
   id: string;
   name: string;
   description: string;
   layers: readonly SoundscapeMixLayer[];
 }
-
-export const MAX_SOUNDSCAPE_MIX_LAYERS = 3;
 
 export const BUILTIN_SOUNDSCAPE_MIX_PRESETS: readonly SoundscapeMixPreset[] = [
   {
@@ -138,47 +133,6 @@ export const BUILTIN_SOUNDSCAPE_MIX_PRESETS: readonly SoundscapeMixPreset[] = [
     ],
   },
 ] as const;
-
-export function parseSoundscapeMix(raw: string | null | undefined): SoundscapeMixLayer[] {
-  if (!raw || typeof raw !== 'string') return [];
-  const layers: SoundscapeMixLayer[] = [];
-  const seen = new Set<SoundscapeId>();
-
-  for (const token of raw.split(',')) {
-    const trimmed = token.trim();
-    if (!trimmed) continue;
-    const [rawId, rawGain] = trimmed.split(':');
-    const id = extractSoundscapeId(rawId);
-    if (!id || seen.has(id)) continue;
-
-    let gain = 70;
-    if (rawGain !== undefined && rawGain.trim().length > 0) {
-      const parsed = Number.parseInt(rawGain.trim(), 10);
-      if (!Number.isFinite(parsed) || parsed <= 0) continue;
-      gain = Math.min(100, Math.max(1, parsed));
-    }
-
-    seen.add(id);
-    layers.push({ id, gain });
-    if (layers.length >= MAX_SOUNDSCAPE_MIX_LAYERS) break;
-  }
-
-  return layers;
-}
-
-export function serializeSoundscapeMix(layers: readonly SoundscapeMixLayer[]): string {
-  const seen = new Set<SoundscapeId>();
-  const parts: string[] = [];
-  for (const layer of layers) {
-    if (!VALID_SOUNDSCAPE_IDS.has(layer.id) || seen.has(layer.id)) continue;
-    const gain = Math.round(layer.gain);
-    if (!Number.isFinite(gain) || gain <= 0) continue;
-    seen.add(layer.id);
-    parts.push(`${layer.id}:${Math.min(100, Math.max(1, gain))}`);
-    if (parts.length >= MAX_SOUNDSCAPE_MIX_LAYERS) break;
-  }
-  return parts.join(',');
-}
 
 export function buildSoundscapeMixStation(
   layers: readonly SoundscapeMixLayer[],
@@ -245,6 +199,15 @@ export class WebAudioEngine {
 
   private bridgeSoundscapeGain: GainNode | null = null;
   private bridgeSoundscape: SoundscapeGenerator | null = null;
+
+  private overlayGain: GainNode | null = null;
+  private overlayGenerators: Array<{
+    id: SoundscapeId;
+    generator: SoundscapeGenerator;
+    gainNode: GainNode;
+  }> = [];
+  private activeOverlayLayers: SoundscapeMixLayer[] = [];
+  private overlayVolume = 0.35;
 
   private bridgeFadeTimer: ReturnType<typeof setInterval> | null = null;
   private bridgeCleanupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -629,6 +592,10 @@ export class WebAudioEngine {
     const master = ctx.createGain();
     master.gain.value = this.getEffectiveBaseVolume();
 
+    const overlayGain = ctx.createGain();
+    overlayGain.gain.value = this.activeOverlayLayers.length > 0 ? clamp(this.overlayVolume, 0, 1) : 0;
+    overlayGain.connect(master);
+
     prevNode.connect(analyser);
     analyser.connect(master);
     master.connect(ctx.destination);
@@ -637,6 +604,7 @@ export class WebAudioEngine {
     this.preampGain = preamp;
     this.primarySoundscapeGain = primaryGain;
     this.bridgeSoundscapeGain = bridgeGain;
+    this.overlayGain = overlayGain;
     this.analyser = analyser;
     this.masterGain = master;
 
@@ -677,6 +645,97 @@ export class WebAudioEngine {
 
   public getActiveMixLayers(): SoundscapeMixLayer[] {
     return this.activeMixLayers.map((l) => ({ ...l }));
+  }
+
+  public getOverlayLayers(): SoundscapeMixLayer[] {
+    return this.activeOverlayLayers.map((l) => ({ ...l }));
+  }
+
+  public getOverlayVolume(): number {
+    return this.overlayVolume;
+  }
+
+  private clearOverlayGenerators(): void {
+    for (const entry of this.overlayGenerators) {
+      try {
+        entry.generator.stop();
+      } catch {
+        // Ignore already-stopped overlay generator
+      }
+      try {
+        entry.gainNode.disconnect();
+      } catch {
+        // Ignore already-disconnected overlay gain node
+      }
+    }
+    this.overlayGenerators = [];
+  }
+
+  /**
+   * Starts or updates an independent procedural soundscape/generative bed
+   * underneath live HTMLAudioElement radio streams (zero CORS impact).
+   * Respects master mute, master volume, and sleep fade-out via `masterGain`.
+   * Never stopped automatically by `playStation()`.
+   */
+  public async startOverlay(layers: readonly SoundscapeMixLayer[]): Promise<void> {
+    const normalized = parseSoundscapeMix(serializeSoundscapeMix(layers));
+    if (normalized.length === 0) {
+      this.stopOverlay();
+      return;
+    }
+
+    this.clearOverlayGenerators();
+    this.activeOverlayLayers = normalized;
+
+    const ctx = this.ensureDspGraph();
+    if (ctx && this.overlayGain) {
+      if (ctx.state === 'suspended') {
+        try {
+          await ctx.resume();
+        } catch {
+          // Browser autoplay policy may suspend until gesture.
+        }
+      }
+      const now = ctx.currentTime;
+      this.overlayGain.gain.cancelScheduledValues(now);
+      this.overlayGain.gain.setTargetAtTime(clamp(this.overlayVolume, 0, 1), now, 0.03);
+
+      const started: Array<{
+        id: SoundscapeId;
+        generator: SoundscapeGenerator;
+        gainNode: GainNode;
+      }> = [];
+      for (const layer of normalized) {
+        const layerGain = ctx.createGain();
+        layerGain.gain.setValueAtTime(clamp(layer.gain / 100, 0, 1), now);
+        layerGain.connect(this.overlayGain);
+        const generator = new SoundscapeGenerator();
+        generator.start(layer.id, ctx, layerGain);
+        started.push({ id: layer.id, generator, gainNode: layerGain });
+      }
+      this.overlayGenerators = started;
+    }
+
+    this.applyOutputVolumes();
+  }
+
+  public stopOverlay(): void {
+    this.clearOverlayGenerators();
+    this.activeOverlayLayers = [];
+    if (this.overlayGain && this.audioCtx) {
+      const now = this.audioCtx.currentTime;
+      this.overlayGain.gain.cancelScheduledValues(now);
+      this.overlayGain.gain.setTargetAtTime(0, now, 0.02);
+    }
+  }
+
+  public setOverlayVolume(volume: number): void {
+    const clamped = clamp(Number.isFinite(volume) ? volume : 0, 0, 1);
+    this.overlayVolume = clamped;
+    if (this.overlayGain && this.audioCtx) {
+      const target = this.activeOverlayLayers.length > 0 ? clamped : 0;
+      this.overlayGain.gain.setTargetAtTime(target, this.audioCtx.currentTime, 0.03);
+    }
   }
 
   private clearBridgeTimers(): void {
@@ -1153,7 +1212,11 @@ export class WebAudioEngine {
     if (this.audioEl) {
       this.audioEl.pause();
     }
-    if (this.state.adShieldActive && this.audioCtx && this.audioCtx.state === 'running') {
+    if (
+      (this.state.adShieldActive || this.overlayGenerators.length > 0) &&
+      this.audioCtx &&
+      this.audioCtx.state === 'running'
+    ) {
       void this.audioCtx.suspend();
     }
     this.updateState({
@@ -1223,7 +1286,11 @@ export class WebAudioEngine {
       return;
     }
 
-    if (this.state.adShieldActive && this.audioCtx && this.audioCtx.state === 'suspended') {
+    if (
+      (this.state.adShieldActive || this.overlayGenerators.length > 0) &&
+      this.audioCtx &&
+      this.audioCtx.state === 'suspended'
+    ) {
       await this.audioCtx.resume();
     }
 
@@ -1552,8 +1619,16 @@ export class WebAudioEngine {
           if (this.offlineAudioEl) {
             this.offlineAudioEl.pause();
           }
-        } else if (this.audioEl) {
-          this.audioEl.pause();
+          if (this.audioCtx && this.audioCtx.state === 'running') {
+            void this.audioCtx.suspend();
+          }
+        } else {
+          if (this.audioEl) {
+            this.audioEl.pause();
+          }
+          if (this.overlayGenerators.length > 0 && this.audioCtx && this.audioCtx.state === 'running') {
+            void this.audioCtx.suspend();
+          }
         }
         this.sleepFadeCompletedPaused = true;
         this.sleepFadeMultiplier = 1;
@@ -1583,6 +1658,7 @@ export class WebAudioEngine {
 
   public destroy(): void {
     this.stop();
+    this.stopOverlay();
     if (this.audioCtx) {
       void this.audioCtx.close();
       this.audioCtx = null;
@@ -1590,6 +1666,7 @@ export class WebAudioEngine {
     this.preampGain = null;
     this.primarySoundscapeGain = null;
     this.bridgeSoundscapeGain = null;
+    this.overlayGain = null;
     this.offlineMediaSourceNode = null;
     this.offlineAudioEl = null;
     this.analyser = null;

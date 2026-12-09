@@ -739,7 +739,7 @@ describe('Next.js API Route Handlers', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { stations: Station[]; preset: string };
     expect(body.preset).toBe('lobby-safe');
-    expect(body.stations.length).toBe(8);
+    expect(body.stations.length).toBe(21);
     for (const station of body.stations) {
       expect(station.lobbySafe).toBe(true);
       expect(station.adFreeTier).toBe('royalty_free_safe');

@@ -94,19 +94,27 @@ afterEach(() => {
 });
 
 describe('Phase 1 + 2A: Soundscape mix parser, presets & param sanitization', () => {
-  it('parses and serializes up to 3 soundscape mix layers cleanly', () => {
-    const parsed = parseSoundscapeMix('brown-noise:75,soft-rain:45,warm-fireplace:30,ocean-waves:20');
+  it('parses and serializes up to 4 soundscape mix layers cleanly', () => {
+    const parsed = parseSoundscapeMix(
+      'brown-noise:75,soft-rain:45,warm-fireplace:30,ocean-waves:20,pink-noise:15',
+    );
     expect(parsed).toEqual([
       { id: 'brown-noise', gain: 75 },
       { id: 'soft-rain', gain: 45 },
       { id: 'warm-fireplace', gain: 30 },
+      { id: 'ocean-waves', gain: 20 },
     ]);
-    expect(serializeSoundscapeMix(parsed)).toBe('brown-noise:75,soft-rain:45,warm-fireplace:30');
+    expect(serializeSoundscapeMix(parsed)).toBe(
+      'brown-noise:75,soft-rain:45,warm-fireplace:30,ocean-waves:20',
+    );
 
-    // Invalid IDs, duplicates, and 0-gain entries are dropped
+    // Invalid IDs and duplicates are dropped, gains clamped to 0..100
     expect(
       parseSoundscapeMix('invalid-id:50,brown-noise:0,pink-noise:140,pink-noise:20'),
-    ).toEqual([{ id: 'pink-noise', gain: 100 }]);
+    ).toEqual([
+      { id: 'brown-noise', gain: 0 },
+      { id: 'pink-noise', gain: 100 },
+    ]);
   });
 
   it('includes the 4 required built-in soundscape mix presets', () => {

@@ -2,6 +2,7 @@ import {
   getAudiophilePublicStations,
   getRadioParadiseStations,
   getSoundscapeStations,
+  getWorldExpandedStations,
 } from '@ez2listen/core';
 import {
   LOCALES,
@@ -76,6 +77,9 @@ function buildHomeFeaturedItemList(): Record<string, unknown> {
     ...getAudiophilePublicStations().filter((station) =>
       station.streams.some((stream) => stream.codec === 'FLAC'),
     ),
+    ...getWorldExpandedStations().filter((station) =>
+      station.streams.some((stream) => stream.codec === 'FLAC'),
+    ),
   ];
   const soundscapes = getSoundscapeStations();
   const combined = [...flagshipFlacStations, ...soundscapes];
@@ -83,7 +87,7 @@ function buildHomeFeaturedItemList(): Record<string, unknown> {
   return {
     '@type': 'ItemList',
     '@id': `${SITE_BASE_URL}/#featured-streams`,
-    name: 'Flagship Lossless FLAC Radio Stations & 8 Offline Sleep Soundscapes',
+    name: `Flagship Lossless FLAC Radio Stations & ${soundscapes.length} Offline Soundscapes & 0-MB Generative Music`,
     numberOfItems: combined.length,
     itemListElement: combined.map((station, index) => ({
       '@type': 'ListItem',

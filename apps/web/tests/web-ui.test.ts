@@ -212,7 +212,7 @@ describe('EmbedPlayerWidget & ?stay= sanitization', () => {
     // Every rendered station button must belong to lobbySafe === true soundscapes
     const stationButtons = screen.getAllByRole('listitem');
     expect(stationButtons.length).toBe(soundscapes.length);
-    expect(stationButtons.length).toBe(8);
+    expect(stationButtons.length).toBe(21);
 
     const roDict = getDictionary('ro');
     const soundscapeNames = new Set(soundscapes.map((s) => getStationDisplayName(s, roDict)));

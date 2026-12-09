@@ -1,7 +1,9 @@
 export type ProviderId =
   | 'radioparadise'
+  | 'flacradio'
   | 'somafm'
   | 'fip'
+  | 'francemusique'
   | 'swiss'
   | 'nts'
   | 'nightride'
@@ -10,6 +12,9 @@ export type ProviderId =
   | 'kexp'
   | 'wqxr'
   | 'dublab'
+  | 'concertzender'
+  | 'publicradio'
+  | 'indieradio'
   | 'radiobrowser'
   | 'soundscape'
   | 'custom';
@@ -141,6 +146,8 @@ export interface AppSettings {
   obsExportEnabled: boolean;
 }
 
+export type SoundscapeCategory = 'music' | 'nature' | 'travel' | 'noise' | 'focus';
+
 export type SoundscapeId =
   | 'brown-noise'
   | 'soft-rain'
@@ -149,7 +156,20 @@ export type SoundscapeId =
   | 'binaural-40hz'
   | 'pink-noise'
   | 'cabin-flight'
-  | 'mountain-creek';
+  | 'mountain-creek'
+  | 'gen-eno-ambient'
+  | 'gen-lofi-rhodes'
+  | 'gen-deep-space'
+  | 'gen-singing-bowls'
+  | 'rain-on-tent'
+  | 'night-train'
+  | 'distant-thunder'
+  | 'cozy-bistro'
+  | 'summer-crickets'
+  | 'vinyl-crackle'
+  | 'white-noise'
+  | 'green-noise'
+  | 'binaural-4hz-sleep';
 
 export interface SoundscapeMixLayer {
   id: SoundscapeId;
@@ -160,6 +180,7 @@ export interface SoundscapeConfig {
   id: SoundscapeId;
   name: string;
   description: string;
+  category?: SoundscapeCategory;
   tags: string[];
   accentPrimary: string;
   accentSecondary: string;
@@ -297,6 +318,7 @@ export interface OfflinePackCatalogItem {
   estimatedSizeMb: number;
   estimatedTrackCount: number;
   desktopOnly: boolean;
+  commercialSafe?: boolean;
   archiveIdentifier?: string;
   rpChannelId?: string;
 }
@@ -315,6 +337,7 @@ export interface DownloadedOfflinePack {
   licenseUrl: string;
   attributionText: string;
   artworkUrl?: string;
+  commercialSafe?: boolean;
   downloadedAtIso: string;
   totalBytes: number;
   totalDurationSeconds: number;

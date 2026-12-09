@@ -165,7 +165,7 @@ describe('EmbedPlayerWidget modes, A3 white-label & postMessage protocol', () =>
     expect(screen.getByText('Popcorn Hostel')).toBeTruthy();
 
     // Only lobbySafe stations visible
-    expect(screen.getAllByRole('listitem')).toHaveLength(8);
+    expect(screen.getAllByRole('listitem')).toHaveLength(21);
     expect(screen.queryByText(/Radio Paradise/i)).toBeNull();
 
     // Corner client-side SVG QR rendered
@@ -234,7 +234,7 @@ describe('EmbedPlayerWidget modes, A3 white-label & postMessage protocol', () =>
         data: { type: 'ez2listen:command', action: 'setPreset', preset: 'jazz' },
       }),
     );
-    expect(screen.getAllByRole('listitem')).toHaveLength(8);
+    expect(screen.getAllByRole('listitem')).toHaveLength(21);
     expect(screen.queryByText(/Radio Swiss Jazz/i)).toBeNull();
 
     // Allowed origin togglePlay starts lobbySafe station
@@ -283,6 +283,6 @@ describe('EmbedPlayerWidget modes, A3 white-label & postMessage protocol', () =>
 
     render(element);
     expect(screen.getByText(/Bun venit, oaspete la/i)).toBeTruthy();
-    expect(screen.getAllByRole('listitem')).toHaveLength(8);
+    expect(screen.getAllByRole('listitem')).toHaveLength(21);
   });
 });

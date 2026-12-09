@@ -11,9 +11,11 @@
 
 ## Highlights
 
-- **Lossless FLAC & Non-Profit Public Radio**: Curated, direct-origin zero-ad streams including **Radio Paradise (16-bit FLAC)**, **Mother Earth Radio (Hi-Res FLAC)**, **JB Radio-2 (FLAC & AAC 320k)**, **SomaFM**, **FIP (Radio France)**, **Radio Swiss (Jazz / Classic / Pop)**, **KEXP 90.3 FM Seattle**, **WQXR New York**, **Dublab Los Angeles**, **NTS Radio**, **Nightride FM / Plaza**, plus **Radio Browser (RO & Global)** and **Custom Stream URLs (`.m3u` / `.pls` / Icecast / HLS)**.
-- **8 Procedural 0-MB Offline Travel & Sleep Soundscapes (Airplane Mode)**: Synthesized in real time with Web Audio API — works 100% offline on flights, in hostels, hotels, cabins, or deep-work sessions with zero bandwidth:
-  - Brown Noise · Pink Noise (Hotel & Light-Sleeper Balance) · Rain on Window · Ocean Waves · Forest Wind · Airplane Cabin Mask · Alpine Creek & Breeze · Cozy Fireplace / Lobby Ambience.
+- **Lossless FLAC & Non-Profit Public Radio**: Curated, direct-origin zero-ad streams including **Radio Paradise (16-bit FLAC)**, **Radio Calico (24-bit/48kHz FLAC)**, **Naim Radio & Naim Jazz (FLAC & AAC 320k)**, **JB Radio-2 (FLAC)**, **Rondo Classic Klasu Pro (FLAC)**, **Radio BluesFlac (FLAC)**, **Intense Radio (FLAC & MP3 256k)**, **Sveriges Radio P2 (FLAC)**, **SomaFM**, **FIP & Mouv’ / France Musique (Radio France)**, **Radio Swiss (Jazz / Classic / Pop)**, **FluxFM (17 × 320k streams)**, **Concertzender NL**, **KEXP 90.3 FM Seattle**, **WQXR New York**, **WFMU / KCRW / WWOZ / WBGO / Jazz24 / KUTX**, **NRK / DR / ČRo / ORF / RAI / RNE / ABC / CBC / SRR**, **Dublab Los Angeles**, **NTS Radio + 16 Infinite Mixtapes**, **Nightride FM / Plaza**, plus **Radio Browser (RO & Global)** and **Custom Stream URLs & M3U/OPML Playlist Import/Export**.
+- **21 Procedural 0-MB Generative Music & Offline Soundscapes (Airplane Mode & Lobby-Safe)**: Synthesized in real time with Web Audio API — works 100% offline with zero bandwidth and can also be layered as a **Radio + Ambience Overlay** (`+ Rain`, `+ Vinyl`, `+ Café`, `+ 40Hz`, `+ Eno Pad`) over any live station:
+  - **4 Generative 0-MB Music Engines**: Generative Ambient Drift · Generative Lo-Fi Rhodes · Deep Space Harmonic Bed · Tibetan Singing Bowls.
+  - **17 Environmental, Travel, Noise & Focus Layers**: Brown Noise · Pink Noise · White Noise · Green Noise · Soft Rain · Rain on Tent / Cabin Roof · Distant Thunderstorm · Ocean Waves · Alpine Creek & Breeze · Summer Night Crickets · Warm Fireplace · Cozy Café / Bistro · Night Train / Sleeper Rail · Airplane Cabin Mask · Warm Vinyl Crackle · 40Hz Binaural Focus · 4Hz Theta Sleep Waves.
+- **27 Curated Offline Music Packs + Live Archive.org CC Search**: 22 Archive.org packs (17 commercial/lobby-safe `CC0`/`PDM`/`CC-BY` + 5 personal `CC BY-NC` packs, plus live `searchArchiveCcPacks` discovery) and 5 Radio Paradise 30-min AAC 320k offline blocks (`Main`, `Mellow`, `Rock`, `Global`, `Beyond`).
 - **Audiophile DSP & Listening Tools**:
   - **10-Band Parametric Equalizer** with built-in presets & Smart Loudness.
   - **Sleep Timer** with smooth audio fade-out on Web (mobile & desktop) and Windows 11.
@@ -71,7 +73,7 @@ npm run build:win
 Follow **EZ2Listen** (`@ez2listen`) across official channels or inspect our search, analytics, and social rollout playbooks in [`docs/online-presence/`](./docs/online-presence/00-master-checklist.md):
 
 - **Web & AI Discovery:** [`ez2listen.com`](https://ez2listen.com) · [`/llms.txt`](https://ez2listen.com/llms.txt) · [`/llms-full.txt`](https://ez2listen.com/llms-full.txt) · [`/sitemap.xml`](https://ez2listen.com/sitemap.xml)
-- **Official `@ez2listen` Profiles:** [YouTube](https://www.youtube.com/@ez2listen) · [TikTok](https://www.tiktok.com/@ez2listen) · [Instagram](https://www.instagram.com/ez2listen) · [Facebook](https://www.facebook.com/ez2listen) · [LinkedIn](https://www.linkedin.com/company/ez2listen) · [X](https://x.com/ez2listen)
+- **Official `@ez2listen` Profiles:** [YouTube](https://www.youtube.com/@ez2listen_app) · [TikTok](https://www.tiktok.com/@ez2listen) · [Instagram](https://www.instagram.com/ez2listen) · [Facebook](https://www.facebook.com/ez2listen) · [LinkedIn](https://www.linkedin.com/company/ez2listen) · [X](https://x.com/ez2listen)
 - **Playbooks (`docs/online-presence/`):**
   - [00 — Master Checklist & Entity Blueprint](./docs/online-presence/00-master-checklist.md)
   - [01 — Google Search Console, Bing & IndexNow](./docs/online-presence/01-google-search-console-and-bing.md)

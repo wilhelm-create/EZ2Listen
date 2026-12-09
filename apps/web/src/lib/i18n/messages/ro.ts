@@ -367,8 +367,52 @@ export const RO_DICTIONARY: SiteDictionary = {
         title: 'Meditație & Yoga',
         subtitle: 'Mindfulness, boluri tibetane și peisaje zen',
       },
+      'flac-lossless': {
+        title: 'FLAC Lossless',
+        subtitle: 'Fluxuri audiofile FLAC 16/24-bit fără reclame',
+      },
+      'generative-music': {
+        title: 'Muzică Generativă 0-MB',
+        subtitle: 'Pad-uri procedurale offline, Rhodes și boluri tibetane',
+      },
+      balkan: {
+        title: 'Balcanic & Folclor Est-European',
+        subtitle: 'Fanfară balcanică, rădăcini românești și folclor est-european',
+      },
+      synthwave: {
+        title: 'Synthwave & Vaporwave',
+        subtitle: 'Outrun, chillsynth, darksynth și retro neon',
+      },
+      'deep-focus': {
+        title: 'Concentrare Profundă & Coding',
+        subtitle: 'Binaural 40Hz, drone spațiale și fluxuri pentru lucru',
+      },
+      'cafe-bistro': {
+        title: 'Cafenea & Bistro',
+        subtitle: 'Murmur cald de cafenea, vinil și lounge acustic',
+      },
     },
     soundscapes: {
+      'gen-eno-ambient': {
+        name: 'Ambient Generativ Infinit (Muzică 0-MB)',
+        description:
+          'Pad-uri pentatonice asincrone și bucle calde de reverb — zero repetiție, 100% sigur pentru recepții.',
+      },
+      'gen-lofi-rhodes': {
+        name: 'Lo-Fi Rhodes Generativ (Muzică 0-MB)',
+        description:
+          'Acorduri jazz algoritmice de pian electric FM, percuție fină și praf cald de vinil — 100% offline.',
+      },
+      'gen-deep-space': {
+        name: 'Armonică Spațială Profundă (Muzică 0-MB)',
+        description:
+          'Drone sub-bas minimalist și sclipiri armonice cristaline pentru programare și concentrare profundă.',
+      },
+      'gen-singing-bowls': {
+        name: 'Boluri Tibetane (Muzică 0-MB)',
+        description:
+          'Armonici acustice de bronz și clopoței meditativi pentru spa, yoga și relaxare de seară.',
+      },
       'brown-noise': {
         name: 'Zgomot maro (Scut de somn pentru cămin)',
         description:
@@ -408,6 +452,51 @@ export const RO_DICTIONARY: SiteDictionary = {
         name: 'Pârâu alpin și adiere (Cabană și glamping)',
         description:
           'Debit de apă alpin modulat în bandă, combinat cu o adiere blândă de munte pentru cabane și glamping.',
+      },
+      'rain-on-tent': {
+        name: 'Ploaie pe cort / acoperiș de cabană',
+        description:
+          'Picături rezonante pe pânză întinsă și acoperiș de lemn pentru glamping, cabane și odihnă.',
+      },
+      'night-train': {
+        name: 'Tren de noapte / vagon de dormit',
+        description:
+          'Huruit lin de boghiu și cadență ritmică de șine pentru trenuri de noapte și concentrare.',
+      },
+      'distant-thunder': {
+        name: 'Furtună în depărtare',
+        description:
+          'Ploaie liniștită de seară punctată de tunete joase și calde din vale.',
+      },
+      'cozy-bistro': {
+        name: 'Cafenea / Bistro primitor',
+        description:
+          'Murmur cald și neinteligibil de cafenea cu clinchete discrete de cești — ideal peste radio.',
+      },
+      'summer-crickets': {
+        name: 'Greieri într-o noapte de vară',
+        description:
+          'Greieri stereo blânzi într-o seară de vară peste o adiere alpină caldă.',
+      },
+      'vinyl-crackle': {
+        name: 'Trosnet cald de vinil',
+        description:
+          'Praf fin de pick-up analogic și căldură de bandă — conceput pentru a fi suprapus peste jazz sau clasic.',
+      },
+      'white-noise': {
+        name: 'Zgomot alb (Mască spectru complet)',
+        description:
+          'Zgomot curat de mascare atenuat peste 10 kHz pentru confort auditiv și somn liniștit.',
+      },
+      'green-noise': {
+        name: 'Zgomot verde (Bandă mediană naturală)',
+        description:
+          'Zgomot centrat pe 500 Hz, inspirat din natură, reglat pentru concentrare, lectură și somn calm.',
+      },
+      'binaural-4hz-sleep': {
+        name: 'Unde Theta 4Hz pentru somn',
+        description:
+          'Antrenare binaurală blândă la 4 Hz peste aer maro cald pentru somn profund și odihnitor.',
       },
     },
   },
@@ -564,7 +653,7 @@ export const RO_DICTIONARY: SiteDictionary = {
     heroDescPart2: 'pe Windows 11 cu un proxy local',
     heroDescPart3:
       'StreamProxy, egalizator universal pe 10 benzi, Live DVR de 5 minute și înregistrare pre-roll de 30 de secunde.',
-    downloadWinCta: 'Descarcă EZ2Listen v1.2.0 (Windows 11 x64)',
+    downloadWinCta: 'Descarcă EZ2Listen v1.3.0 (Windows 11 x64)',
     openWebRadio: 'Deschide Web Radio',
     platformsAria: 'Platforme Mobile și Web PWA',
     iosBadge: 'iOS & iPadOS',
@@ -585,7 +674,7 @@ export const RO_DICTIONARY: SiteDictionary = {
     desktopWebTitle: 'Aplicație Web macOS și Desktop',
     desktopWebDesc:
       'Rulează direct în orice browser modern sau instalează ca fereastră PWA pe macOS (Safari, Chrome, Arc, Brave, Edge) cu streaming FLAC lossless și egalizator pe 10 benzi.',
-    packagesHeading: 'Windows 11 Native Studio v1.2.0 (EZ2Listen.exe)',
+    packagesHeading: 'Windows 11 Native Studio v1.3.0 (EZ2Listen.exe)',
     packagesSubtitle:
       'Fără conturi în cloud. Toate setările, melodiile apreciate, fluxurile personalizate și înregistrările DVR rămân 100% locale pe PC-ul tău.',
     verifySha256: 'Verifică SHA256SUMS.txt',

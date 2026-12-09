@@ -3,8 +3,10 @@ import type { AdDetectionResult, AdFreeTier, ProviderId } from './types';
 
 const VERIFIED_ZERO_AD_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>([
   'radioparadise',
+  'flacradio',
   'somafm',
   'fip',
+  'francemusique',
   'swiss',
   'nts',
   'nightride',
@@ -13,6 +15,9 @@ const VERIFIED_ZERO_AD_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>(
   'kexp',
   'wqxr',
   'dublab',
+  'concertzender',
+  'publicradio',
+  'indieradio',
 ]);
 
 const CURATED_PROTECTED_HINTS: readonly string[] = [

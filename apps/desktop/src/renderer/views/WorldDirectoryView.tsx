@@ -18,15 +18,25 @@ const CATEGORIES: ReadonlyArray<{ id: DirectoryCategory; label: string }> = [
   { id: 'flac', label: 'FLAC Lossless' },
   { id: 'soundscapes', label: 'Travel & Sleep Soundscapes' },
   { id: 'somafm', label: 'SomaFM' },
-  { id: 'public', label: 'FIP · Swiss · KEXP · WQXR · Dublab' },
-  { id: 'indie', label: 'NTS · Nightride' },
+  { id: 'public', label: 'Public & Curated (FIP · France Musique · Concertzender · Public)' },
+  { id: 'indie', label: 'Indie & Community (NTS · Nightride · Indie)' },
   { id: 'radiobrowser', label: 'Radio Browser RO/Global' },
   { id: 'custom', label: 'Custom URLs' },
 ];
 
-const FLAC_PROVIDERS: readonly ProviderId[] = ['radioparadise', 'rondo'];
-const PUBLIC_PROVIDERS: readonly ProviderId[] = ['fip', 'swiss', 'fluxfm', 'kexp', 'wqxr', 'dublab'];
-const INDIE_PROVIDERS: readonly ProviderId[] = ['nts', 'nightride'];
+const FLAC_PROVIDERS: readonly ProviderId[] = ['radioparadise', 'flacradio', 'rondo'];
+const PUBLIC_PROVIDERS: readonly ProviderId[] = [
+  'fip',
+  'francemusique',
+  'swiss',
+  'fluxfm',
+  'kexp',
+  'wqxr',
+  'dublab',
+  'concertzender',
+  'publicradio',
+];
+const INDIE_PROVIDERS: readonly ProviderId[] = ['nts', 'nightride', 'indieradio'];
 
 export function WorldDirectoryView() {
   const stations = usePlayerStore((s) => s.stations);
@@ -99,8 +109,9 @@ export function WorldDirectoryView() {
             Hi-Res FLAC &amp; World Directory
           </h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Radio Paradise &amp; Rondo Classic FLAC, FluxFM 320k, Travel &amp; Sleep Soundscapes,
-            SomaFM, FIP, Radio Swiss, KEXP, WQXR, Dublab, Radio Browser, and Custom URLs.
+            Radio Paradise, Lossless FLAC Showcase &amp; Rondo Classic FLAC, France Musique,
+            Concertzender, World Public Radio, FluxFM 320k, 21 0-MB Soundscapes, SomaFM, FIP,
+            Radio Swiss, KEXP, WQXR, Dublab, NTS, Nightride, Indie &amp; Community, and Custom URLs.
           </p>
         </div>
 
@@ -154,7 +165,7 @@ export function WorldDirectoryView() {
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filtered.slice(0, 120).map((station) => {
+          {filtered.slice(0, 250).map((station) => {
             const isActive = activeStation?.id === station.id;
             const isPinned = pinnedIds.has(station.id);
             const meta = PROVIDER_METADATA[station.providerId];

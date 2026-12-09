@@ -36,6 +36,10 @@ import {
   renderShareCardToCanvas,
   searchArtistDiscovery,
 } from '../src/index';
+import {
+  fetchFranceMusiqueNowPlaying,
+  getWorldExpandedStations,
+} from '../src/providers/world-expanded';
 import type { LikedSong, NowPlayingTrack, SoundscapeId, Station } from '../src/types';
 
 function makeJsonResponse(body: unknown, status = 200): Response {
@@ -173,8 +177,24 @@ describe('ad-classifier', () => {
     expect(classifyAdFreeTier({ providerId: 'kexp' })).toBe('verified_zero_ads');
     expect(classifyAdFreeTier({ providerId: 'wqxr' })).toBe('verified_zero_ads');
     expect(classifyAdFreeTier({ providerId: 'dublab' })).toBe('verified_zero_ads');
+    expect(classifyAdFreeTier({ providerId: 'flacradio' })).toBe('verified_zero_ads');
+    expect(classifyAdFreeTier({ providerId: 'francemusique' })).toBe('verified_zero_ads');
+    expect(classifyAdFreeTier({ providerId: 'concertzender' })).toBe('verified_zero_ads');
+    expect(classifyAdFreeTier({ providerId: 'publicradio' })).toBe('verified_zero_ads');
+    expect(classifyAdFreeTier({ providerId: 'indieradio' })).toBe('verified_zero_ads');
     expect('youradio' in PROVIDER_METADATA).toBe(false);
-    for (const id of ['rondo', 'fluxfm', 'kexp', 'wqxr', 'dublab'] as const) {
+    for (const id of [
+      'rondo',
+      'fluxfm',
+      'kexp',
+      'wqxr',
+      'dublab',
+      'flacradio',
+      'francemusique',
+      'concertzender',
+      'publicradio',
+      'indieradio',
+    ] as const) {
       expect(PROVIDER_METADATA[id].desktopOnly).toBe(false);
       expect(PROVIDER_METADATA[id].defaultAdFreeTier).toBe('verified_zero_ads');
     }
@@ -226,11 +246,11 @@ describe('ad-classifier', () => {
 });
 
 describe('soundscapes', () => {
-  it('returns all 8 procedural lobby-safe soundscape stations', () => {
+  it('returns all 21 procedural lobby-safe soundscape stations', () => {
     const stations = getSoundscapeStations();
-    expect(stations).toHaveLength(8);
-    const ids = stations.map((s) => s.id);
-    expect(ids).toEqual([
+    expect(stations).toHaveLength(21);
+    const ids = new Set(stations.map((s) => s.id));
+    for (const requiredId of [
       'soundscape:brown-noise',
       'soundscape:soft-rain',
       'soundscape:ocean-waves',
@@ -239,7 +259,13 @@ describe('soundscapes', () => {
       'soundscape:pink-noise',
       'soundscape:cabin-flight',
       'soundscape:mountain-creek',
-    ]);
+      'soundscape:gen-eno-ambient',
+      'soundscape:gen-lofi-rhodes',
+      'soundscape:gen-deep-space',
+      'soundscape:gen-singing-bowls',
+    ]) {
+      expect(ids.has(requiredId)).toBe(true);
+    }
     for (const station of stations) {
       expect(station.providerId).toBe('soundscape');
       expect(station.adFreeTier).toBe('royalty_free_safe');
@@ -391,32 +417,73 @@ describe('providers/somafm', () => {
 });
 
 describe('providers/fip-swiss-nts', () => {
-  it('returns FIP (11), Radio Swiss (3), NTS (2), and Nightride + Plaza (6)', () => {
+  it('returns expanded curated zero-ad catalog with unique IDs, HTTPS-only URLs, and moods', () => {
     const stations = getCuratedZeroAdStations();
     const fip = stations.filter((s) => s.providerId === 'fip');
     const swiss = stations.filter((s) => s.providerId === 'swiss');
     const nts = stations.filter((s) => s.providerId === 'nts');
     const nightride = stations.filter((s) => s.providerId === 'nightride');
 
-    expect(fip).toHaveLength(11);
+    expect(fip).toHaveLength(14);
     expect(swiss).toHaveLength(3);
-    expect(nts).toHaveLength(2);
-    expect(nightride).toHaveLength(6);
+    expect(nts).toHaveLength(18);
+    expect(nightride).toHaveLength(10);
 
+    // Extra FIP & Mouv' channels
+    expect(fip.some((s) => s.id === 'fip:cultes')).toBe(true);
+    expect(fip.some((s) => s.id === 'fip:sacrefrancais')).toBe(true);
+    expect(fip.some((s) => s.id === 'fip:mouv')).toBe(true);
+
+    // Radio Swiss URLs preserved
     const swissJazz = swiss.find((s) => s.id === 'swiss:jazz');
     expect(swissJazz?.streams[0]?.url).toBe('https://stream.srg-ssr.ch/m/rsj/mp3_128');
     const swissClassic = swiss.find((s) => s.id === 'swiss:classic');
     expect(swissClassic?.streams[0]?.url).toBe('https://stream.srg-ssr.ch/m/rsc_de/mp3_128');
     const swissPop = swiss.find((s) => s.id === 'swiss:pop');
     expect(swissPop?.streams[0]?.url).toBe('https://stream.srg-ssr.ch/m/rsp/mp3_128');
-    expect(nightride.some((s) => s.id === 'nightride:plaza')).toBe(true);
 
-    // Audiophile & public zero-ad networks included automatically
+    // All 16 NTS Infinite Mixtapes (15 at 256k, feelings at 128k)
+    const ntsMixtapes = nts.filter((s) => s.id !== 'nts:1' && s.id !== 'nts:2');
+    expect(ntsMixtapes).toHaveLength(16);
+    expect(ntsMixtapes.filter((s) => s.streams[0]?.bitrateKbps === 256)).toHaveLength(15);
+    const feelings = nts.find((s) => s.id === 'nts:feelings');
+    expect(feelings?.streams[0]?.bitrateKbps).toBe(128);
+    expect(feelings?.streams[0]?.url).toBe('https://stream-mixtape-geo.ntslive.net/mixtape27');
+
+    // Nightride FM + 4 extra 320k channels + Nightwave Plaza
+    for (const extraId of ['nightride:ebsm', 'nightride:horrorsynth', 'nightride:rekt', 'nightride:rektory', 'nightride:plaza']) {
+      expect(nightride.some((s) => s.id === extraId)).toBe(true);
+    }
+
+    // Audiophile, public & world expanded zero-ad networks included automatically
     expect(stations.filter((s) => s.providerId === 'rondo')).toHaveLength(1);
-    expect(stations.filter((s) => s.providerId === 'fluxfm')).toHaveLength(4);
+    expect(stations.filter((s) => s.providerId === 'fluxfm')).toHaveLength(17);
     expect(stations.filter((s) => s.providerId === 'kexp')).toHaveLength(1);
     expect(stations.filter((s) => s.providerId === 'wqxr')).toHaveLength(1);
     expect(stations.filter((s) => s.providerId === 'dublab')).toHaveLength(1);
+    expect(stations.filter((s) => s.providerId === 'flacradio')).toHaveLength(6);
+    expect(stations.filter((s) => s.providerId === 'francemusique')).toHaveLength(10);
+    expect(stations.filter((s) => s.providerId === 'concertzender')).toHaveLength(9);
+    expect(stations.filter((s) => s.providerId === 'publicradio')).toHaveLength(31);
+    expect(stations.filter((s) => s.providerId === 'indieradio')).toHaveLength(9);
+    expect(stations).toHaveLength(131);
+
+    // Global invariants: unique IDs, HTTPS-only streams, verified_zero_ads, moods & metadata
+    const ids = new Set(stations.map((s) => s.id));
+    expect(ids.size).toBe(stations.length);
+    for (const station of stations) {
+      expect(station.adFreeTier).toBe('verified_zero_ads');
+      expect(station.streams.length).toBeGreaterThanOrEqual(1);
+      for (const stream of station.streams) {
+        expect(stream.url.startsWith('https://')).toBe(true);
+      }
+      expect(station.moods && station.moods.length > 0).toBe(true);
+      expect(station.tags.length).toBeGreaterThan(0);
+      expect(station.countryCode?.length).toBe(2);
+      expect(station.accentPrimary).toBeTruthy();
+      expect(station.accentSecondary).toBeTruthy();
+      expect(station.externalWebUrl?.startsWith('https://')).toBe(true);
+    }
   });
 
   it('fetches FIP and NTS now playing metadata', async () => {
@@ -462,28 +529,40 @@ describe('providers/fip-swiss-nts', () => {
 });
 
 describe('providers/audiophile-public', () => {
-  it('exposes Rondo Classic FLAC (1), FluxFM 320k (4), KEXP (1), WQXR (1), and dublab (1)', () => {
+  it('exposes Rondo Classic FLAC (1), FluxFM 320k (17), KEXP (1), WQXR (1), and dublab (1)', () => {
     const stations = getAudiophilePublicStations();
-    expect(stations).toHaveLength(8);
+    expect(stations).toHaveLength(21);
     expect(stations.every((s) => s.adFreeTier === 'verified_zero_ads')).toBe(true);
+    expect(stations.every((s) => (s.moods?.length ?? 0) > 0)).toBe(true);
 
     const byId = new Map(stations.map((s) => [s.id, s]));
     expect(byId.get('rondo:klasu-pro')?.streams.map((s) => s.url)).toEqual([
       'https://iradio.fi/klasupro.flac',
       'https://iradio.fi/klasu.flac',
     ]);
-    expect(byId.get('fluxfm:chillhop')?.streams[0]?.url).toBe(
-      'https://streams.fluxfm.de/chillhop/mp3-320/audio/',
-    );
-    expect(byId.get('fluxfm:lofi')?.streams[0]?.url).toBe(
-      'https://streams.fluxfm.de/lofi/mp3-320/audio/',
-    );
-    expect(byId.get('fluxfm:jazzradio')?.streams[0]?.url).toBe(
-      'https://streams.fluxfm.de/jazzradio/mp3-320/audio/',
-    );
-    expect(byId.get('fluxfm:neoklassik')?.streams[0]?.url).toBe(
-      'https://streams.fluxfm.de/neoklassik/mp3-320/audio/',
-    );
+    for (const slug of [
+      'chillhop',
+      'lofi',
+      'jazzradio',
+      'neoklassik',
+      'live',
+      'clubsandwich',
+      'xjazz',
+      'elektro',
+      'chillout',
+      'lounge',
+      'indiedisco',
+      'soundofberlin',
+      'fluxkompensator',
+      'metalfm',
+      '60er',
+      '70er',
+      '80er',
+    ]) {
+      const station = byId.get(`fluxfm:${slug}`);
+      expect(station?.streams[0]?.url).toBe(`https://streams.fluxfm.de/${slug}/mp3-320/audio/`);
+      expect(station?.streams[0]?.bitrateKbps).toBe(320);
+    }
     expect(byId.get('kexp:seattle')?.streams.map((s) => s.url)).toEqual([
       'https://kexp.streamguys1.com/kexp160.aac',
       'https://kexp-mp3-128.streamguys1.com/kexp128.mp3',
@@ -548,13 +627,111 @@ describe('providers/audiophile-public', () => {
   });
 });
 
+describe('providers/world-expanded', () => {
+  it('exposes all 65 expanded stations across flacradio, francemusique, concertzender, publicradio, and indieradio', () => {
+    const stations = getWorldExpandedStations();
+    expect(stations).toHaveLength(65);
+
+    const byProvider = (pid: Station['providerId']) => stations.filter((s) => s.providerId === pid);
+    expect(byProvider('flacradio')).toHaveLength(6);
+    expect(byProvider('francemusique')).toHaveLength(10);
+    expect(byProvider('concertzender')).toHaveLength(9);
+    expect(byProvider('publicradio')).toHaveLength(31);
+    expect(byProvider('indieradio')).toHaveLength(9);
+
+    const byId = new Map(stations.map((s) => [s.id, s]));
+    expect(byId.get('flacradio:radio-calico')?.streams[0]?.codec).toBe('FLAC');
+    expect(byId.get('flacradio:naim-jazz')?.streams.map((s) => s.codec)).toEqual(['FLAC', 'AAC']);
+    expect(byId.get('flacradio:intense-radio')?.streams.map((s) => s.codec)).toEqual(['FLAC', 'MP3']);
+    expect(byId.get('publicradio:sr-p2')?.streams.map((s) => s.codec)).toEqual([
+      'FLAC',
+      'MP3',
+      'AAC',
+    ]);
+    expect(byId.get('publicradio:rne-radio3')?.streams[0]?.protocol).toBe('hls');
+    expect(byId.get('publicradio:abc-classic')?.streams[0]?.protocol).toBe('hls');
+    expect(byId.get('publicradio:srr-cultural')?.streams[0]).toMatchObject({
+      codec: 'AAC',
+      bitrateKbps: 96,
+    });
+    expect(byId.get('publicradio:srr-antena-satelor')?.streams[0]).toMatchObject({
+      url: 'https://stream4.srr.ro:8443/antena-satelor',
+      codec: 'AAC',
+      bitrateKbps: 128,
+    });
+    expect(byId.get('indieradio:kohina')?.streams[0]).toMatchObject({
+      url: 'https://kohina.duckdns.org/icecast/stream.ogg',
+      codec: 'OGG',
+    });
+
+    for (const fm of byProvider('francemusique')) {
+      expect(fm.streams).toHaveLength(2);
+      expect(fm.streams[0]?.codec).toBe('AAC');
+      expect(fm.streams[0]?.bitrateKbps).toBe(192);
+      expect(fm.streams[1]?.codec).toBe('MP3');
+      expect(fm.streams[1]?.bitrateKbps).toBe(128);
+    }
+  });
+
+  it('fetches France Musique now playing metadata via Radio France livemeta API', async () => {
+    const stations = getWorldExpandedStations();
+    const jazzStation = stations.find((s) => s.id === 'francemusique:jazz')!;
+    const pianoZenStation = stations.find((s) => s.id === 'francemusique:piano-zen')!;
+
+    const okFetch = vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toBe('https://api.radiofrance.fr/livemeta/pull/405');
+      return makeJsonResponse({
+        stationId: 405,
+        levels: [{ items: ['step-1'], position: 0 }],
+        steps: {
+          'step-1': {
+            title: 'Elévation',
+            authors: 'Ludivine Issambourg',
+            titreAlbum: 'Supernova',
+            anneeEditionMusique: 2022,
+            visual: 'http://www.radiofrance.fr/s3/art.jpg',
+            start: 1700000000,
+          },
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const track = await fetchFranceMusiqueNowPlaying(jazzStation, okFetch);
+    expect(track).not.toBeNull();
+    expect(track?.artist).toBe('Ludivine Issambourg');
+    expect(track?.title).toBe('Elévation');
+    expect(track?.album).toBe('Supernova');
+    expect(track?.releaseYear).toBe(2022);
+    expect(track?.artworkUrl).toBe('https://www.radiofrance.fr/s3/art.jpg');
+    expect(track?.stationId).toBe('francemusique:jazz');
+    expect(track?.providerId).toBe('francemusique');
+
+    // Unmapped apiId (piano-zen) cleanly returns null without fetching so ICY fallback runs
+    const neverFetch = vi.fn() as unknown as typeof fetch;
+    expect(await fetchFranceMusiqueNowPlaying(pianoZenStation, neverFetch)).toBeNull();
+    expect(neverFetch).not.toHaveBeenCalled();
+
+    const failFetch = vi.fn(async () => makeJsonResponse({}, 503)) as unknown as typeof fetch;
+    expect(await fetchFranceMusiqueNowPlaying(jazzStation, failFetch)).toBeNull();
+  });
+});
+
 describe('providers/radiobrowser', () => {
-  it('provides Romanian fallback stations', () => {
+  it('provides Romanian fallback stations with corrected SRR codecs and Antena Satelor', () => {
     const ro = getRomaniaFallbackStations();
-    expect(ro.length).toBeGreaterThanOrEqual(4);
-    expect(ro.some((s) => s.name.includes('Cultural') && s.adFreeTier === 'curated_protected')).toBe(
-      true,
-    );
+    expect(ro).toHaveLength(6);
+    const cultural = ro.find((s) => s.id === 'radiobrowser:ro-cultural');
+    const muzical = ro.find((s) => s.id === 'radiobrowser:ro-muzical');
+    const antena = ro.find((s) => s.id === 'radiobrowser:ro-antena-satelor');
+    expect(cultural?.adFreeTier).toBe('curated_protected');
+    expect(cultural?.streams[0]).toMatchObject({ codec: 'AAC', bitrateKbps: 96 });
+    expect(muzical?.streams[0]).toMatchObject({ codec: 'AAC', bitrateKbps: 96 });
+    expect(antena?.adFreeTier).toBe('curated_protected');
+    expect(antena?.streams[0]).toMatchObject({
+      url: 'https://stream4.srr.ro:8443/antena-satelor',
+      codec: 'AAC',
+      bitrateKbps: 128,
+    });
   });
 
   it('fails over across mirrors and enforces strictAdFree & HTTPS', async () => {

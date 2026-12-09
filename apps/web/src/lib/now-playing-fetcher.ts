@@ -3,14 +3,17 @@ import {
   detectAdBreak,
   enrichTrackMetadata,
   fetchFipNowPlaying,
+  fetchFranceMusiqueNowPlaying,
   fetchKexpNowPlaying,
   fetchNtsNowPlaying,
   fetchRadioParadiseNowPlaying,
   fetchSomaFmNowPlaying,
+  getWorldExpandedStations,
   parseStreamTitle,
   type NowPlayingApiResponse,
   type NowPlayingTrack,
   type ProviderId,
+  type Station,
 } from '@ez2listen/core';
 
 export const MAX_ICY_BURST_BYTES = 16384;
@@ -296,6 +299,25 @@ async function resolveProviderJsonNowPlaying(
         const slug = extractChannelSlug(input.stationId, 'fip');
         return await fetchFipNowPlaying(slug, fetchImpl);
       }
+      case 'francemusique': {
+        const slug = extractChannelSlug(input.stationId, 'francemusique');
+        const matched = getWorldExpandedStations().find(
+          (s) =>
+            s.providerId === 'francemusique' &&
+            (s.id === input.stationId || s.slug === slug || s.remoteId === slug),
+        );
+        const station: Station = matched ?? {
+          id: input.stationId,
+          providerId: 'francemusique',
+          remoteId: slug,
+          slug,
+          name: input.stationName?.trim() || `France Musique — ${slug}`,
+          adFreeTier: 'verified_zero_ads',
+          tags: ['classical'],
+          streams: [],
+        };
+        return await fetchFranceMusiqueNowPlaying(station, fetchImpl);
+      }
       case 'nts': {
         const slug = extractChannelSlug(input.stationId, 'nts');
         const channel: '1' | '2' = slug === '2' ? '2' : '1';
@@ -364,11 +386,12 @@ export async function fetchLiveNowPlaying(
     };
   }
 
-  // 2. Provider JSON APIs first (Radio Paradise, SomaFM, FIP, NTS, KEXP)
+  // 2. Provider JSON APIs first (Radio Paradise, SomaFM, FIP, France Musique, NTS, KEXP)
   if (
     input.providerId === 'radioparadise' ||
     input.providerId === 'somafm' ||
     input.providerId === 'fip' ||
+    input.providerId === 'francemusique' ||
     input.providerId === 'nts' ||
     input.providerId === 'kexp'
   ) {

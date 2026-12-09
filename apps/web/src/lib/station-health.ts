@@ -2,7 +2,7 @@ import type { Station, StreamEndpoint } from '@ez2listen/core';
 
 const HEALTH_CACHE_TTL_MS = 5 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 2800;
-const PROBE_CONCURRENCY = 12;
+const PROBE_CONCURRENCY = 40;
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 

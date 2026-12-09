@@ -1,7 +1,15 @@
 import { SOUNDSCAPE_CONFIGS } from './constants';
+import {
+  createSoftLimiter,
+  getAudioTime,
+  isGenerativeSoundscapeId,
+  rampParamTarget,
+  setParamValue,
+  startGenerativeLayer,
+} from './generative-audio';
 import type { SoundscapeId, SoundscapeMixLayer, Station } from './types';
 
-export const MAX_SOUNDSCAPE_MIX_LAYERS = 3;
+export const MAX_SOUNDSCAPE_MIX_LAYERS = 4;
 
 export const VALID_SOUNDSCAPE_IDS: ReadonlySet<SoundscapeId> = new Set<SoundscapeId>(
   SOUNDSCAPE_CONFIGS.map((config) => config.id),
@@ -39,7 +47,7 @@ function normalizeMixLayers(layers: readonly SoundscapeMixLayer[]): SoundscapeMi
 
 /**
  * Parses a soundscape mix query string such as
- * `brown-noise:75,soft-rain:45,warm-fireplace:30` into at most 3 unique layers.
+ * `brown-noise:75,soft-rain:45,warm-fireplace:30,vinyl-crackle:20` into at most 4 unique layers.
  */
 export function parseSoundscapeMix(raw: string | null | undefined): SoundscapeMixLayer[] {
   if (!raw || typeof raw !== 'string') return [];
@@ -75,7 +83,7 @@ export function parseSoundscapeMix(raw: string | null | undefined): SoundscapeMi
 }
 
 /**
- * Serializes up to 3 soundscape mix layers into a canonical `?mix=` query value.
+ * Serializes up to 4 soundscape mix layers into a canonical `?mix=` query value.
  */
 export function serializeSoundscapeMix(layers: readonly SoundscapeMixLayer[]): string {
   return normalizeMixLayers(layers)
@@ -112,62 +120,229 @@ interface StoppableAudioNode {
   stop: () => void;
 }
 
-function createNoiseBuffer(
+export type NoiseBufferMode = 'white' | 'pink' | 'brown' | 'green' | 'violet' | 'crackle';
+
+const noiseBufferPool = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
+const railCadenceBufferPool = new WeakMap<AudioContext, AudioBuffer>();
+const clinkBufferPool = new WeakMap<AudioContext, AudioBuffer>();
+
+function fillNoiseChannelRaw(
+  raw: Float32Array,
+  mode: NoiseBufferMode,
+  sampleRate: number,
+): void {
+  const totalLength = raw.length;
+  if (mode === 'white') {
+    for (let i = 0; i < totalLength; i += 1) {
+      raw[i] = Math.random() * 2 - 1;
+    }
+    return;
+  }
+
+  if (mode === 'brown') {
+    let lastOut = 0;
+    for (let i = 0; i < totalLength; i += 1) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.02 * white) / 1.02;
+      raw[i] = Math.max(-1, Math.min(1, lastOut * 3.5));
+    }
+    return;
+  }
+
+  if (mode === 'violet') {
+    let prevWhite = 0;
+    for (let i = 0; i < totalLength; i += 1) {
+      const white = Math.random() * 2 - 1;
+      const diff = (white - prevWhite) * 0.5;
+      prevWhite = white;
+      raw[i] = Math.max(-1, Math.min(1, diff));
+    }
+    return;
+  }
+
+  if (mode === 'pink' || mode === 'green') {
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    let b5 = 0;
+    let b6 = 0;
+
+    // For 'green' noise, apply an inline 2nd-order resonant bandpass around 500 Hz (Q = 0.85)
+    const omega = (2 * Math.PI * 500) / Math.max(8000, sampleRate);
+    const sinW = Math.sin(omega);
+    const cosW = Math.cos(omega);
+    const alpha = sinW / (2 * 0.85);
+    const a0 = 1 + alpha;
+    const cb0 = alpha / a0;
+    const cb2 = -alpha / a0;
+    const ca1 = (-2 * cosW) / a0;
+    const ca2 = (1 - alpha) / a0;
+    let x1 = 0;
+    let x2 = 0;
+    let y1 = 0;
+    let y2 = 0;
+
+    for (let i = 0; i < totalLength; i += 1) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+      b6 = white * 0.115926;
+
+      if (mode === 'pink') {
+        raw[i] = Math.max(-1, Math.min(1, pink));
+      } else {
+        const bp = cb0 * pink + cb2 * x2 - ca1 * y1 - ca2 * y2;
+        x2 = x1;
+        x1 = pink;
+        y2 = y1;
+        y1 = bp;
+        // Blend resonant 500 Hz nature mid-band with soft pink bed
+        raw[i] = Math.max(-1, Math.min(1, bp * 1.45 + pink * 0.25));
+      }
+    }
+    return;
+  }
+
+  // 'crackle'
+  for (let i = 0; i < totalLength; i += 1) {
+    const trigger = Math.random();
+    if (trigger > 0.9994) {
+      raw[i] = (Math.random() * 2 - 1) * 0.85;
+    } else if (trigger > 0.9985) {
+      raw[i] = (Math.random() * 2 - 1) * 0.25;
+    } else {
+      raw[i] = 0;
+    }
+  }
+}
+
+/**
+ * Generates (and caches per AudioContext + mode + duration) a stereo noise
+ * AudioBuffer with a 50ms equal-power loop-seam crossfade to eliminate clicks.
+ */
+export function createNoiseBuffer(
   ctx: AudioContext,
   durationSeconds: number,
-  mode: 'white' | 'pink' | 'brown' | 'crackle',
+  mode: NoiseBufferMode,
 ): AudioBuffer {
   const sampleRate = ctx.sampleRate || 44100;
+  const cacheKey = `${mode}:${durationSeconds}:${sampleRate}`;
+
+  let perCtx = noiseBufferPool.get(ctx);
+  if (!perCtx) {
+    perCtx = new Map<string, AudioBuffer>();
+    noiseBufferPool.set(ctx, perCtx);
+  }
+  const cached = perCtx.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const length = Math.max(1, Math.floor(sampleRate * durationSeconds));
+  const fadeSamples = length >= 16 ? Math.min(Math.floor(sampleRate * 0.05), Math.floor(length / 4)) : 0;
   const buffer = ctx.createBuffer(2, length, sampleRate);
 
   for (let channel = 0; channel < 2; channel += 1) {
     const data = buffer.getChannelData(channel);
-    if (mode === 'white') {
-      for (let i = 0; i < length; i += 1) {
-        data[i] = Math.random() * 2 - 1;
+    const raw = new Float32Array(length + fadeSamples);
+    fillNoiseChannelRaw(raw, mode, sampleRate);
+
+    if (fadeSamples > 0) {
+      for (let i = 0; i < fadeSamples; i += 1) {
+        const theta = (i / fadeSamples) * Math.PI * 0.5;
+        const fadeIn = Math.sin(theta);
+        const fadeOut = Math.cos(theta);
+        const blended = (raw[i] ?? 0) * fadeIn + (raw[length + i] ?? 0) * fadeOut;
+        data[i] = Math.max(-1, Math.min(1, blended));
       }
-    } else if (mode === 'brown') {
-      let lastOut = 0;
-      for (let i = 0; i < length; i += 1) {
-        const white = Math.random() * 2 - 1;
-        lastOut = (lastOut + 0.02 * white) / 1.02;
-        data[i] = Math.max(-1, Math.min(1, lastOut * 3.5));
-      }
-    } else if (mode === 'pink') {
-      let b0 = 0;
-      let b1 = 0;
-      let b2 = 0;
-      let b3 = 0;
-      let b4 = 0;
-      let b5 = 0;
-      let b6 = 0;
-      for (let i = 0; i < length; i += 1) {
-        const white = Math.random() * 2 - 1;
-        b0 = 0.99886 * b0 + white * 0.0555179;
-        b1 = 0.99332 * b1 + white * 0.0750759;
-        b2 = 0.96900 * b2 + white * 0.1538520;
-        b3 = 0.86650 * b3 + white * 0.3104856;
-        b4 = 0.55000 * b4 + white * 0.5329522;
-        b5 = -0.7616 * b5 - white * 0.0168980;
-        const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
-        b6 = white * 0.115926;
-        data[i] = Math.max(-1, Math.min(1, pink));
+      for (let i = fadeSamples; i < length; i += 1) {
+        data[i] = raw[i] ?? 0;
       }
     } else {
       for (let i = 0; i < length; i += 1) {
-        const trigger = Math.random();
-        if (trigger > 0.9994) {
-          data[i] = (Math.random() * 2 - 1) * 0.85;
-        } else if (trigger > 0.9985) {
-          data[i] = (Math.random() * 2 - 1) * 0.25;
-        } else {
-          data[i] = 0;
-        }
+        data[i] = raw[i] ?? 0;
       }
     }
   }
 
+  perCtx.set(cacheKey, buffer);
+  return buffer;
+}
+
+function getOrCreateRailCadenceBuffer(ctx: AudioContext): AudioBuffer {
+  const cached = railCadenceBufferPool.get(ctx);
+  if (cached) return cached;
+
+  const sampleRate = ctx.sampleRate || 44100;
+  const durationSeconds = 4.7;
+  const length = Math.max(1, Math.floor(sampleRate * durationSeconds));
+  const buffer = ctx.createBuffer(2, length, sampleRate);
+
+  // 4 dual-beat rail-joint hits ("da-dum ... da-dum") across 4.7s (~0.85 Hz)
+  const hitTimesSeconds = [0.2, 0.39, 1.38, 1.57, 2.55, 2.75, 3.72, 3.91];
+  const hitDurationSamples = Math.max(1, Math.floor(sampleRate * 0.055));
+
+  for (let ch = 0; ch < 2; ch += 1) {
+    const data = buffer.getChannelData(ch);
+    for (let h = 0; h < hitTimesSeconds.length; h += 1) {
+      const startSample = Math.floor((hitTimesSeconds[h] ?? 0) * sampleRate);
+      const accent = h % 2 === 0 ? 0.85 : 0.62;
+      for (let j = 0; j < hitDurationSamples && startSample + j < length; j += 1) {
+        const env = Math.exp((-6.5 * j) / hitDurationSamples);
+        const sample = (Math.random() * 2 - 1) * env * accent;
+        data[startSample + j] = Math.max(-1, Math.min(1, (data[startSample + j] ?? 0) + sample));
+      }
+    }
+  }
+
+  railCadenceBufferPool.set(ctx, buffer);
+  return buffer;
+}
+
+function getOrCreateCeramicClinkBuffer(ctx: AudioContext): AudioBuffer {
+  const cached = clinkBufferPool.get(ctx);
+  if (cached) return cached;
+
+  const sampleRate = ctx.sampleRate || 44100;
+  const durationSeconds = 7;
+  const length = Math.max(1, Math.floor(sampleRate * durationSeconds));
+  const buffer = ctx.createBuffer(2, length, sampleRate);
+
+  // Sparse ceramic/glass clink transients (inharmonic sine pairs ~3.2kHz + 5.1kHz, 45ms decay)
+  const clinks = [
+    { time: 1.4, f1: 3180, f2: 5090, amp: 0.32, pan: -0.35 },
+    { time: 4.1, f1: 3420, f2: 5340, amp: 0.24, pan: 0.4 },
+    { time: 5.8, f1: 2960, f2: 4780, amp: 0.18, pan: -0.1 },
+  ];
+  const clinkSamples = Math.max(1, Math.floor(sampleRate * 0.05));
+
+  for (let ch = 0; ch < 2; ch += 1) {
+    const data = buffer.getChannelData(ch);
+    for (const clink of clinks) {
+      const chWeight = ch === 0 ? 1 - Math.max(0, clink.pan) * 0.5 : 1 - Math.max(0, -clink.pan) * 0.5;
+      const start = Math.floor(clink.time * sampleRate);
+      for (let j = 0; j < clinkSamples && start + j < length; j += 1) {
+        const t = j / sampleRate;
+        const env = Math.exp(-75 * t);
+        const sig =
+          (Math.sin(2 * Math.PI * clink.f1 * t) * 0.65 +
+            Math.sin(2 * Math.PI * clink.f2 * t) * 0.35) *
+          env *
+          clink.amp *
+          chWeight;
+        data[start + j] = Math.max(-1, Math.min(1, (data[start + j] ?? 0) + sig));
+      }
+    }
+  }
+
+  clinkBufferPool.set(ctx, buffer);
   return buffer;
 }
 
@@ -177,8 +352,10 @@ export class SoundscapeGenerator {
   private layerGains: Map<SoundscapeId, GainNode> = new Map();
   private layerHeadroom = 1;
   private running = false;
+  private activeCtx: AudioContext | null = null;
   private activeNodes: AudioNode[] = [];
   private stoppableSources: StoppableAudioNode[] = [];
+  private cleanupCallbacks: Array<() => void> = [];
 
   public getActiveId(): SoundscapeId | null {
     return this.activeId;
@@ -193,6 +370,13 @@ export class SoundscapeGenerator {
   }
 
   public stop(): void {
+    for (const cleanup of this.cleanupCallbacks) {
+      try {
+        cleanup();
+      } catch {
+        // Ignore cleanup errors on teardown.
+      }
+    }
     for (const source of this.stoppableSources) {
       try {
         source.stop();
@@ -207,11 +391,13 @@ export class SoundscapeGenerator {
         // Ignore already-disconnected nodes.
       }
     }
+    this.cleanupCallbacks = [];
     this.stoppableSources = [];
     this.activeNodes = [];
     this.layerGains.clear();
     this.activeLayers = [];
     this.layerHeadroom = 1;
+    this.activeCtx = null;
     this.activeId = null;
     this.running = false;
   }
@@ -232,17 +418,37 @@ export class SoundscapeGenerator {
       return;
     }
 
-    const masterGain = ctx.createGain();
-    masterGain.gain.value = 0.7;
-    masterGain.connect(destination);
-    this.activeNodes.push(masterGain);
+    this.activeCtx = ctx;
+    const now = getAudioTime(ctx);
 
-    // Scale per-layer headroom gently so 2-3 concurrent layers remain warm without clipping.
+    const masterGain = ctx.createGain();
+    if (
+      typeof masterGain.gain.setValueAtTime === 'function' &&
+      typeof masterGain.gain.setTargetAtTime === 'function'
+    ) {
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.setTargetAtTime(0.7, now, 0.05);
+    } else {
+      masterGain.gain.value = 0.7;
+    }
+
+    const limiter = createSoftLimiter(ctx);
+    if (limiter) {
+      masterGain.connect(limiter);
+      limiter.connect(destination);
+      this.activeNodes.push(masterGain, limiter);
+    } else {
+      masterGain.connect(destination);
+      this.activeNodes.push(masterGain);
+    }
+
+    // Scale per-layer headroom gently so 2-4 concurrent layers remain warm without clipping.
     this.layerHeadroom = 1 / Math.sqrt(normalized.length);
 
     for (const layer of normalized) {
       const layerGain = ctx.createGain();
-      layerGain.gain.value = (layer.gain / 100) * this.layerHeadroom;
+      const targetGain = (layer.gain / 100) * this.layerHeadroom;
+      setParamValue(layerGain.gain, targetGain, now);
       layerGain.connect(masterGain);
       this.activeNodes.push(layerGain);
       this.layerGains.set(layer.id, layerGain);
@@ -258,7 +464,12 @@ export class SoundscapeGenerator {
     const clamped = clampMixGain(gain);
     const layerGain = this.layerGains.get(id);
     if (layerGain) {
-      layerGain.gain.value = (clamped / 100) * this.layerHeadroom;
+      const target = (clamped / 100) * this.layerHeadroom;
+      if (this.activeCtx && typeof layerGain.gain.setTargetAtTime === 'function') {
+        rampParamTarget(layerGain.gain, target, getAudioTime(this.activeCtx), 0.04);
+      } else {
+        layerGain.gain.value = target;
+      }
     }
     const existing = this.activeLayers.find((layer) => layer.id === id);
     if (existing) {
@@ -267,6 +478,13 @@ export class SoundscapeGenerator {
   }
 
   private buildLayer(id: SoundscapeId, ctx: AudioContext, output: AudioNode): void {
+    if (isGenerativeSoundscapeId(id)) {
+      startGenerativeLayer(ctx, output, id, (fn) => {
+        this.cleanupCallbacks.push(fn);
+      });
+      return;
+    }
+
     switch (id) {
       case 'brown-noise':
         this.buildBrownNoise(ctx, output);
@@ -291,6 +509,33 @@ export class SoundscapeGenerator {
         break;
       case 'mountain-creek':
         this.buildMountainCreek(ctx, output);
+        break;
+      case 'rain-on-tent':
+        this.buildRainOnTent(ctx, output);
+        break;
+      case 'night-train':
+        this.buildNightTrain(ctx, output);
+        break;
+      case 'distant-thunder':
+        this.buildDistantThunder(ctx, output);
+        break;
+      case 'cozy-bistro':
+        this.buildCozyBistro(ctx, output);
+        break;
+      case 'summer-crickets':
+        this.buildSummerCrickets(ctx, output);
+        break;
+      case 'vinyl-crackle':
+        this.buildVinylCrackle(ctx, output);
+        break;
+      case 'white-noise':
+        this.buildWhiteNoise(ctx, output);
+        break;
+      case 'green-noise':
+        this.buildGreenNoise(ctx, output);
+        break;
+      case 'binaural-4hz-sleep':
+        this.buildBinaural4HzSleep(ctx, output);
         break;
     }
   }
@@ -657,5 +902,547 @@ export class SoundscapeGenerator {
       breezeFreqDepth,
     );
     this.stoppableSources.push(waterSource, waterLfo, breezeSource, breezeLfo);
+  }
+
+  private buildRainOnTent(ctx: AudioContext, output: AudioNode): void {
+    // Warm resonant canvas rain bed
+    const bedSource = ctx.createBufferSource();
+    bedSource.buffer = createNoiseBuffer(ctx, 5, 'pink');
+    bedSource.loop = true;
+
+    const cavityBp = ctx.createBiquadFilter();
+    cavityBp.type = 'bandpass';
+    cavityBp.frequency.value = 880;
+    cavityBp.Q.value = 0.85;
+
+    const roofLp = ctx.createBiquadFilter();
+    roofLp.type = 'lowpass';
+    roofLp.frequency.value = 3200;
+
+    const bedGain = ctx.createGain();
+    bedGain.gain.value = 0.56;
+
+    const swellLfo = ctx.createOscillator();
+    swellLfo.type = 'sine';
+    swellLfo.frequency.value = 0.09;
+
+    const swellDepth = ctx.createGain();
+    swellDepth.gain.value = 0.09;
+
+    swellLfo.connect(swellDepth);
+    swellDepth.connect(bedGain.gain);
+
+    bedSource.connect(cavityBp);
+    cavityBp.connect(roofLp);
+    roofLp.connect(bedGain);
+    bedGain.connect(output);
+
+    // Tactile taut canvas / timber roof droplet taps
+    const dropsSource = ctx.createBufferSource();
+    dropsSource.buffer = createNoiseBuffer(ctx, 6, 'crackle');
+    dropsSource.loop = true;
+
+    const dropsBp = ctx.createBiquadFilter();
+    dropsBp.type = 'bandpass';
+    dropsBp.frequency.value = 1650;
+    dropsBp.Q.value = 2.4;
+
+    const dropsGain = ctx.createGain();
+    dropsGain.gain.value = 0.34;
+
+    dropsSource.connect(dropsBp);
+    dropsBp.connect(dropsGain);
+    dropsGain.connect(output);
+
+    bedSource.start();
+    swellLfo.start();
+    dropsSource.start();
+
+    this.activeNodes.push(
+      bedSource,
+      cavityBp,
+      roofLp,
+      bedGain,
+      swellLfo,
+      swellDepth,
+      dropsSource,
+      dropsBp,
+      dropsGain,
+    );
+    this.stoppableSources.push(bedSource, swellLfo, dropsSource);
+  }
+
+  private buildNightTrain(ctx: AudioContext, output: AudioNode): void {
+    // Low brown noise bogie rumble with carriage sway LFO
+    const bogieSource = ctx.createBufferSource();
+    bogieSource.buffer = createNoiseBuffer(ctx, 6, 'brown');
+    bogieSource.loop = true;
+
+    const bogieLp = ctx.createBiquadFilter();
+    bogieLp.type = 'lowpass';
+    bogieLp.frequency.value = 160;
+    bogieLp.Q.value = 0.8;
+
+    const bogieGain = ctx.createGain();
+    bogieGain.gain.value = 0.72;
+
+    const swayLfo = ctx.createOscillator();
+    swayLfo.type = 'sine';
+    swayLfo.frequency.value = 0.18;
+
+    const swayDepth = ctx.createGain();
+    swayDepth.gain.value = 0.08;
+
+    swayLfo.connect(swayDepth);
+    swayDepth.connect(bogieGain.gain);
+
+    bogieSource.connect(bogieLp);
+    bogieLp.connect(bogieGain);
+    bogieGain.connect(output);
+
+    // Rhythmic dual-beat rail-joint cadence ("da-dum ... da-dum")
+    const railSource = ctx.createBufferSource();
+    railSource.buffer = getOrCreateRailCadenceBuffer(ctx);
+    railSource.loop = true;
+
+    const railBodyBp = ctx.createBiquadFilter();
+    railBodyBp.type = 'bandpass';
+    railBodyBp.frequency.value = 450;
+    railBodyBp.Q.value = 1.4;
+
+    const railClickBp = ctx.createBiquadFilter();
+    railClickBp.type = 'bandpass';
+    railClickBp.frequency.value = 1100;
+    railClickBp.Q.value = 2.0;
+
+    const railBodyGain = ctx.createGain();
+    railBodyGain.gain.value = 0.32;
+
+    const railClickGain = ctx.createGain();
+    railClickGain.gain.value = 0.16;
+
+    railSource.connect(railBodyBp);
+    railBodyBp.connect(railBodyGain);
+    railBodyGain.connect(output);
+
+    railSource.connect(railClickBp);
+    railClickBp.connect(railClickGain);
+    railClickGain.connect(output);
+
+    bogieSource.start();
+    swayLfo.start();
+    railSource.start();
+
+    this.activeNodes.push(
+      bogieSource,
+      bogieLp,
+      bogieGain,
+      swayLfo,
+      swayDepth,
+      railSource,
+      railBodyBp,
+      railClickBp,
+      railBodyGain,
+      railClickGain,
+    );
+    this.stoppableSources.push(bogieSource, swayLfo, railSource);
+  }
+
+  private buildDistantThunder(ctx: AudioContext, output: AudioNode): void {
+    // Steady evening rain bed
+    const rainSource = ctx.createBufferSource();
+    rainSource.buffer = createNoiseBuffer(ctx, 5, 'pink');
+    rainSource.loop = true;
+
+    const rainHp = ctx.createBiquadFilter();
+    rainHp.type = 'highpass';
+    rainHp.frequency.value = 280;
+
+    const rainLp = ctx.createBiquadFilter();
+    rainLp.type = 'lowpass';
+    rainLp.frequency.value = 3400;
+
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0.44;
+
+    rainSource.connect(rainHp);
+    rainHp.connect(rainLp);
+    rainLp.connect(rainGain);
+    rainGain.connect(output);
+    rainSource.start();
+
+    // Thunder bus with optional multi-tap rolling valley echoes
+    const thunderBus = ctx.createGain();
+    thunderBus.gain.value = 0.9;
+    thunderBus.connect(output);
+
+    this.activeNodes.push(rainSource, rainHp, rainLp, rainGain, thunderBus);
+    this.stoppableSources.push(rainSource);
+
+    if (typeof ctx.createDelay === 'function') {
+      const tap1 = ctx.createDelay(1.0);
+      setParamValue(tap1.delayTime, 0.34);
+      const tap1Gain = ctx.createGain();
+      tap1Gain.gain.value = 0.42;
+
+      const tap2 = ctx.createDelay(1.5);
+      setParamValue(tap2.delayTime, 0.78);
+      const tap2Gain = ctx.createGain();
+      tap2Gain.gain.value = 0.24;
+
+      thunderBus.connect(tap1);
+      tap1.connect(tap1Gain);
+      tap1Gain.connect(output);
+
+      thunderBus.connect(tap2);
+      tap2.connect(tap2Gain);
+      tap2Gain.connect(output);
+
+      this.activeNodes.push(tap1, tap1Gain, tap2, tap2Gain);
+    }
+
+    const brownBuffer = createNoiseBuffer(ctx, 5, 'brown');
+    let nextThunderAt = getAudioTime(ctx) + 4 + Math.random() * 6;
+    let active = true;
+
+    const triggerRumble = (when: number): void => {
+      const rumbleSrc = ctx.createBufferSource();
+      rumbleSrc.buffer = brownBuffer;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      setParamValue(lp.frequency, 185, when);
+      if (typeof lp.frequency.exponentialRampToValueAtTime === 'function') {
+        lp.frequency.exponentialRampToValueAtTime(52, when + 3.6);
+      } else {
+        lp.frequency.value = 95;
+      }
+
+      const env = ctx.createGain();
+      setParamValue(env.gain, 0.0001, when);
+      if (typeof env.gain.linearRampToValueAtTime === 'function') {
+        env.gain.linearRampToValueAtTime(0.55, when + 0.28);
+      } else {
+        env.gain.value = 0.55;
+      }
+      if (typeof env.gain.exponentialRampToValueAtTime === 'function') {
+        env.gain.exponentialRampToValueAtTime(0.0001, when + 4.4);
+      }
+
+      rumbleSrc.connect(lp);
+      lp.connect(env);
+      env.connect(thunderBus);
+      rumbleSrc.start(when);
+      rumbleSrc.stop(when + 4.6);
+    };
+
+    const timer = globalThis.setInterval(() => {
+      if (!active) return;
+      const now = getAudioTime(ctx);
+      if (now >= nextThunderAt) {
+        triggerRumble(now + 0.05);
+        nextThunderAt = now + 18 + Math.random() * 24;
+      }
+    }, 1000);
+
+    this.cleanupCallbacks.push(() => {
+      active = false;
+      globalThis.clearInterval(timer);
+    });
+  }
+
+  private buildCozyBistro(ctx: AudioContext, output: AudioNode): void {
+    // 3 parallel formant-filtered pink noise bands with independent slow LFOs
+    const murmurSource = ctx.createBufferSource();
+    murmurSource.buffer = createNoiseBuffer(ctx, 6, 'pink');
+    murmurSource.loop = true;
+
+    const formants = [
+      { freq: 280, q: 2.5, gain: 0.34, lfoRate: 0.13, depth: 0.09 },
+      { freq: 700, q: 3.0, gain: 0.26, lfoRate: 0.19, depth: 0.08 },
+      { freq: 1400, q: 3.5, gain: 0.16, lfoRate: 0.27, depth: 0.06 },
+    ];
+
+    for (const band of formants) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = band.freq;
+      bp.Q.value = band.q;
+
+      const bandGain = ctx.createGain();
+      bandGain.gain.value = band.gain;
+
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = band.lfoRate;
+
+      const lfoDepth = ctx.createGain();
+      lfoDepth.gain.value = band.depth;
+
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(bandGain.gain);
+
+      murmurSource.connect(bp);
+      bp.connect(bandGain);
+      bandGain.connect(output);
+
+      lfo.start();
+      this.activeNodes.push(bp, bandGain, lfo, lfoDepth);
+      this.stoppableSources.push(lfo);
+    }
+
+    // Sparse ceramic/glass clinks
+    const clinkSource = ctx.createBufferSource();
+    clinkSource.buffer = getOrCreateCeramicClinkBuffer(ctx);
+    clinkSource.loop = true;
+
+    const clinkGain = ctx.createGain();
+    clinkGain.gain.value = 0.22;
+
+    clinkSource.connect(clinkGain);
+    clinkGain.connect(output);
+
+    murmurSource.start();
+    clinkSource.start();
+
+    this.activeNodes.push(murmurSource, clinkSource, clinkGain);
+    this.stoppableSources.push(murmurSource, clinkSource);
+  }
+
+  private buildSummerCrickets(ctx: AudioContext, output: AudioNode): void {
+    // Faint warm night-breeze floor
+    const breezeSource = ctx.createBufferSource();
+    breezeSource.buffer = createNoiseBuffer(ctx, 5, 'pink');
+    breezeSource.loop = true;
+
+    const breezeLp = ctx.createBiquadFilter();
+    breezeLp.type = 'lowpass';
+    breezeLp.frequency.value = 480;
+
+    const breezeGain = ctx.createGain();
+    breezeGain.gain.value = 0.18;
+
+    breezeSource.connect(breezeLp);
+    breezeLp.connect(breezeGain);
+    breezeGain.connect(output);
+    breezeSource.start();
+
+    this.activeNodes.push(breezeSource, breezeLp, breezeGain);
+    this.stoppableSources.push(breezeSource);
+
+    // 2 slightly detuned stereo cricket voices (carrier AM by pulse + chirp gate)
+    const voices = [
+      { carrierHz: 4320, pulseHz: 21.0, chirpHz: 0.85, pan: -0.45 },
+      { carrierHz: 4580, pulseHz: 18.5, chirpHz: 1.12, pan: 0.45 },
+    ];
+
+    for (const v of voices) {
+      const carrier = ctx.createOscillator();
+      carrier.type = 'sine';
+      carrier.frequency.value = v.carrierHz;
+
+      const pulseGain = ctx.createGain();
+      pulseGain.gain.value = 0.5;
+
+      const pulseLfo = ctx.createOscillator();
+      pulseLfo.type = 'sine';
+      pulseLfo.frequency.value = v.pulseHz;
+
+      const pulseDepth = ctx.createGain();
+      pulseDepth.gain.value = 0.5;
+
+      pulseLfo.connect(pulseDepth);
+      pulseDepth.connect(pulseGain.gain);
+
+      const chirpGain = ctx.createGain();
+      chirpGain.gain.value = 0.032;
+
+      const chirpLfo = ctx.createOscillator();
+      chirpLfo.type = 'sine';
+      chirpLfo.frequency.value = v.chirpHz;
+
+      const chirpDepth = ctx.createGain();
+      chirpDepth.gain.value = 0.03;
+
+      chirpLfo.connect(chirpDepth);
+      chirpDepth.connect(chirpGain.gain);
+
+      carrier.connect(pulseGain);
+      pulseGain.connect(chirpGain);
+
+      if (typeof ctx.createStereoPanner === 'function') {
+        const panner = ctx.createStereoPanner();
+        setParamValue(panner.pan, v.pan);
+        chirpGain.connect(panner);
+        panner.connect(output);
+        this.activeNodes.push(panner);
+      } else {
+        chirpGain.connect(output);
+      }
+
+      carrier.start();
+      pulseLfo.start();
+      chirpLfo.start();
+
+      this.activeNodes.push(
+        carrier,
+        pulseGain,
+        pulseLfo,
+        pulseDepth,
+        chirpGain,
+        chirpLfo,
+        chirpDepth,
+      );
+      this.stoppableSources.push(carrier, pulseLfo, chirpLfo);
+    }
+  }
+
+  private buildVinylCrackle(ctx: AudioContext, output: AudioNode): void {
+    // Subtle analog tape/surface hiss
+    const hissSource = ctx.createBufferSource();
+    hissSource.buffer = createNoiseBuffer(ctx, 5, 'pink');
+    hissSource.loop = true;
+
+    const hissHp = ctx.createBiquadFilter();
+    hissHp.type = 'highpass';
+    hissHp.frequency.value = 3500;
+
+    const hissGain = ctx.createGain();
+    hissGain.gain.value = 0.07;
+
+    hissSource.connect(hissHp);
+    hissHp.connect(hissGain);
+    hissGain.connect(output);
+
+    // Dual-density surface dust & micro-pops
+    const crackleSource = ctx.createBufferSource();
+    crackleSource.buffer = createNoiseBuffer(ctx, 6, 'crackle');
+    crackleSource.loop = true;
+
+    const crackleHp = ctx.createBiquadFilter();
+    crackleHp.type = 'highpass';
+    crackleHp.frequency.value = 1800;
+
+    const cracklePeak = ctx.createBiquadFilter();
+    cracklePeak.type = 'peaking';
+    cracklePeak.frequency.value = 5000;
+    cracklePeak.Q.value = 1.4;
+    setParamValue(cracklePeak.gain, 4);
+
+    const crackleGain = ctx.createGain();
+    crackleGain.gain.value = 0.32;
+
+    crackleSource.connect(crackleHp);
+    crackleHp.connect(cracklePeak);
+    cracklePeak.connect(crackleGain);
+    crackleGain.connect(output);
+
+    hissSource.start();
+    crackleSource.start();
+
+    this.activeNodes.push(
+      hissSource,
+      hissHp,
+      hissGain,
+      crackleSource,
+      crackleHp,
+      cracklePeak,
+      crackleGain,
+    );
+    this.stoppableSources.push(hissSource, crackleSource);
+  }
+
+  private buildWhiteNoise(ctx: AudioContext, output: AudioNode): void {
+    const source = ctx.createBufferSource();
+    source.buffer = createNoiseBuffer(ctx, 5, 'white');
+    source.loop = true;
+
+    // Gentle roll-off above 10 kHz for comfortable full-spectrum masking
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 10000;
+    lowpass.Q.value = 0.7;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0.42;
+
+    source.connect(lowpass);
+    lowpass.connect(gain);
+    gain.connect(output);
+    source.start();
+
+    this.activeNodes.push(source, lowpass, gain);
+    this.stoppableSources.push(source);
+  }
+
+  private buildGreenNoise(ctx: AudioContext, output: AudioNode): void {
+    const source = ctx.createBufferSource();
+    source.buffer = createNoiseBuffer(ctx, 5, 'green');
+    source.loop = true;
+
+    const shapingLp = ctx.createBiquadFilter();
+    shapingLp.type = 'lowpass';
+    shapingLp.frequency.value = 2800;
+    shapingLp.Q.value = 0.6;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0.68;
+
+    source.connect(shapingLp);
+    shapingLp.connect(gain);
+    gain.connect(output);
+    source.start();
+
+    this.activeNodes.push(source, shapingLp, gain);
+    this.stoppableSources.push(source);
+  }
+
+  private buildBinaural4HzSleep(ctx: AudioContext, output: AudioNode): void {
+    const leftOsc = ctx.createOscillator();
+    leftOsc.type = 'sine';
+    leftOsc.frequency.value = 140;
+
+    const rightOsc = ctx.createOscillator();
+    rightOsc.type = 'sine';
+    rightOsc.frequency.value = 144;
+
+    const toneGain = ctx.createGain();
+    toneGain.gain.value = 0.18;
+
+    if (typeof ctx.createChannelMerger === 'function') {
+      const merger = ctx.createChannelMerger(2);
+      leftOsc.connect(merger, 0, 0);
+      rightOsc.connect(merger, 0, 1);
+      merger.connect(toneGain);
+      this.activeNodes.push(merger);
+    } else {
+      leftOsc.connect(toneGain);
+      rightOsc.connect(toneGain);
+    }
+
+    toneGain.connect(output);
+
+    // Warm brown air floor for restorative sleep
+    const airSource = ctx.createBufferSource();
+    airSource.buffer = createNoiseBuffer(ctx, 4, 'brown');
+    airSource.loop = true;
+
+    const airFilter = ctx.createBiquadFilter();
+    airFilter.type = 'lowpass';
+    airFilter.frequency.value = 260;
+
+    const airGain = ctx.createGain();
+    airGain.gain.value = 0.38;
+
+    airSource.connect(airFilter);
+    airFilter.connect(airGain);
+    airGain.connect(output);
+
+    leftOsc.start();
+    rightOsc.start();
+    airSource.start();
+
+    this.activeNodes.push(leftOsc, rightOsc, toneGain, airSource, airFilter, airGain);
+    this.stoppableSources.push(leftOsc, rightOsc, airSource);
   }
 }

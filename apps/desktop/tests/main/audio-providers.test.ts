@@ -28,6 +28,7 @@ import {
 } from '../../src/main/providers/custom-stream-provider';
 import { HttpCache } from '../../src/main/providers/http-cache';
 import { ProviderRegistry } from '../../src/main/providers/registry';
+import { ProviderIdSchema } from '../../src/main/storage/atomic-store';
 
 function buildIcyFrame(audioChunk: Buffer, streamTitle?: string): Buffer {
   if (!streamTitle) {
@@ -616,5 +617,70 @@ describe('CustomStreamProvider & ProviderRegistry', () => {
     expect(soundscapeNow?.title).toContain('Brown Noise');
 
     expect(registry.removeCustomStation(added.id)).toBe(true);
+  });
+
+  it('validates all 5 new ProviderIds in ProviderIdSchema and loads them via ProviderRegistry', async () => {
+    const newProviders = [
+      'flacradio',
+      'francemusique',
+      'concertzender',
+      'publicradio',
+      'indieradio',
+    ] as const;
+
+    for (const providerId of newProviders) {
+      expect(ProviderIdSchema.safeParse(providerId).success).toBe(true);
+    }
+
+    const registry = new ProviderRegistry({ offlineMode: true });
+    for (const providerId of newProviders) {
+      const list = await registry.getStations({ providerId });
+      expect(list.length).toBeGreaterThan(0);
+      expect(list.every((s) => s.providerId === providerId)).toBe(true);
+    }
+
+    const soundscapes = await registry.getStations({ providerId: 'soundscape' });
+    expect(soundscapes.length).toBe(21);
+    expect(soundscapes.some((s) => s.id === 'soundscape:gen-eno-ambient')).toBe(true);
+    expect(soundscapes.some((s) => s.id === 'soundscape:vinyl-crackle')).toBe(true);
+
+    const allZeroAd = await registry.getStations({ strictAdFreeOnly: true });
+    expect(allZeroAd.length).toBeGreaterThanOrEqual(131);
+  });
+
+  it('wires fetchFranceMusiqueNowPlaying in ProviderRegistry.getNowPlaying with null fallback for ICY', async () => {
+    const mockFetchOk = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          levels: [{ position: 0, items: ['step-1'] }],
+          steps: {
+            'step-1': {
+              title: 'Clair de Lune',
+              authors: 'Claude Debussy',
+              titreAlbum: 'Suite bergamasque',
+              start: 1700000000,
+            },
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+
+    const registryOk = new ProviderRegistry({ offlineMode: true, fetchImpl: mockFetchOk });
+    const fmStations = await registryOk.getStations({ providerId: 'francemusique' });
+    const targetFm = fmStations[0];
+    expect(targetFm).toBeDefined();
+
+    const nowPlaying = await registryOk.getNowPlaying(targetFm!.id);
+    expect(nowPlaying).not.toBeNull();
+    expect(nowPlaying?.providerId).toBe('francemusique');
+    expect(nowPlaying?.title).toBe('Clair de Lune');
+    expect(nowPlaying?.artist).toBe('Claude Debussy');
+
+    // Failure returns null so desktop proxy ICY metadata can take over cleanly
+    const mockFetchFail = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 503 }));
+    const registryFail = new ProviderRegistry({ offlineMode: true, fetchImpl: mockFetchFail });
+    const fallbackNow = await registryFail.getNowPlaying(targetFm!.id);
+    expect(fallbackNow).toBeNull();
   });
 });

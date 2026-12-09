@@ -26,6 +26,7 @@ const VALID_PRESETS: ReadonlySet<EmbedPreset> = new Set<EmbedPreset>([
 
 const VALID_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>([
   'radioparadise',
+  'flacradio',
   'rondo',
   'fluxfm',
   'kexp',
@@ -33,20 +34,70 @@ const VALID_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>([
   'dublab',
   'somafm',
   'fip',
+  'francemusique',
   'swiss',
   'nts',
   'nightride',
+  'concertzender',
+  'publicradio',
+  'indieradio',
   'radiobrowser',
   'soundscape',
   'custom',
 ]);
 
 const PRESET_TAG_HINTS: Record<EmbedPreset, readonly string[]> = {
-  sleep: ['sleep', 'ambient', 'drone', 'rain', 'ocean', 'calm', 'space', 'noise'],
-  chill: ['chill', 'mellow', 'downtempo', 'lounge', 'lofi', 'lo-fi', 'cozy', 'groove', 'vaporwave'],
-  jazz: ['jazz', 'soul', 'swing', 'bossa'],
-  classical: ['classical', 'classic', 'orchestra', 'piano', 'baroque', 'symphony'],
-  'lobby-safe': ['lobby-safe', 'procedural'],
+  sleep: [
+    'sleep',
+    'ambient',
+    'drone',
+    'rain',
+    'ocean',
+    'calm',
+    'space',
+    'noise',
+    'generative',
+    'meditation',
+    'binaural',
+    'piano',
+    'crickets',
+    'thunder',
+    'train',
+  ],
+  chill: [
+    'chill',
+    'mellow',
+    'downtempo',
+    'lounge',
+    'lofi',
+    'lo-fi',
+    'cozy',
+    'groove',
+    'vaporwave',
+    'vinyl',
+    'cafe',
+    'bistro',
+    'generative',
+    'acoustic',
+    'folk',
+    'balkan',
+  ],
+  jazz: ['jazz', 'soul', 'swing', 'bossa', 'blues', 'funk', 'bebop', 'european-jazz'],
+  classical: [
+    'classical',
+    'classic',
+    'orchestra',
+    'orchestral',
+    'piano',
+    'baroque',
+    'symphony',
+    'symphonic',
+    'opera',
+    'early-music',
+    'bach',
+    'chamber',
+  ],
+  'lobby-safe': ['lobby-safe', 'procedural', 'generative'],
 };
 
 function dedupeStationsById(stations: readonly Station[]): Station[] {
@@ -265,11 +316,9 @@ export async function GET(request: Request): Promise<NextResponse> {
       }).catch(() => []);
 
       const expansionCandidates = dedupeStationsById([
-        ...curatedTagMatches,
-        ...rbArtistTag,
-      ])
-        .filter((s) => !seenIds.has(s.id))
-        .slice(0, 14);
+        ...curatedTagMatches.filter((s) => !seenIds.has(s.id)).slice(0, 8),
+        ...rbArtistTag.filter((s) => !seenIds.has(s.id)).slice(0, 8),
+      ]).slice(0, 16);
 
       if (expansionCandidates.length > 0) {
         const onlineExpansion = await filterOnlineStations(expansionCandidates, { timeoutMs: 2200 });

@@ -2,7 +2,10 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  exportStationsToM3u,
   isSafeExternalUrl,
+  parseM3uPlaylist,
+  parseOpmlPlaylist,
   type ArtistDiscoveryMatch,
   type NowPlayingTrack,
   type Station,
@@ -12,6 +15,7 @@ import {
   ChevronDown,
   CloudMoon,
   Disc3,
+  Download,
   ExternalLink,
   Globe,
   Headphones,
@@ -21,10 +25,13 @@ import {
   Pin,
   Plane,
   Play,
+  Plus,
   Radio,
   Search,
   Sparkles,
   Square,
+  Trash2,
+  Upload,
   Waves,
   X,
 } from 'lucide-react';
@@ -80,6 +87,9 @@ export interface StationBrowserProps {
   localCountryStations?: Station[];
   loadingLocalCountry?: boolean;
   onSelectCountry?: (countryCode: string | null) => void;
+  customStations?: Station[];
+  onAddCustomStations?: (stations: readonly Station[]) => void;
+  onRemoveCustomStation?: (id: string) => void;
 }
 
 const CATEGORY_ICONS: Record<PrimaryCategoryId, React.ComponentType<{ className?: string }>> = {
@@ -470,6 +480,261 @@ function MoreGenresPicker({
   );
 }
 
+function CustomStreamImportModal({
+  customStations,
+  favoriteStations,
+  onAddCustomStations,
+}: {
+  customStations: Station[];
+  favoriteStations: Station[];
+  onAddCustomStations: (stations: readonly Station[]) => void;
+}): React.ReactElement {
+  const [open, setOpen] = useState(false);
+  const [streamName, setStreamName] = useState('');
+  const [streamUrl, setStreamUrl] = useState('');
+  const [playlistText, setPlaylistText] = useState('');
+  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [open]);
+
+  const handleAddSingleStream = (event: React.FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    const rawUrl = streamUrl.trim();
+    if (!rawUrl) return;
+    const label = streamName.trim();
+    const syntheticM3u = label ? `#EXTM3U\n#EXTINF:-1,${label}\n${rawUrl}\n` : `${rawUrl}\n`;
+    const parsed = parseM3uPlaylist(syntheticM3u);
+    if (parsed.length === 0) {
+      setFeedback({
+        kind: 'error',
+        message: 'Enter a valid http:// or https:// audio stream URL.',
+      });
+      return;
+    }
+    onAddCustomStations(parsed);
+    setStreamName('');
+    setStreamUrl('');
+    setFeedback({
+      kind: 'ok',
+      message: `Added "${parsed[0]?.name ?? 'Custom Stream'}" to your custom stations.`,
+    });
+  };
+
+  const importPlaylistContent = (content: string, fileName?: string): void => {
+    const trimmed = content.trim();
+    if (!trimmed) {
+      setFeedback({ kind: 'error', message: 'Paste M3U/M3U8 or OPML content first.' });
+      return;
+    }
+    const looksOpml =
+      (fileName?.toLowerCase().endsWith('.opml') ?? false) ||
+      /<opml\b/i.test(trimmed) ||
+      /<outline\b/i.test(trimmed);
+    const parsed = looksOpml ? parseOpmlPlaylist(trimmed) : parseM3uPlaylist(trimmed);
+    if (parsed.length === 0) {
+      setFeedback({
+        kind: 'error',
+        message: 'No playable http/https audio streams were found in that playlist.',
+      });
+      return;
+    }
+    onAddCustomStations(parsed);
+    setPlaylistText('');
+    setFeedback({
+      kind: 'ok',
+      message: `Imported ${parsed.length} ${parsed.length === 1 ? 'station' : 'stations'}.`,
+    });
+  };
+
+  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>): void => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      importPlaylistContent(text, file.name);
+    };
+    reader.readAsText(file);
+    event.target.value = '';
+  };
+
+  const handleExportM3u = (): void => {
+    const source = customStations.length > 0 ? customStations : favoriteStations;
+    if (source.length === 0) {
+      setFeedback({
+        kind: 'error',
+        message: 'Add custom streams or pin favorite stations before exporting M3U.',
+      });
+      return;
+    }
+    const m3uText = exportStationsToM3u(source);
+    if (typeof window !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      const blob = new Blob([m3uText], { type: 'audio/x-mpegurl;charset=utf-8' });
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = 'ez2listen-stations.m3u';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+    setFeedback({
+      kind: 'ok',
+      message: `Exported ${source.length} stations to ez2listen-stations.m3u.`,
+    });
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setFeedback(null);
+          setOpen(true);
+        }}
+        data-testid="open-import-streams-button"
+        className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90"
+      >
+        <Plus className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
+        <span>Add Stream / M3U</span>
+      </button>
+
+      {open ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Stream or Import M3U and OPML"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-md dark:bg-slate-950/65"
+        >
+          <div className="apple-glass flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-[28px] shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-900/8 px-5 py-4 dark:border-white/10">
+              <div>
+                <h2 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
+                  Add Stream / Import M3U &amp; OPML
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Paste any Icecast/HLS stream URL or import .m3u / .m3u8 / .opml playlists locally.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close import stream modal"
+                className="apple-glass-pill rounded-full p-2 text-slate-500 transition hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-5">
+              {/* Single Direct Stream URL */}
+              <form onSubmit={handleAddSingleStream} className="space-y-2.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Direct Stream URL
+                </p>
+                <input
+                  type="text"
+                  value={streamName}
+                  onChange={(event) => setStreamName(event.target.value)}
+                  placeholder="Station name (optional)"
+                  aria-label="Custom station name"
+                  className="w-full rounded-2xl border border-slate-900/10 bg-white/85 px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#3b6df6] focus:outline-none dark:border-white/12 dark:bg-slate-900/75 dark:text-slate-100"
+                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    required
+                    value={streamUrl}
+                    onChange={(event) => setStreamUrl(event.target.value)}
+                    placeholder="https://stream.example.com/radio.flac"
+                    aria-label="Stream URL"
+                    className="min-w-0 flex-1 rounded-2xl border border-slate-900/10 bg-white/85 px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#3b6df6] focus:outline-none dark:border-white/12 dark:bg-slate-900/75 dark:text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Import M3U / M3U8 / OPML */}
+              <div className="space-y-2.5 border-t border-slate-900/8 pt-4 dark:border-white/10">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Import .M3U / .M3U8 / .OPML
+                  </p>
+                  <label className="apple-glass-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-[#3b6df6] transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800/80">
+                    <Upload className="h-3 w-3" />
+                    <span>Upload File</span>
+                    <input
+                      type="file"
+                      accept=".m3u,.m3u8,.opml,.xml,.txt"
+                      onChange={handleFileUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                <textarea
+                  rows={4}
+                  value={playlistText}
+                  onChange={(event) => setPlaylistText(event.target.value)}
+                  placeholder={'#EXTM3U\n#EXTINF:-1,My Jazz Station\nhttps://stream.example.com/jazz.mp3'}
+                  aria-label="Paste M3U or OPML playlist"
+                  className="w-full rounded-2xl border border-slate-900/10 bg-white/85 p-3 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#3b6df6] focus:outline-none dark:border-white/12 dark:bg-slate-900/75 dark:text-slate-100"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => importPlaylistContent(playlistText)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Import Playlist</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportM3u}
+                    className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/80"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
+                    <span>Export M3U</span>
+                  </button>
+                </div>
+              </div>
+
+              {feedback ? (
+                <p
+                  role="status"
+                  className={`rounded-2xl px-3.5 py-2 text-xs font-medium ${
+                    feedback.kind === 'error'
+                      ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                      : 'bg-[#3b6df6]/10 text-[#2563eb] dark:bg-sky-400/15 dark:text-sky-300'
+                  }`}
+                >
+                  {feedback.message}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function StationBrowser({
   stations,
   loading,
@@ -497,6 +762,9 @@ export function StationBrowser({
   localCountryStations,
   loadingLocalCountry = false,
   onSelectCountry,
+  customStations = [],
+  onAddCustomStations,
+  onRemoveCustomStation,
 }: StationBrowserProps): React.ReactElement {
   const { locale, dict } = useI18n();
   const pinnedSet = useMemo(() => new Set(pinnedStationIds), [pinnedStationIds]);
@@ -506,9 +774,20 @@ export function StationBrowser({
   const localCountryFlag = localCountryCode ? countryCodeToFlag(localCountryCode) : '';
 
   const availableStations = useMemo(() => {
-    if (!isOffline) return stations;
-    return stations.filter((s) => s.providerId === 'soundscape');
-  }, [stations, isOffline]);
+    if (isOffline) {
+      return stations.filter((s) => s.providerId === 'soundscape');
+    }
+    if (customStations.length === 0) return stations;
+    const seen = new Set(stations.map((s) => s.id));
+    const merged = [...stations];
+    for (const cs of customStations) {
+      if (!seen.has(cs.id)) {
+        seen.add(cs.id);
+        merged.push(cs);
+      }
+    }
+    return merged;
+  }, [stations, customStations, isOffline]);
 
   const resolvedFavoriteStations = useMemo(() => {
     if (pinnedStationIds.length === 0) return [];
@@ -756,6 +1035,66 @@ export function StationBrowser({
           </div>
         ) : null}
 
+        {/* User's Custom / Imported Streams (M3U / OPML / Direct URL) */}
+        {!isOffline && customStations.length > 0 ? (
+          <div aria-label="Custom Streams">
+            <div className="mb-3 flex items-center justify-between px-1">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Custom Streams ({customStations.length})
+              </h2>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {customStations.map((station) => {
+                const isActive = activeStationId === station.id;
+                const isLivePlaying = isActive && isPlaying;
+                const displayName = getStationDisplayName(station, dict);
+                return (
+                  <article
+                    key={station.id}
+                    className={`apple-glass-card group flex items-center justify-between gap-2.5 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
+                      isActive ? 'ring-2 ring-[#3b6df6]/45 dark:ring-sky-400/50' : ''
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleStationClick(station)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
+                    >
+                      <StationArtworkTile
+                        station={station}
+                        isActive={isActive}
+                        isPlaying={isPlaying}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {displayName}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                          {isLivePlaying
+                            ? dict.browser.playingNow
+                            : station.streams[0]?.label ?? 'Custom Stream'}
+                        </p>
+                      </div>
+                    </button>
+
+                    {onRemoveCustomStation ? (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveCustomStation(station.id)}
+                        aria-label={`Remove custom stream ${displayName}`}
+                        title="Remove custom stream"
+                        className="shrink-0 rounded-xl p-2 text-slate-400 transition hover:bg-rose-500/12 hover:text-rose-500 dark:text-slate-500 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
         {/* Featured Live Strip — inspired by Apple Music Radio flagship stations */}
         {featuredStations.length > 0 ? (
           <div>
@@ -841,7 +1180,14 @@ export function StationBrowser({
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {dict.browser.browseByCategory}
             </h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {!isOffline && onAddCustomStations ? (
+                <CustomStreamImportModal
+                  customStations={customStations}
+                  favoriteStations={resolvedFavoriteStations}
+                  onAddCustomStations={onAddCustomStations}
+                />
+              ) : null}
               {localCountryCode && onSelectCountry ? (
                 <CountryPickerModal
                   activeCountryCode={localCountryCode}

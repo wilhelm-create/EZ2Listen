@@ -87,7 +87,7 @@ export default async function SoundscapePage({
             name: `Is ${sc.name} safe for commercial lobbies without PRO fees?`,
             acceptedAnswer: {
               '@type': 'Answer',
-              text: `Yes. All 8 EZ2Listen procedural soundscapes carry lobbySafe: true with zero copyrighted recordings, avoiding UCMR-ADA, ASCAP, BMI, PRS, and GEMA licensing fees.`,
+              text: `Yes. All 21 EZ2Listen procedural soundscapes carry lobbySafe: true with zero copyrighted recordings, avoiding UCMR-ADA, ASCAP, BMI, PRS, and GEMA licensing fees.`,
             },
           },
         ],
@@ -158,7 +158,7 @@ export default async function SoundscapePage({
 
           <section className="apple-glass-card mt-6 rounded-3xl p-6">
             <h2 className="text-base font-bold text-slate-900 dark:text-white">
-              All 8 Procedural Offline Soundscapes
+              All 21 Procedural Offline Soundscapes
             </h2>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {SOUNDSCAPE_CONFIGS.map((item) => (

@@ -7,7 +7,8 @@ import {
   getOfflinePackCatalog,
   resolveArchivePackTracks,
   resolveRadioParadiseBlock,
-} from '../src/index';
+  searchArchiveCcPacks,
+} from '../src/offline-packs';
 import type { OfflinePackCatalogItem } from '../src/types';
 
 function makeJsonResponse(body: unknown, status = 200): Response {
@@ -18,19 +19,60 @@ function makeJsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('offline pack catalog', () => {
-  it('contains 10 curated packs (6 web+desktop and 4 desktop-only)', () => {
-    expect(CURATED_OFFLINE_PACKS).toHaveLength(10);
+  it('contains 27 curated packs (22 web+desktop and 5 desktop-only)', () => {
+    expect(CURATED_OFFLINE_PACKS).toHaveLength(27);
 
     const webPacks = getOfflinePackCatalog();
-    expect(webPacks).toHaveLength(6);
+    expect(webPacks).toHaveLength(22);
     expect(webPacks.every((pack) => pack.desktopOnly === false)).toBe(true);
     expect(webPacks.every((pack) => pack.source === 'archive-cc')).toBe(true);
 
     const allPacks = getOfflinePackCatalog({ includeDesktopOnly: true });
-    expect(allPacks).toHaveLength(10);
+    expect(allPacks).toHaveLength(27);
     const desktopOnlyPacks = allPacks.filter((pack) => pack.desktopOnly);
-    expect(desktopOnlyPacks).toHaveLength(4);
+    expect(desktopOnlyPacks).toHaveLength(5);
     expect(desktopOnlyPacks.every((pack) => pack.source === 'radioparadise-block')).toBe(true);
+  });
+
+  it('sets commercialSafe explicitly on all packs (17 commercial-safe, 10 personal-only)', () => {
+    expect(CURATED_OFFLINE_PACKS.every((pack) => typeof pack.commercialSafe === 'boolean')).toBe(
+      true,
+    );
+
+    const commercialSafePacks = CURATED_OFFLINE_PACKS.filter((pack) => pack.commercialSafe === true);
+    const nonCommercialPacks = CURATED_OFFLINE_PACKS.filter((pack) => pack.commercialSafe === false);
+
+    expect(commercialSafePacks).toHaveLength(17);
+    expect(nonCommercialPacks).toHaveLength(10);
+
+    const ncIds = [
+      'ia:DWK123',
+      'ia:DWK217',
+      'ia:NS050',
+      'ia:Vkrsnl037CandlegravityAMomentForMyself',
+      'ia:DWK031',
+    ];
+    for (const id of ncIds) {
+      expect(getOfflinePackById(id)?.commercialSafe).toBe(false);
+    }
+
+    expect(getOfflinePackById('ia:musopen-chopin')?.commercialSafe).toBe(true);
+    expect(getOfflinePackById('ia:OpenGoldbergVariations')?.commercialSafe).toBe(true);
+    expect(getOfflinePackById('ia:leerosevere_musicforpodcasts_6')?.commercialSafe).toBe(true);
+    expect(getOfflinePackById('ia:doubleinfinity')?.commercialSafe).toBe(true);
+
+    const rpPacks = CURATED_OFFLINE_PACKS.filter((pack) => pack.source === 'radioparadise-block');
+    expect(rpPacks.every((pack) => pack.commercialSafe === false)).toBe(true);
+  });
+
+  it('includes Radio Paradise Beyond (rp:block:5) with valid fallback artwork and omits chan=4 Serenity', () => {
+    const beyond = getOfflinePackById('rp:block:5');
+    expect(beyond).toBeDefined();
+    expect(beyond?.rpChannelId).toBe('5');
+    expect(beyond?.desktopOnly).toBe(true);
+    expect(beyond?.commercialSafe).toBe(false);
+    expect(beyond?.artworkUrl).toBe('https://img.radioparadise.com/channels/chan-0.jpg');
+    expect(getOfflinePackById('rp:block:4')).toBeUndefined();
   });
 
   it('finds packs by id and returns undefined for unknown ids', () => {
@@ -286,5 +328,114 @@ describe('offline pack formatters', () => {
     expect(formatStorageBytes(640 * 1024)).toBe('640 KB');
     expect(formatStorageBytes(48.2 * 1024 * 1024)).toBe('48.2 MB');
     expect(formatStorageBytes(1.2 * 1024 * 1024 * 1024)).toBe('1.2 GB');
+  });
+});
+
+describe('searchArchiveCcPacks', () => {
+  it('queries archive.org advancedsearch with CC/PD filters and maps results accurately', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      makeJsonResponse({
+        response: {
+          docs: [
+            {
+              identifier: 'OpenGoldbergVariations',
+              title: 'The Open Goldberg Variations',
+              creator: 'Kimiko Ishizaka',
+              description: '<p>Studio recording of <b>Bach</b>.</p>',
+              licenseurl: 'http://creativecommons.org/publicdomain/zero/1.0/',
+              subject: ['Classical Piano', 'Bach'],
+              item_size: 102 * 1024 * 1024,
+            },
+            {
+              identifier: 'DWK123',
+              title: 'Curses From Past Times',
+              creator: 'ProleteR',
+              licenseurl: 'https://creativecommons.org/licenses/by-nc-nd/3.0/',
+              subject: 'Jazz-Hop',
+              item_size: 68 * 1024 * 1024,
+            },
+          ],
+        },
+      }),
+    );
+
+    const results = await searchArchiveCcPacks('piano', {
+      limit: 10,
+      fetchImpl: fetchMock,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const calledUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(calledUrl.origin + calledUrl.pathname).toBe('https://archive.org/advancedsearch.php');
+    expect(calledUrl.searchParams.get('q')).toContain('(piano)');
+    expect(calledUrl.searchParams.get('q')).toContain('mediatype:audio');
+    expect(calledUrl.searchParams.get('q')).toContain(
+      '(licenseurl:*creativecommons* OR licenseurl:*publicdomain*)',
+    );
+    expect(calledUrl.searchParams.get('q')).not.toContain('-licenseurl:*nc*');
+    expect(calledUrl.searchParams.get('rows')).toBe('10');
+
+    expect(results).toHaveLength(2);
+    expect(results[0]).toMatchObject({
+      id: 'ia:OpenGoldbergVariations',
+      source: 'archive-cc',
+      archiveIdentifier: 'OpenGoldbergVariations',
+      title: 'The Open Goldberg Variations',
+      subtitle: 'Kimiko Ishizaka',
+      description: 'Studio recording of Bach .',
+      moodTag: 'Classical Piano',
+      licenseName: 'CC0 1.0 Public Domain',
+      licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
+      artworkUrl: 'https://archive.org/services/img/OpenGoldbergVariations',
+      desktopOnly: false,
+      commercialSafe: true,
+    });
+    expect(results[1]).toMatchObject({
+      id: 'ia:DWK123',
+      licenseName: 'CC BY-NC-ND 3.0',
+      commercialSafe: false,
+      desktopOnly: false,
+    });
+  });
+
+  it('adds -licenseurl:*nc* and excludes non-commercial docs when commercialOnly is true', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      makeJsonResponse({
+        response: {
+          docs: [
+            {
+              identifier: 'bof060',
+              title: 'The Sheltering Sky',
+              creator: 'Grove of Whispers',
+              licenseurl: 'http://creativecommons.org/licenses/by/4.0/',
+            },
+            {
+              identifier: 'nc-leak',
+              title: 'NC Item',
+              licenseurl: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+            },
+          ],
+        },
+      }),
+    );
+
+    const results = await searchArchiveCcPacks('ambient', {
+      commercialOnly: true,
+      fetchImpl: fetchMock,
+    });
+
+    const calledUrl = new URL(String(fetchMock.mock.calls[0]?.[0]));
+    expect(calledUrl.searchParams.get('q')).toContain('-licenseurl:*nc*');
+    expect(results).toHaveLength(1);
+    expect(results[0]?.id).toBe('ia:bof060');
+    expect(results[0]?.commercialSafe).toBe(true);
+    expect(results[0]?.licenseName).toBe('CC BY 4.0');
+  });
+
+  it('throws on non-200 HTTP responses', async () => {
+    const errorFetch = vi.fn<typeof fetch>(async () => new Response('Unavailable', { status: 503 }));
+    await expect(
+      searchArchiveCcPacks('jazz', { fetchImpl: errorFetch }),
+    ).rejects.toThrow(/503/);
   });
 });

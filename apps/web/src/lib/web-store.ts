@@ -2,12 +2,16 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import {
   BUILTIN_EQ_PRESETS,
+  MAX_SOUNDSCAPE_MIX_LAYERS,
+  VALID_SOUNDSCAPE_IDS,
   dedupeLikedSongs,
   getCuratedZeroAdStations,
   getOfflinePackById,
   getRadioParadiseStations,
   getSomaFmFallbackStations,
   getSoundscapeStations,
+  parseSoundscapeMix,
+  serializeSoundscapeMix,
   type AdShieldMode,
   type DownloadedOfflinePack,
   type EmbedPreset,
@@ -16,89 +20,24 @@ import {
   type NowPlayingApiResponse,
   type NowPlayingTrack,
   type OfflineDownloadProgress,
+  type OfflinePackCatalogItem,
   type ProviderId,
+  type SoundscapeId,
+  type SoundscapeMixLayer,
   type Station,
 } from '@ez2listen/core';
 import {
   getWebAudioEngine,
-  type SoundscapeMixLayer,
   type SoundscapeMixPreset,
 } from './web-audio-engine';
-import {
-  deleteOfflinePack as deleteOfflinePackFromStorage,
-  downloadArchivePackToIndexedDb,
-  getDownloadedPack,
-  getOfflineStorageStats,
-  getTrackBlob,
-  listDownloadedPacks,
-} from './offline-pack-storage';
-import {
-  CLOUD_SYNC_SCHEMA_VERSION,
-  MAX_FAVORITE_STATIONS,
-  MAX_TOMBSTONES,
-  type CloudSyncProfile,
-} from './cloud-sync-schema';
-import { normalizeCountryCode } from './countries';
-import { sanitizeStayName, type WelcomePreset } from './stay-params';
-import type { SoundscapeId } from '@ez2listen/core';
 
-export type ExtendedWelcomePreset = WelcomePreset | 'lobby-safe';
-
-export interface SleepSessionCompleted {
-  completedAtMs: number;
-  stayName: string | null;
-  dismissed: boolean;
-}
-
-const VALID_EXTENDED_PRESETS: ReadonlySet<ExtendedWelcomePreset> = new Set([
-  'sleep',
-  'chill',
-  'jazz',
-  'classical',
-  'lobby-safe',
-]);
-
-const VALID_SOUNDSCAPE_SET: ReadonlySet<SoundscapeId> = new Set([
-  'brown-noise',
-  'pink-noise',
-  'cabin-flight',
-  'mountain-creek',
-  'soft-rain',
-  'ocean-waves',
-  'warm-fireplace',
-  'binaural-40hz',
-]);
-
-const AFFILIATE_CODE_REGEX = /^[A-Za-z0-9_-]{2,32}$/;
-
-export function sanitizeAffiliateParam(raw: string | null | undefined): string | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  return AFFILIATE_CODE_REGEX.test(trimmed) ? trimmed : null;
-}
-
-export function parseExtendedWelcomePreset(
-  raw: string | null | undefined,
-): ExtendedWelcomePreset | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const normalized = raw.trim().toLowerCase() as ExtendedWelcomePreset;
-  return VALID_EXTENDED_PRESETS.has(normalized) ? normalized : null;
-}
-
-export function parseSoundscapeParam(raw: string | null | undefined): SoundscapeId | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const trimmed = raw.trim().toLowerCase();
-  const stripped = trimmed.startsWith('soundscape:')
-    ? trimmed.slice('soundscape:'.length)
-    : trimmed;
-  return VALID_SOUNDSCAPE_SET.has(stripped as SoundscapeId) ? (stripped as SoundscapeId) : null;
-}
-
-export function parseCountryParam(raw: string | null | undefined): string | null {
-  return normalizeCountryCode(raw);
-}
-
-export const MAX_SOUNDSCAPE_MIX_LAYERS = 3;
+export {
+  MAX_SOUNDSCAPE_MIX_LAYERS,
+  parseSoundscapeMix,
+  serializeSoundscapeMix,
+  type SoundscapeMixLayer,
+  type SoundscapeMixPreset,
+};
 
 export const BUILTIN_SOUNDSCAPE_MIX_PRESETS: readonly SoundscapeMixPreset[] = [
   {
@@ -140,49 +79,6 @@ export const BUILTIN_SOUNDSCAPE_MIX_PRESETS: readonly SoundscapeMixPreset[] = [
   },
 ] as const;
 
-export function parseSoundscapeMix(raw: string | null | undefined): SoundscapeMixLayer[] {
-  if (!raw || typeof raw !== 'string') return [];
-  const layers: SoundscapeMixLayer[] = [];
-  const seen = new Set<SoundscapeId>();
-
-  for (const token of raw.split(',')) {
-    const trimmed = token.trim();
-    if (!trimmed) continue;
-    const [rawId, rawGain] = trimmed.split(':');
-    const cleanId = rawId?.trim().replace(/^soundscape:/, '').replace(/^procedural:\/\/soundscape\//, '') ?? '';
-    if (!VALID_SOUNDSCAPE_SET.has(cleanId as SoundscapeId)) continue;
-    const id = cleanId as SoundscapeId;
-    if (seen.has(id)) continue;
-
-    let gain = 70;
-    if (rawGain !== undefined && rawGain.trim().length > 0) {
-      const parsed = Number.parseInt(rawGain.trim(), 10);
-      if (!Number.isFinite(parsed) || parsed <= 0) continue;
-      gain = Math.min(100, Math.max(1, parsed));
-    }
-
-    seen.add(id);
-    layers.push({ id, gain });
-    if (layers.length >= MAX_SOUNDSCAPE_MIX_LAYERS) break;
-  }
-
-  return layers;
-}
-
-export function serializeSoundscapeMix(layers: readonly SoundscapeMixLayer[]): string {
-  const seen = new Set<SoundscapeId>();
-  const parts: string[] = [];
-  for (const layer of layers) {
-    if (!VALID_SOUNDSCAPE_SET.has(layer.id) || seen.has(layer.id)) continue;
-    const gain = Math.round(layer.gain);
-    if (!Number.isFinite(gain) || gain <= 0) continue;
-    seen.add(layer.id);
-    parts.push(`${layer.id}:${Math.min(100, Math.max(1, gain))}`);
-    if (parts.length >= MAX_SOUNDSCAPE_MIX_LAYERS) break;
-  }
-  return parts.join(',');
-}
-
 export function buildSoundscapeMixStation(
   layers: readonly SoundscapeMixLayer[],
   mixName?: string | null,
@@ -213,6 +109,67 @@ export function buildSoundscapeMixStation(
       },
     ],
   };
+}
+import {
+  deleteOfflinePack as deleteOfflinePackFromStorage,
+  downloadArchivePackToIndexedDb,
+  getDownloadedPack,
+  getOfflineStorageStats,
+  getTrackBlob,
+  listDownloadedPacks,
+} from './offline-pack-storage';
+import {
+  CLOUD_SYNC_SCHEMA_VERSION,
+  MAX_FAVORITE_STATIONS,
+  MAX_TOMBSTONES,
+  type CloudSyncProfile,
+} from './cloud-sync-schema';
+import { normalizeCountryCode } from './countries';
+import { sanitizeStayName, type WelcomePreset } from './stay-params';
+
+export type ExtendedWelcomePreset = WelcomePreset | 'lobby-safe';
+
+export interface SleepSessionCompleted {
+  completedAtMs: number;
+  stayName: string | null;
+  dismissed: boolean;
+}
+
+const VALID_EXTENDED_PRESETS: ReadonlySet<ExtendedWelcomePreset> = new Set([
+  'sleep',
+  'chill',
+  'jazz',
+  'classical',
+  'lobby-safe',
+]);
+
+const AFFILIATE_CODE_REGEX = /^[A-Za-z0-9_-]{2,32}$/;
+
+export function sanitizeAffiliateParam(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return AFFILIATE_CODE_REGEX.test(trimmed) ? trimmed : null;
+}
+
+export function parseExtendedWelcomePreset(
+  raw: string | null | undefined,
+): ExtendedWelcomePreset | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const normalized = raw.trim().toLowerCase() as ExtendedWelcomePreset;
+  return VALID_EXTENDED_PRESETS.has(normalized) ? normalized : null;
+}
+
+export function parseSoundscapeParam(raw: string | null | undefined): SoundscapeId | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toLowerCase();
+  const stripped = trimmed.startsWith('soundscape:')
+    ? trimmed.slice('soundscape:'.length)
+    : trimmed;
+  return VALID_SOUNDSCAPE_IDS.has(stripped as SoundscapeId) ? (stripped as SoundscapeId) : null;
+}
+
+export function parseCountryParam(raw: string | null | undefined): string | null {
+  return normalizeCountryCode(raw);
 }
 
 export function parseInstallFlag(raw: string | null | undefined): boolean {
@@ -270,6 +227,9 @@ export interface WebPlayerState {
   offlineStorageBytes: number;
   activeMixLayers: SoundscapeMixLayer[];
   activeMixName: string | null;
+  customStations: Station[];
+  overlayLayers: SoundscapeMixLayer[];
+  overlayVolume: number;
   lobbySafeLocked: boolean;
   ambassadorCode: string | null;
   hostRefCode: string | null;
@@ -298,7 +258,7 @@ export interface WebPlayerState {
   stopPreviewTrack: () => void;
   refreshNowPlaying: () => Promise<NowPlayingApiResponse | null>;
   initOfflinePacks: () => Promise<void>;
-  downloadOfflinePack: (packId: string) => Promise<DownloadedOfflinePack | null>;
+  downloadOfflinePack: (packOrId: string | OfflinePackCatalogItem) => Promise<DownloadedOfflinePack | null>;
   cancelOfflineDownload: (packId: string) => void;
   deleteOfflinePack: (packId: string) => Promise<void>;
   playOfflinePackTrack: (packId: string, trackIndex?: number) => Promise<void>;
@@ -320,6 +280,12 @@ export interface WebPlayerState {
   ) => Promise<void>;
   updateMixLayerVolumes: (layers: readonly SoundscapeMixLayer[]) => void;
   stopSoundscapeMix: () => void;
+  addCustomStations: (stations: readonly Station[]) => void;
+  removeCustomStation: (id: string) => void;
+  setOverlayLayers: (layers: readonly SoundscapeMixLayer[]) => Promise<void>;
+  toggleOverlayLayer: (id: SoundscapeId, defaultGain?: number) => Promise<void>;
+  clearOverlay: () => void;
+  setOverlayVolume: (volume: number) => void;
 }
 
 const STORAGE_KEY = 'ez2listen-web-v1';
@@ -566,6 +532,9 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         offlineStorageBytes: 0,
         activeMixLayers: [],
         activeMixName: null,
+        customStations: [],
+        overlayLayers: [],
+        overlayVolume: 0.35,
         lobbySafeLocked: false,
         ambassadorCode: null,
         hostRefCode: null,
@@ -1032,11 +1001,15 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           });
         },
 
-        downloadOfflinePack: async (packId: string): Promise<DownloadedOfflinePack | null> => {
-          const catalogPack = getOfflinePackById(packId);
+        downloadOfflinePack: async (
+          packOrId: string | OfflinePackCatalogItem,
+        ): Promise<DownloadedOfflinePack | null> => {
+          const catalogPack =
+            typeof packOrId === 'string' ? getOfflinePackById(packOrId) : packOrId;
           if (!catalogPack || catalogPack.desktopOnly) {
             return null;
           }
+          const packId = catalogPack.id;
           if (offlineDownloadAbortControllers.has(packId)) {
             return null;
           }
@@ -1432,6 +1405,81 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             dspActive: false,
           });
         },
+
+        addCustomStations: (incoming: readonly Station[]): void => {
+          if (incoming.length === 0) return;
+          set((prev) => {
+            const seenIds = new Set(prev.customStations.map((s) => s.id));
+            const seenUrls = new Set(
+              prev.customStations
+                .map((s) => s.streams[0]?.url?.trim().toLowerCase())
+                .filter((u): u is string => Boolean(u)),
+            );
+            const added: Station[] = [];
+            for (const station of incoming) {
+              const primaryUrl = station.streams[0]?.url?.trim().toLowerCase();
+              if (!primaryUrl || seenIds.has(station.id) || seenUrls.has(primaryUrl)) {
+                continue;
+              }
+              seenIds.add(station.id);
+              seenUrls.add(primaryUrl);
+              added.push({
+                ...station,
+                providerId: 'custom',
+              });
+            }
+            if (added.length === 0) return prev;
+            return {
+              customStations: [...added, ...prev.customStations].slice(0, MAX_FAVORITE_STATIONS),
+              profileUpdatedAtIso: new Date().toISOString(),
+            };
+          });
+        },
+
+        removeCustomStation: (id: string): void => {
+          if (!id) return;
+          set((prev) => ({
+            customStations: prev.customStations.filter((s) => s.id !== id),
+            profileUpdatedAtIso: new Date().toISOString(),
+          }));
+        },
+
+        setOverlayLayers: async (layers: readonly SoundscapeMixLayer[]): Promise<void> => {
+          const normalized = parseSoundscapeMix(serializeSoundscapeMix(layers));
+          const engine = getWebAudioEngine();
+          engine.setOverlayVolume?.(get().overlayVolume);
+          if (normalized.length === 0) {
+            engine.stopOverlay?.();
+            set({ overlayLayers: [] });
+            return;
+          }
+          set({ overlayLayers: normalized });
+          await engine.startOverlay?.(normalized);
+        },
+
+        toggleOverlayLayer: async (id: SoundscapeId, defaultGain = 70): Promise<void> => {
+          const current = get().overlayLayers;
+          const exists = current.some((l) => l.id === id);
+          let next: SoundscapeMixLayer[];
+          if (exists) {
+            next = current.filter((l) => l.id !== id);
+          } else {
+            const clampedGain = clamp(Math.round(defaultGain), 1, 100);
+            next = [...current, { id, gain: clampedGain }].slice(0, MAX_SOUNDSCAPE_MIX_LAYERS);
+          }
+          await get().setOverlayLayers(next);
+        },
+
+        clearOverlay: (): void => {
+          getWebAudioEngine().stopOverlay?.();
+          set({ overlayLayers: [] });
+        },
+
+        setOverlayVolume: (volume: number): void => {
+          const clamped = clamp(Number.isFinite(volume) ? volume : 0, 0, 1);
+          getWebAudioEngine().setOverlayVolume?.(clamped);
+          set({ overlayVolume: clamped });
+        },
       };
     },
     {
@@ -1441,6 +1489,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         likedSongs: state.likedSongs,
         pinnedStationIds: state.pinnedStationIds,
         favoriteStations: state.favoriteStations,
+        customStations: state.customStations,
+        overlayVolume: state.overlayVolume,
         pinnedStationTimestamps: state.pinnedStationTimestamps,
         deletedStationIds: state.deletedStationIds,
         deletedSongKeys: state.deletedSongKeys,

@@ -5,8 +5,10 @@ import {
   formatOfflineDuration,
   formatStorageBytes,
   getOfflinePackCatalog,
+  searchArchiveCcPacks,
   type DownloadedOfflinePack,
   type OfflineDownloadProgress,
+  type OfflinePackCatalogItem,
 } from '@ez2listen/core';
 import {
   CheckCircle2,
@@ -15,10 +17,14 @@ import {
   Download,
   ExternalLink,
   HardDrive,
+  Loader2,
   Pause,
   Plane,
   Play,
+  Search,
+  ShieldCheck,
   Trash2,
+  User,
   Wifi,
   WifiOff,
   X,
@@ -35,7 +41,7 @@ export interface TravelPacksDrawerProps {
   activeOfflineTrackIndex: number;
   isPlaying: boolean;
   offlineStorageBytes: number;
-  onDownloadPack: (packId: string) => void;
+  onDownloadPack: (packOrId: string | OfflinePackCatalogItem) => void;
   onCancelDownload: (packId: string) => void;
   onDeletePack: (packId: string) => void;
   onPlayPackTrack: (packId: string, trackIndex?: number) => void;
@@ -60,6 +66,12 @@ export function TravelPacksDrawer({
 }: TravelPacksDrawerProps): React.ReactElement | null {
   const copy = useOfflinePacksCopy();
   const [expandedPackIds, setExpandedPackIds] = useState<Record<string, boolean>>({});
+  const [archiveQuery, setArchiveQuery] = useState('');
+  const [commercialOnlySearch, setCommercialOnlySearch] = useState(true);
+  const [archiveResults, setArchiveResults] = useState<OfflinePackCatalogItem[]>([]);
+  const [searchingArchive, setSearchingArchive] = useState(false);
+  const [archiveSearchError, setArchiveSearchError] = useState<string | null>(null);
+  const [hasSearchedArchive, setHasSearchedArchive] = useState(false);
 
   const catalogPacks = useMemo(
     () => getOfflinePackCatalog({ includeDesktopOnly: false }),
@@ -75,6 +87,52 @@ export function TravelPacksDrawer({
 
   const toggleExpanded = (packId: string): void => {
     setExpandedPackIds((prev) => ({ ...prev, [packId]: !prev[packId] }));
+  };
+
+  const handleArchiveSearch = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    const q = archiveQuery.trim();
+    if (!q || isOffline) return;
+    setSearchingArchive(true);
+    setArchiveSearchError(null);
+    setHasSearchedArchive(true);
+    try {
+      const results = await searchArchiveCcPacks(q, {
+        commercialOnly: commercialOnlySearch,
+        limit: 12,
+      });
+      setArchiveResults(results);
+    } catch (err: unknown) {
+      setArchiveResults([]);
+      setArchiveSearchError(
+        err instanceof Error ? err.message : 'Unable to search Archive.org right now.',
+      );
+    } finally {
+      setSearchingArchive(false);
+    }
+  };
+
+  const renderLicenseSafetyBadge = (commercialSafe?: boolean): React.ReactElement => {
+    if (commercialSafe === true) {
+      return (
+        <span
+          data-testid="commercial-safe-badge"
+          className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+        >
+          <ShieldCheck className="h-3 w-3" />
+          <span>Commercial / Lobby Safe</span>
+        </span>
+      );
+    }
+    return (
+      <span
+        data-testid="personal-only-badge"
+        className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-400/15 dark:text-amber-300"
+      >
+        <User className="h-3 w-3" />
+        <span>Personal Only (NC)</span>
+      </span>
+    );
   };
 
   return (
@@ -189,9 +247,12 @@ export function TravelPacksDrawer({
                             {formatOfflineDuration(pack.totalDurationSeconds)} ·{' '}
                             {formatStorageBytes(pack.totalBytes)}
                           </p>
-                          <span className="mt-1.5 inline-block rounded-full bg-slate-900/5 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-white/10 dark:text-slate-300">
-                            {pack.moodTag}
-                          </span>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            <span className="inline-block rounded-full bg-slate-900/5 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                              {pack.moodTag}
+                            </span>
+                            {renderLicenseSafetyBadge(pack.commercialSafe)}
+                          </div>
                         </div>
                       </div>
 
@@ -292,6 +353,161 @@ export function TravelPacksDrawer({
             )}
           </section>
 
+          {/* Live Search Archive.org CC Music */}
+          <section aria-label="Search Archive.org CC Music">
+            <div className="mb-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Search Archive.org CC Music
+              </h3>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Discover &amp; download thousands of free CC0 / CC-BY albums for offline playback.
+              </p>
+            </div>
+
+            <form
+              onSubmit={(event) => {
+                void handleArchiveSearch(event);
+              }}
+              className="space-y-2 rounded-2xl border border-slate-900/10 bg-white/75 p-3 dark:border-white/10 dark:bg-slate-900/60"
+            >
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={archiveQuery}
+                    onChange={(event) => setArchiveQuery(event.target.value)}
+                    disabled={isOffline}
+                    placeholder="e.g. ambient piano, bach, jazz, lofi..."
+                    aria-label="Search Archive.org Creative Commons music"
+                    className="w-full rounded-full border border-slate-900/10 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#3b6df6] focus:outline-none disabled:opacity-50 dark:border-white/10 dark:bg-slate-950/70 dark:text-slate-100"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isOffline || searchingArchive || archiveQuery.trim().length === 0}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#3b6df6] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#2b5ce6] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {searchingArchive ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Search className="h-3.5 w-3.5" />
+                  )}
+                  <span>Search</span>
+                </button>
+              </div>
+
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={commercialOnlySearch}
+                  onChange={(event) => setCommercialOnlySearch(event.target.checked)}
+                  className="h-3.5 w-3.5 rounded accent-[#3b6df6]"
+                />
+                <span>Commercial / Lobby Safe only (CC0 / CC-BY)</span>
+              </label>
+            </form>
+
+            {archiveSearchError ? (
+              <p className="mt-2 text-xs text-rose-600 dark:text-rose-400">
+                {archiveSearchError}
+              </p>
+            ) : null}
+
+            {archiveResults.length > 0 ? (
+              <ul className="mt-3 space-y-2.5">
+                {archiveResults.map((pack) => {
+                  const isDownloaded = downloadedIds.has(pack.id);
+                  const progress = downloadProgressByPackId[pack.id];
+                  const isBusy =
+                    progress?.status === 'resolving' || progress?.status === 'downloading';
+
+                  return (
+                    <li
+                      key={pack.id}
+                      className="rounded-2xl border border-slate-900/10 bg-white/75 p-3 dark:border-white/10 dark:bg-slate-900/60"
+                    >
+                      <div className="flex items-start gap-3">
+                        <img
+                          src={pack.artworkUrl}
+                          alt={pack.title}
+                          loading="lazy"
+                          className="h-12 w-12 shrink-0 rounded-xl object-cover shadow-xs"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h4 className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                              {pack.title}
+                            </h4>
+                            {renderLicenseSafetyBadge(pack.commercialSafe)}
+                          </div>
+                          <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-600 dark:text-slate-300">
+                            {pack.description}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span>
+                              {copy.mbEstimatePrefix}
+                              {pack.estimatedSizeMb} MB
+                            </span>
+                            <a
+                              href={pack.licenseUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[#3b6df6] hover:underline dark:text-sky-400"
+                            >
+                              <span>{pack.licenseName}</span>
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        {isDownloaded ? (
+                          <button
+                            type="button"
+                            onClick={() => onPlayPackTrack(pack.id, 0)}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6]/12 px-3 py-1 text-xs font-semibold text-[#3b6df6] transition hover:bg-[#3b6df6]/20 dark:bg-sky-400/15 dark:text-sky-300"
+                          >
+                            <Play className="h-3 w-3 fill-current" />
+                            <span>{copy.playPack}</span>
+                          </button>
+                        ) : isBusy && progress ? (
+                          <div className="flex flex-1 items-center justify-between gap-2 text-xs">
+                            <span className="font-mono text-[11px] font-semibold text-[#3b6df6] dark:text-sky-400">
+                              {progress.percent}%
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onCancelDownload(pack.id)}
+                              className="rounded-full px-2 py-0.5 font-semibold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+                            >
+                              {copy.cancelDownload}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isOffline}
+                            onClick={() => onDownloadPack(pack)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6] px-3 py-1 text-xs font-semibold text-white shadow-xs transition hover:bg-[#2b5ce6] disabled:opacity-45"
+                          >
+                            <Download className="h-3 w-3" />
+                            <span>{copy.downloadPack}</span>
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : hasSearchedArchive && !searchingArchive && !archiveSearchError ? (
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                No Creative Commons audio packs found for &ldquo;{archiveQuery.trim()}&rdquo;.
+              </p>
+            ) : null}
+          </section>
+
           {/* Available Travel Packs */}
           <section aria-label={copy.availableSectionTitle}>
             <div className="mb-3">
@@ -330,6 +546,7 @@ export function TravelPacksDrawer({
                           <span className="rounded-full bg-[#3b6df6]/10 px-2 py-0.5 text-[11px] font-medium text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
                             {pack.moodTag}
                           </span>
+                          {renderLicenseSafetyBadge(pack.commercialSafe)}
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs text-slate-600 dark:text-slate-300">
                           {pack.description}

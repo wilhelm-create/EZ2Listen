@@ -52,7 +52,13 @@ export type MoreGenreId =
   | 'bollywood'
   | 'arabic'
   | 'greek'
-  | 'meditation';
+  | 'meditation'
+  | 'flac-lossless'
+  | 'generative-music'
+  | 'balkan'
+  | 'synthwave'
+  | 'deep-focus'
+  | 'cafe-bistro';
 
 export type CategoryId = PrimaryCategoryId | MoreGenreId;
 
@@ -558,8 +564,62 @@ const MORE_GENRE_SEEDS: readonly MoreGenreSeed[] = [
     subtitle: 'Mindfulness, healing bowls & zen soundscapes',
     radioBrowserTag: 'meditation',
     group: 'Decades & Global',
-    keywords: ['meditation', 'yoga', 'zen', 'relax'],
+    keywords: ['meditation', 'yoga', 'zen', 'relax', 'singing bowls'],
     accentHex: '#6366F1',
+  },
+  {
+    id: 'flac-lossless',
+    title: 'FLAC Lossless',
+    subtitle: 'Audiophile 16/24-bit FLAC streams with zero ads',
+    radioBrowserTag: 'flac',
+    group: 'Classical, Stage & Vocal',
+    keywords: ['flac', 'lossless', 'audiophile', 'hi-res'],
+    accentHex: '#0284C7',
+  },
+  {
+    id: 'generative-music',
+    title: '0-MB Generative Music',
+    subtitle: 'Infinite offline procedural pads, Rhodes & bowls',
+    radioBrowserTag: 'ambient',
+    group: 'Electronic & Club',
+    keywords: ['generative', 'procedural', '0-mb', 'rhodes', 'eno'],
+    accentHex: '#6366F1',
+  },
+  {
+    id: 'balkan',
+    title: 'Balkan & Eastern Folk',
+    subtitle: 'Balkan brass, Romanian roots & Eastern European folk',
+    radioBrowserTag: 'balkan',
+    group: 'Decades & Global',
+    keywords: ['balkan', 'romanian', 'eastern', 'folk', 'oriental'],
+    accentHex: '#EA580C',
+  },
+  {
+    id: 'synthwave',
+    title: 'Synthwave & Vaporwave',
+    subtitle: 'Outrun, chillsynth, darksynth & retro neon',
+    radioBrowserTag: 'synthwave',
+    group: 'Electronic & Club',
+    keywords: ['synthwave', 'vaporwave', 'chillsynth', 'retrowave', 'nightride'],
+    accentHex: '#7C3AED',
+  },
+  {
+    id: 'deep-focus',
+    title: 'Deep Focus & Coding',
+    subtitle: '40Hz binaural, deep space drones & flow streams',
+    radioBrowserTag: 'focus',
+    group: 'Electronic & Club',
+    keywords: ['focus', 'coding', 'study', 'binaural', 'deep', 'drone'],
+    accentHex: '#3B6DF6',
+  },
+  {
+    id: 'cafe-bistro',
+    title: 'Café & Bistro',
+    subtitle: 'Cozy café murmur, vinyl crackle & acoustic lounge',
+    radioBrowserTag: 'lounge',
+    group: 'Roots, Soul & Rhythm',
+    keywords: ['cafe', 'café', 'bistro', 'vinyl', 'cozy', 'coffee'],
+    accentHex: '#D97706',
   },
 ];
 
@@ -635,10 +695,17 @@ export function stationMatchesCategory(
         station.id === 'somafm:beatblender' ||
         station.id === 'nightride:plaza' ||
         station.id === 'soundscape:warm-fireplace' ||
+        station.id === 'soundscape:gen-lofi-rhodes' ||
+        station.id === 'soundscape:cozy-bistro' ||
+        station.id === 'soundscape:vinyl-crackle' ||
+        station.providerId === 'dublab' ||
         haystack.includes('chill') ||
         haystack.includes('lofi') ||
         haystack.includes('lo-fi') ||
-        haystack.includes('downtempo')
+        haystack.includes('downtempo') ||
+        haystack.includes('vinyl') ||
+        haystack.includes('bistro') ||
+        haystack.includes('cafe')
       );
     case 'sleep-rain':
       return (
@@ -646,11 +713,25 @@ export function stationMatchesCategory(
         station.id === 'soundscape:pink-noise' ||
         station.id === 'soundscape:soft-rain' ||
         station.id === 'soundscape:ocean-waves' ||
+        station.id === 'soundscape:gen-eno-ambient' ||
+        station.id === 'soundscape:gen-singing-bowls' ||
+        station.id === 'soundscape:rain-on-tent' ||
+        station.id === 'soundscape:distant-thunder' ||
+        station.id === 'soundscape:summer-crickets' ||
+        station.id === 'soundscape:white-noise' ||
+        station.id === 'soundscape:green-noise' ||
+        station.id === 'soundscape:binaural-4hz-sleep' ||
+        station.id === 'francemusique:piano-zen' ||
+        station.id === 'indieradio:ambient-sleeping-pill' ||
         station.id === 'radioparadise:serenity' ||
         station.id === 'somafm:dronezone' ||
         station.id === 'somafm:deepspaceone' ||
         haystack.includes('sleep') ||
-        haystack.includes('rain')
+        haystack.includes('rain') ||
+        haystack.includes('meditation') ||
+        haystack.includes('thunder') ||
+        haystack.includes('crickets') ||
+        haystack.includes('drone')
       );
     case 'jazz-lounge':
       return (
@@ -660,8 +741,16 @@ export function stationMatchesCategory(
         station.id === 'somafm:sonicuniverse' ||
         station.id === 'somafm:secretagent' ||
         station.id === 'radioparadise:beyond' ||
+        station.id === 'flacradio:naim-jazz' ||
+        station.id === 'francemusique:jazz' ||
+        station.id === 'concertzender:jazz' ||
+        station.id === 'publicradio:jazz24' ||
+        station.id === 'publicradio:wbgo' ||
+        station.id === 'publicradio:wwoz' ||
         haystack.includes('jazz') ||
-        haystack.includes('lounge')
+        haystack.includes('lounge') ||
+        haystack.includes('blues') ||
+        haystack.includes('swing')
       );
     case 'classical-piano':
       return (
@@ -669,9 +758,23 @@ export function stationMatchesCategory(
         station.id === 'wqxr:classical' ||
         station.id === 'rondo:klasu-pro' ||
         station.id === 'fluxfm:neoklassik' ||
+        (station.providerId === 'francemusique' &&
+          station.id !== 'francemusique:ocora' &&
+          station.id !== 'francemusique:jazz') ||
+        station.id === 'concertzender:klassiek' ||
+        station.id === 'concertzender:barok' ||
+        station.id === 'concertzender:bach' ||
+        station.id === 'concertzender:oudemuziek' ||
+        station.id === 'publicradio:all-classical' ||
+        station.id === 'publicradio:classical-mpr' ||
+        station.id === 'publicradio:venice-classic' ||
         haystack.includes('classical') ||
         haystack.includes('piano') ||
-        haystack.includes('orchestral')
+        haystack.includes('orchestral') ||
+        haystack.includes('baroque') ||
+        haystack.includes('opera') ||
+        haystack.includes('early-music') ||
+        haystack.includes('bach')
       );
     case 'travel-flight':
       return (
@@ -679,7 +782,8 @@ export function stationMatchesCategory(
         station.id === 'somafm:spacestation' ||
         haystack.includes('travel') ||
         haystack.includes('flight') ||
-        haystack.includes('cabin')
+        haystack.includes('cabin') ||
+        haystack.includes('train')
       );
     case 'indie-rock':
       return (
@@ -689,8 +793,19 @@ export function stationMatchesCategory(
         station.id === 'fip:rock' ||
         station.id === 'fip:metal' ||
         station.id === 'somafm:indiepop' ||
+        station.id === 'flacradio:radio-calico' ||
+        station.id === 'flacradio:jb-radio2' ||
+        station.id === 'flacradio:blues-flac' ||
+        station.id === 'publicradio:wfmu' ||
+        station.id === 'publicradio:kcrw-eclectic24' ||
+        station.id === 'publicradio:kcrw-live' ||
+        station.id === 'publicradio:kutx' ||
+        station.providerId === 'indieradio' ||
         haystack.includes('indie') ||
-        haystack.includes('rock')
+        haystack.includes('rock') ||
+        haystack.includes('freeform') ||
+        haystack.includes('americana') ||
+        haystack.includes('blues')
       );
     case 'electronic-synth':
       return (
@@ -698,9 +813,12 @@ export function stationMatchesCategory(
         station.id === 'somafm:defcon' ||
         station.id === 'nts:1' ||
         station.id === 'nts:2' ||
+        station.id === 'flacradio:intense-radio' ||
         (station.providerId === 'nightride' && station.id !== 'nightride:plaza') ||
         haystack.includes('electronic') ||
-        haystack.includes('synthwave')
+        haystack.includes('synthwave') ||
+        haystack.includes('chillsynth') ||
+        haystack.includes('vaporwave')
       );
     case 'world-pop':
       return (
@@ -714,10 +832,19 @@ export function stationMatchesCategory(
         station.id === 'swiss:pop' ||
         station.id === 'radioparadise:global' ||
         station.id === 'dublab:la' ||
+        station.id === 'flacradio:naim-radio' ||
+        station.id === 'francemusique:ocora' ||
+        station.id === 'concertzender:wereldmuziek' ||
+        station.id === 'concertzender:folkit' ||
+        station.id === 'concertzender:orientexpress' ||
+        station.providerId === 'publicradio' ||
         haystack.includes('world') ||
         haystack.includes('soul') ||
         haystack.includes('groove') ||
-        haystack.includes('pop')
+        haystack.includes('pop') ||
+        haystack.includes('folk') ||
+        haystack.includes('balkan') ||
+        haystack.includes('chanson')
       );
     case 'local-radio': {
       const targetCode = options?.countryCode?.trim().toUpperCase();
@@ -726,6 +853,18 @@ export function stationMatchesCategory(
       }
       return station.countryCode?.trim().toUpperCase() === targetCode;
     }
+    case 'flac-lossless':
+      return (
+        station.providerId === 'flacradio' ||
+        station.streams.some((stream) => stream.codec === 'FLAC') ||
+        haystack.includes('flac') ||
+        haystack.includes('lossless')
+      );
+    case 'generative-music':
+      return (
+        station.id.startsWith('soundscape:gen-') ||
+        haystack.includes('generative')
+      );
     default: {
       const def = CATEGORY_MAP.get(categoryId);
       if (!def) return false;

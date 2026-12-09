@@ -20,8 +20,10 @@ export const MAX_TOMBSTONES = 1000;
 
 const PROVIDER_IDS: readonly [ProviderId, ...ProviderId[]] = [
   'radioparadise',
+  'flacradio',
   'somafm',
   'fip',
+  'francemusique',
   'swiss',
   'nts',
   'nightride',
@@ -30,6 +32,9 @@ const PROVIDER_IDS: readonly [ProviderId, ...ProviderId[]] = [
   'kexp',
   'wqxr',
   'dublab',
+  'concertzender',
+  'publicradio',
+  'indieradio',
   'radiobrowser',
   'soundscape',
   'custom',

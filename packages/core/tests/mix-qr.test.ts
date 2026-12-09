@@ -102,34 +102,38 @@ function assertFinderPattern(matrix: boolean[][], topRow: number, leftCol: numbe
 }
 
 describe('multi-layer procedural soundscape mixes', () => {
-  it('parses and serializes ?mix= strings with clamping, dedupe, and max 3 layers', () => {
-    expect(MAX_SOUNDSCAPE_MIX_LAYERS).toBe(3);
+  it('parses and serializes ?mix= strings with clamping, dedupe, new IDs, and max 4 layers', () => {
+    expect(MAX_SOUNDSCAPE_MIX_LAYERS).toBe(4);
 
     const parsed = parseSoundscapeMix(
-      'brown-noise:75, soft-rain:45, warm-fireplace:30, ocean-waves:90',
+      'gen-eno-ambient:85, brown-noise:75, rain-on-tent:45, vinyl-crackle:30, ocean-waves:90',
     );
     expect(parsed).toEqual([
+      { id: 'gen-eno-ambient', gain: 85 },
       { id: 'brown-noise', gain: 75 },
-      { id: 'soft-rain', gain: 45 },
-      { id: 'warm-fireplace', gain: 30 },
+      { id: 'rain-on-tent', gain: 45 },
+      { id: 'vinyl-crackle', gain: 30 },
     ]);
 
     expect(serializeSoundscapeMix(parsed)).toBe(
-      'brown-noise:75,soft-rain:45,warm-fireplace:30',
+      'gen-eno-ambient:85,brown-noise:75,rain-on-tent:45,vinyl-crackle:30',
     );
 
     expect(
-      parseSoundscapeMix('soundscape:pink-noise:150,pink-noise:10,bad-id:50,cabin-flight'),
+      parseSoundscapeMix(
+        'soundscape:green-noise:150,green-noise:10,bad-id:50,gen-lofi-rhodes,binaural-4hz-sleep:40',
+      ),
     ).toEqual([
-      { id: 'pink-noise', gain: 100 },
-      { id: 'cabin-flight', gain: 75 },
+      { id: 'green-noise', gain: 100 },
+      { id: 'gen-lofi-rhodes', gain: 75 },
+      { id: 'binaural-4hz-sleep', gain: 40 },
     ]);
 
     expect(parseSoundscapeMix('  ')).toEqual([]);
     expect(parseSoundscapeMix(null)).toEqual([]);
   });
 
-  it('starts up to 3 concurrent layers with live gain adjustment and clean stop()', () => {
+  it('starts up to 4 concurrent layers with live gain adjustment and clean stop()', () => {
     const generator = new SoundscapeGenerator();
     const { ctx, destination, gainNodes, startedCount, stoppedCount, disconnectedCount } =
       createMockAudioContext();
@@ -137,9 +141,10 @@ describe('multi-layer procedural soundscape mixes', () => {
     generator.startMix(
       [
         { id: 'brown-noise', gain: 80 },
-        { id: 'soft-rain', gain: 50 },
-        { id: 'warm-fireplace', gain: 30 },
-        { id: 'ocean-waves', gain: 60 },
+        { id: 'rain-on-tent', gain: 50 },
+        { id: 'vinyl-crackle', gain: 30 },
+        { id: 'gen-eno-ambient', gain: 60 },
+        { id: 'ocean-waves', gain: 70 },
       ],
       ctx,
       destination,
@@ -149,24 +154,25 @@ describe('multi-layer procedural soundscape mixes', () => {
     expect(generator.getActiveId()).toBe('brown-noise');
     expect(generator.getActiveLayers()).toEqual([
       { id: 'brown-noise', gain: 80 },
-      { id: 'soft-rain', gain: 50 },
-      { id: 'warm-fireplace', gain: 30 },
+      { id: 'rain-on-tent', gain: 50 },
+      { id: 'vinyl-crackle', gain: 30 },
+      { id: 'gen-eno-ambient', gain: 60 },
     ]);
 
-    // Master gain + 3 layer gains + internal nodes
+    // Master gain + layer gains + internal nodes (headroom = 1 / sqrt(4) = 0.5)
     expect(gainNodes[0]?.gain.value).toBeCloseTo(0.7, 4);
     const layer1GainNode = gainNodes[1];
-    expect(layer1GainNode?.gain.value).toBeCloseTo((0.8 / Math.sqrt(3)), 4);
+    expect(layer1GainNode?.gain.value).toBeCloseTo(0.8 / Math.sqrt(4), 4);
 
     generator.setLayerGain('brown-noise', 40);
-    expect(layer1GainNode?.gain.value).toBeCloseTo((0.4 / Math.sqrt(3)), 4);
+    expect(layer1GainNode?.gain.value).toBeCloseTo(0.4 / Math.sqrt(4), 4);
     expect(generator.getActiveLayers()[0]?.gain).toBe(40);
 
     generator.stop();
     expect(generator.isRunning()).toBe(false);
     expect(generator.getActiveId()).toBeNull();
     expect(generator.getActiveLayers()).toEqual([]);
-    expect(startedCount()).toBeGreaterThanOrEqual(5);
+    expect(startedCount()).toBeGreaterThanOrEqual(7);
     expect(stoppedCount()).toBe(startedCount());
     expect(disconnectedCount()).toBeGreaterThan(0);
   });

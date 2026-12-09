@@ -367,8 +367,52 @@ export const ES_DICTIONARY: SiteDictionary = {
         title: 'Meditación y yoga',
         subtitle: 'Atención plena, cuencos tibetanos y paisajes zen',
       },
+      'flac-lossless': {
+        title: 'FLAC sin pérdida',
+        subtitle: 'Emisoras audiófilas FLAC de 16/24 bits sin anuncios',
+      },
+      'generative-music': {
+        title: 'Música generativa 0-MB',
+        subtitle: 'Pads procedurales sin conexión, Rhodes y cuencos',
+      },
+      balkan: {
+        title: 'Balcánica y folk del este',
+        subtitle: 'Metales balcánicos, raíces rumanas y folk de Europa del Este',
+      },
+      synthwave: {
+        title: 'Synthwave y Vaporwave',
+        subtitle: 'Outrun, chillsynth, darksynth y neón retro',
+      },
+      'deep-focus': {
+        title: 'Enfoque profundo y programación',
+        subtitle: 'Binaural de 40 Hz, drones espaciales y concentración',
+      },
+      'cafe-bistro': {
+        title: 'Café y Bistro',
+        subtitle: 'Murmullo cálido de cafetería, vinilo y lounge acústico',
+      },
     },
     soundscapes: {
+      'gen-eno-ambient': {
+        name: 'Deriva ambiental generativa (Música 0-MB)',
+        description:
+          'Pads pentatónicos asíncronos infinitos y reverberación cálida — sin repetición y 100% libre de derechos.',
+      },
+      'gen-lofi-rhodes': {
+        name: 'Lo-Fi Rhodes generativo (Música 0-MB)',
+        description:
+          'Acordes de jazz algorítmicos en piano eléctrico FM, percusión suave y textura de vinilo — 100% offline.',
+      },
+      'gen-deep-space': {
+        name: 'Lecho armónico espacial (Música 0-MB)',
+        description:
+          'Drone subgrave minimalista y destellos armónicos cristalinos para programación y enfoque profundo.',
+      },
+      'gen-singing-bowls': {
+        name: 'Cuencos tibetanos (Música 0-MB)',
+        description:
+          'Armónicos acústicos de bronce y campanas meditativas para spa, yoga y descanso nocturno.',
+      },
       'brown-noise': {
         name: 'Ruido marrón (Escudo de sueño para dormitorio)',
         description:
@@ -408,6 +452,50 @@ export const ES_DICTIONARY: SiteDictionary = {
         name: 'Arroyo alpino y brisa (Cabaña y glamping)',
         description:
           'Flujo de agua alpina con filtro paso banda modulado y suave brisa de montaña para cabañas y glamping.',
+      },
+      'rain-on-tent': {
+        name: 'Lluvia sobre tienda / tejado de cabaña',
+        description:
+          'Gotas resonantes sobre lona tensa y techo de madera para glamping, cabañas y descanso profundo.',
+      },
+      'night-train': {
+        name: 'Tren nocturno / coche cama',
+        description:
+          'Suave rumor de bogies y cadencia rítmica sobre raíles para trenes nocturnos y concentración.',
+      },
+      'distant-thunder': {
+        name: 'Tormenta lejana',
+        description:
+          'Lluvia nocturna constante acompañada de truenos cálidos y graves a lo lejos en el valle.',
+      },
+      'cozy-bistro': {
+        name: 'Murmullo de café / bistro acogedor',
+        description:
+          'Conversación cálida e ininteligible de cafetería con suaves tintineos — ideal sobre radio en vivo.',
+      },
+      'summer-crickets': {
+        name: 'Grillos en noche de verano',
+        description: 'Grillos estéreo suaves de verano sobre una cálida brisa nocturna alpina.',
+      },
+      'vinyl-crackle': {
+        name: 'Crujido cálido de vinilo',
+        description:
+          'Sutil textura analógica de tocadiscos y calidez de cinta — diseñada para mezclar con jazz o clásica.',
+      },
+      'white-noise': {
+        name: 'Ruido blanco (Máscara de espectro completo)',
+        description:
+          'Ruido limpio de enmascaramiento suavizado por encima de 10 kHz para descanso y alivio auditivo.',
+      },
+      'green-noise': {
+        name: 'Ruido verde (Banda media natural)',
+        description:
+          'Ruido centrado en 500 Hz afinado para enfoque, lectura y sueño tranquilo.',
+      },
+      'binaural-4hz-sleep': {
+        name: 'Ondas Theta de 4 Hz para dormir',
+        description:
+          'Suave arrastre binaural delta/theta de 4 Hz sobre aire marrón cálido para un sueño reparador.',
       },
     },
   },
@@ -563,7 +651,7 @@ export const ES_DICTIONARY: SiteDictionary = {
     heroDescPart2: 'en Windows 11 con',
     heroDescPart3:
       'StreamProxy local, ecualizador universal de 10 bandas, DVR en directo de 5 minutos y grabación pre-roll de 30 segundos.',
-    downloadWinCta: 'Descargar EZ2Listen v1.2.0 (Windows 11 x64)',
+    downloadWinCta: 'Descargar EZ2Listen v1.3.0 (Windows 11 x64)',
     openWebRadio: 'Abrir radio web',
     platformsAria: 'Plataformas móviles y PWA web',
     iosBadge: 'iOS y iPadOS',
@@ -584,7 +672,7 @@ export const ES_DICTIONARY: SiteDictionary = {
     desktopWebTitle: 'App web para macOS y escritorio',
     desktopWebDesc:
       'Ejecútalo directamente en cualquier navegador moderno o instálalo como ventana PWA acoplable en macOS (Safari, Chrome, Arc, Brave, Edge) con transmisión FLAC sin pérdida y ecualizador de 10 bandas.',
-    packagesHeading: 'Estudio nativo para Windows 11 v1.2.0 (EZ2Listen.exe)',
+    packagesHeading: 'Estudio nativo para Windows 11 v1.3.0 (EZ2Listen.exe)',
     packagesSubtitle:
       'Sin cuentas en la nube. Todos los ajustes, canciones favoritas, transmisiones personalizadas y grabaciones DVR permanecen 100 % locales en tu PC.',
     verifySha256: 'Verificar SHA256SUMS.txt',

@@ -2,7 +2,12 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ArtistDiscoveryMatch, EqBandGain, SoundscapeId, Station } from '@ez2listen/core';
-import { BUILTIN_EQ_PRESETS, formatOfflineDuration, getSoundscapeStations } from '@ez2listen/core';
+import {
+  BUILTIN_EQ_PRESETS,
+  SOUNDSCAPE_CONFIGS,
+  formatOfflineDuration,
+  getSoundscapeStations,
+} from '@ez2listen/core';
 import {
   Clock,
   Gift,
@@ -95,6 +100,18 @@ interface CachedRemoteDiscovery {
 
 const SLEEP_TIMER_DURATIONS: readonly (number | null)[] = [null, 15, 30, 45, 60, 90];
 
+const AMBIENCE_OVERLAY_QUICK_PILLS: readonly {
+  id: SoundscapeId;
+  label: string;
+  defaultGain: number;
+}[] = [
+  { id: 'soft-rain', label: '+ Rain', defaultGain: 75 },
+  { id: 'vinyl-crackle', label: '+ Vinyl', defaultGain: 65 },
+  { id: 'cozy-bistro', label: '+ Café', defaultGain: 70 },
+  { id: 'binaural-40hz', label: '+ 40Hz', defaultGain: 60 },
+  { id: 'gen-eno-ambient', label: '+ Eno Pad', defaultGain: 70 },
+] as const;
+
 function formatFreq(hz: number): string {
   return hz >= 1000 ? `${hz / 1000}k` : `${hz}`;
 }
@@ -175,6 +192,9 @@ export function WebPlayerShell({
     offlineStorageBytes,
     activeMixLayers,
     activeMixName,
+    customStations,
+    overlayLayers,
+    overlayVolume,
     lobbySafeLocked,
     ambassadorCode,
     sleepSessionCompleted,
@@ -210,6 +230,11 @@ export function WebPlayerShell({
     playSoundscapeMix,
     updateMixLayerVolumes,
     stopSoundscapeMix,
+    addCustomStations,
+    removeCustomStation,
+    toggleOverlayLayer,
+    clearOverlay,
+    setOverlayVolume,
   } = useWebPlayerStore();
 
   const [activePreset, setActivePreset] = useState<ExtendedWelcomePreset | null>(initialPreset);
@@ -911,8 +936,8 @@ export function WebPlayerShell({
                     : 'Lobby-Safe Lock Active (100% Royalty-Free):'}
                 </strong>{' '}
                 {isRo
-                  ? 'Redarea este blocată strict pe cele 8 peisaje sonore procedurale fără drepturi de autor.'
-                  : 'Playback is strictly locked to the 8 royalty-free procedural soundscapes with zero PRO risk.'}
+                  ? `Redarea este blocată strict pe cele ${SOUNDSCAPE_CONFIGS.length} peisaje sonore procedurale fără drepturi de autor.`
+                  : `Playback is strictly locked to the ${SOUNDSCAPE_CONFIGS.length} royalty-free procedural soundscapes with zero PRO risk.`}
               </p>
             </div>
             <button
@@ -1108,6 +1133,9 @@ export function WebPlayerShell({
           localCountryStations={visibleLocalStations}
           loadingLocalCountry={loadingLocalCountry}
           onSelectCountry={(code) => setPreferredCountryCode(code)}
+          customStations={isLobbySafeLocked ? [] : customStations}
+          onAddCustomStations={isLobbySafeLocked ? undefined : addCustomStations}
+          onRemoveCustomStation={isLobbySafeLocked ? undefined : removeCustomStation}
         />
       </main>
 
@@ -1312,7 +1340,8 @@ export function WebPlayerShell({
             </div>
           </div>
         ) : (
-          <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-3xl px-4 py-2.5">
+          <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-3xl flex-col gap-2 rounded-3xl px-4 py-2.5">
+            <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 items-center gap-3">
               <div
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
@@ -1470,6 +1499,68 @@ export function WebPlayerShell({
                 />
               </div>
             </div>
+            </div>
+
+            {/* Compact Radio + Ambience Overlay Quick Pills */}
+            {activeStation && activeStation.providerId !== 'soundscape' ? (
+              <div
+                aria-label="Ambience Overlay"
+                data-testid="ambience-overlay-bar"
+                className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/8 pt-2 dark:border-white/10"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Ambience:
+                  </span>
+                  {AMBIENCE_OVERLAY_QUICK_PILLS.map((pill) => {
+                    const isOverlayActive = overlayLayers.some((l) => l.id === pill.id);
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        aria-pressed={isOverlayActive}
+                        onClick={() => {
+                          void toggleOverlayLayer(pill.id, pill.defaultGain);
+                        }}
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                          isOverlayActive
+                            ? 'bg-[#3b6df6] text-white shadow-xs'
+                            : 'bg-slate-900/5 text-slate-700 hover:bg-slate-900/10 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                  {overlayLayers.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={clearOverlay}
+                      aria-label="Clear ambience overlay"
+                      className="rounded-full px-2 py-0.5 text-[11px] font-medium text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+                    >
+                      Off
+                    </button>
+                  ) : null}
+                </div>
+
+                {overlayLayers.length > 0 ? (
+                  <div className="flex items-center gap-1.5">
+                    <Volume2 className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={overlayVolume}
+                      onChange={(event) => setOverlayVolume(Number(event.target.value))}
+                      aria-label="Ambience overlay volume"
+                      className="h-1.5 w-20 cursor-pointer accent-[#3b6df6]"
+                    />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         )}
       </footer>
@@ -1571,8 +1662,8 @@ export function WebPlayerShell({
         activeOfflineTrackIndex={activeOfflineTrackIndex}
         isPlaying={isPlaying}
         offlineStorageBytes={offlineStorageBytes}
-        onDownloadPack={(packId) => {
-          void downloadOfflinePack(packId);
+        onDownloadPack={(packOrId) => {
+          void downloadOfflinePack(packOrId);
         }}
         onCancelDownload={(packId) => {
           cancelOfflineDownload(packId);

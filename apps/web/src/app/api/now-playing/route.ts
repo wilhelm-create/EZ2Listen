@@ -4,6 +4,7 @@ import { fetchLiveNowPlaying, isSafePublicHttpsUrl } from '../../../lib/now-play
 
 const VALID_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>([
   'radioparadise',
+  'flacradio',
   'rondo',
   'fluxfm',
   'kexp',
@@ -11,9 +12,13 @@ const VALID_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>([
   'dublab',
   'somafm',
   'fip',
+  'francemusique',
   'swiss',
   'nts',
   'nightride',
+  'concertzender',
+  'publicradio',
+  'indieradio',
   'radiobrowser',
   'soundscape',
   'custom',

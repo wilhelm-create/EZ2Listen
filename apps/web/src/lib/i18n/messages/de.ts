@@ -364,8 +364,52 @@ export const DE_DICTIONARY: SiteDictionary = {
         title: 'Meditation & Yoga',
         subtitle: 'Achtsamkeit, Klangschalen & Zen-Klangwelten',
       },
+      'flac-lossless': {
+        title: 'FLAC Lossless',
+        subtitle: 'Audiophile 16/24-Bit-FLAC-Streams ohne Werbung',
+      },
+      'generative-music': {
+        title: '0-MB Generative Musik',
+        subtitle: 'Unendliche Offline-Pads, Rhodes & Klangschalen',
+      },
+      balkan: {
+        title: 'Balkan & Osteuropäischer Folk',
+        subtitle: 'Balkan-Brass, rumänische Wurzeln & osteuropäischer Folk',
+      },
+      synthwave: {
+        title: 'Synthwave & Vaporwave',
+        subtitle: 'Outrun, Chillsynth, Darksynth & Retro-Neon',
+      },
+      'deep-focus': {
+        title: 'Deep Focus & Coding',
+        subtitle: '40-Hz-Binaural, Weltraum-Drones & Flow-Streams',
+      },
+      'cafe-bistro': {
+        title: 'Café & Bistro',
+        subtitle: 'Gemütliches Café-Gemurmel, Vinyl-Knistern & Akustik-Lounge',
+      },
     },
     soundscapes: {
+      'gen-eno-ambient': {
+        name: 'Generativer Ambient-Drift (0-MB Musik)',
+        description:
+          'Unendliche asynchrone Pentatonik-Pads und warme Hall-Schleifen — ohne Wiederholung, 100% lizenzfrei.',
+      },
+      'gen-lofi-rhodes': {
+        name: 'Generatives Lo-Fi Rhodes (0-MB Musik)',
+        description:
+          'Algorithmische FM-E-Piano-Jazzakkorde, sanfte Beats und warmes Vinyl-Knistern — 100% offline.',
+      },
+      'gen-deep-space': {
+        name: 'Deep-Space-Harmoniebett (0-MB Musik)',
+        description:
+          'Minimalistischer Subbass-Drone und kristalline Oberton-Schimmer für tiefes Coding & Fokus.',
+      },
+      'gen-singing-bowls': {
+        name: 'Tibetische Klangschalen (0-MB Musik)',
+        description:
+          'Modale Bronze-Klangschalen-Obertöne und sanfte Glocken für Spa, Yoga und Abendentspannung.',
+      },
       'brown-noise': {
         name: 'Braunes Rauschen (Schlafschutz)',
         description:
@@ -403,6 +447,50 @@ export const DE_DICTIONARY: SiteDictionary = {
         name: 'Alpenbach & Brise (Hütte & Glamping)',
         description:
           'Moduliertes Gebirgsbach-Plätschern mit sanfter Bergbrise für Hütten und Glamping.',
+      },
+      'rain-on-tent': {
+        name: 'Regen auf Zelt / Hüttendach',
+        description:
+          'Resonantes Regentropfen-Prasseln auf Zeltplane und Holzdach für Glamping, Hütten und Ruhe.',
+      },
+      'night-train': {
+        name: 'Nachtzug / Schlafwagen',
+        description:
+          'Sanftes Drehgestell-Rumpeln und rhythmischer Schienenstoß für Nachtzüge und späten Fokus.',
+      },
+      'distant-thunder': {
+        name: 'Fernes Gewitter',
+        description:
+          'Gleichmäßiger Abendregen begleitet von warmem, tiefem Donnergrollen im Tal.',
+      },
+      'cozy-bistro': {
+        name: 'Gemütliches Café / Bistro-Gemurmel',
+        description:
+          'Unverständliches warmes Café-Stimmengewirr mit dezentem Tassenklirren — ideal über Live-Radio.',
+      },
+      'summer-crickets': {
+        name: 'Sommernacht-Grillen',
+        description: 'Sanftes Stereo-Grillen-Zirpen an einem Sommerabend über warmer Bergbrise.',
+      },
+      'vinyl-crackle': {
+        name: 'Warmes Vinyl-Knistern',
+        description:
+          'Feiner analoger Plattenspieler-Staub und Bandwärme — perfekt zum Überlagern über Jazz oder Klassik.',
+      },
+      'white-noise': {
+        name: 'Weißes Rauschen (Vollspektrum-Maske)',
+        description:
+          'Sauberes Vollspektrum-Rauschen, oberhalb von 10 kHz sanft abgerundet für erholsamen Schlaf.',
+      },
+      'green-noise': {
+        name: 'Grünes Rauschen (Natur-Mittenband)',
+        description:
+          'Naturzentriertes 500-Hz-Mittenrauschen für Fokus, Lesen und ruhigen Schlaf.',
+      },
+      'binaural-4hz-sleep': {
+        name: '4-Hz-Theta-Schlafwellen',
+        description:
+          'Sanfte 4-Hz-Delta/Theta-Binauralschwingung über warmem Braunrauschen für tiefen Schlaf.',
       },
     },
   },
@@ -557,7 +645,7 @@ export const DE_DICTIONARY: SiteDictionary = {
     heroDescPart2: 'unter Windows 11 mit lokalem',
     heroDescPart3:
       'StreamProxy, universellem 10-Band-EQ, 5-Minuten-Live-DVR und 30-Sekunden-Pre-Roll-Aufnahme.',
-    downloadWinCta: 'EZ2Listen v1.2.0 herunterladen (Windows 11 x64)',
+    downloadWinCta: 'EZ2Listen v1.3.0 herunterladen (Windows 11 x64)',
     openWebRadio: 'Web-Radio öffnen',
     platformsAria: 'Mobile und Web-PWA-Plattformen',
     iosBadge: 'iOS & iPadOS',
@@ -578,7 +666,7 @@ export const DE_DICTIONARY: SiteDictionary = {
     desktopWebTitle: 'macOS & Desktop Web-App',
     desktopWebDesc:
       'Läuft direkt in jedem modernen Browser oder als eigenständiges PWA-Fenster unter macOS (Safari, Chrome, Arc, Brave, Edge) mit verlustfreiem FLAC-Streaming und 10-Band-EQ.',
-    packagesHeading: 'Windows 11 Native Studio v1.2.0 (EZ2Listen.exe)',
+    packagesHeading: 'Windows 11 Native Studio v1.3.0 (EZ2Listen.exe)',
     packagesSubtitle:
       'Kein Cloud-Konto erforderlich. Alle Einstellungen, Lieblingssongs, eigenen Streams und DVR-Aufnahmen bleiben 100 % lokal auf deinem PC.',
     verifySha256: 'SHA256SUMS.txt prüfen',

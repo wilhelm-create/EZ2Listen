@@ -2,6 +2,7 @@ import {
   buildCanonicalTrackKey,
   enrichTrackMetadata,
   fetchFipNowPlaying,
+  fetchFranceMusiqueNowPlaying,
   fetchKexpNowPlaying,
   fetchNtsNowPlaying,
   fetchRadioBrowserStations,
@@ -319,6 +320,9 @@ export class ProviderRegistry {
         case 'fip':
           track = await fetchFipNowPlaying(station.slug ?? station.remoteId, this.fetchImpl);
           break;
+        case 'francemusique':
+          track = await fetchFranceMusiqueNowPlaying(station, this.fetchImpl);
+          break;
         case 'kexp':
           track = await fetchKexpNowPlaying(this.fetchImpl);
           break;
@@ -365,13 +369,18 @@ export class ProviderRegistry {
         return getRadioParadiseStations();
       case 'somafm':
         return this.loadSomaFmStations();
+      case 'flacradio':
       case 'rondo':
       case 'fluxfm':
       case 'fip':
+      case 'francemusique':
       case 'swiss':
       case 'kexp':
       case 'wqxr':
       case 'dublab':
+      case 'concertzender':
+      case 'publicradio':
+      case 'indieradio':
       case 'nts':
       case 'nightride':
         return getCuratedZeroAdStations().filter((s) => s.providerId === providerId);

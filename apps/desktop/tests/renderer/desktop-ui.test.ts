@@ -19,6 +19,11 @@ import {
 import { SettingsView } from '../../src/renderer/views/SettingsView';
 import { LikedSongsView } from '../../src/renderer/views/LikedSongsView';
 import { WorldDirectoryView } from '../../src/renderer/views/WorldDirectoryView';
+import { MultiSourcesView } from '../../src/renderer/views/MultiSourcesView';
+import { TravelPacksView } from '../../src/renderer/views/TravelPacksView';
+import { PlayerBar } from '../../src/renderer/components/player/PlayerBar';
+import { DesktopAudioEngine } from '../../src/renderer/audio/audio-engine';
+import { stationMatchesCategory } from '../../src/renderer/lib/categories';
 import * as core from '@ez2listen/core';
 
 const SAMPLE_STATION: Station = {
@@ -594,5 +599,193 @@ describe('Renderer UI components', () => {
     } finally {
       delete (window as unknown as { ez2listen?: unknown }).ez2listen;
     }
+  });
+
+  it('supports DesktopAudioEngine startMix and post-EQ / pre-sleepGain Radio + Ambience Overlay', async () => {
+    const connections: Array<{ from: unknown; to: unknown }> = [];
+    class FakeAudioParam {
+      value = 0;
+      setValueAtTime = vi.fn((v: number) => {
+        this.value = v;
+      });
+      setTargetAtTime = vi.fn((v: number) => {
+        this.value = v;
+      });
+      linearRampToValueAtTime = vi.fn((v: number) => {
+        this.value = v;
+      });
+      cancelScheduledValues = vi.fn();
+    }
+    class FakeNode {
+      connect = vi.fn((target: unknown) => {
+        connections.push({ from: this, to: target });
+        return target;
+      });
+      disconnect = vi.fn();
+    }
+    class FakeGainNode extends FakeNode {
+      gain = new FakeAudioParam();
+    }
+    class FakeBiquadNode extends FakeNode {
+      type = 'peaking';
+      frequency = new FakeAudioParam();
+      Q = new FakeAudioParam();
+      gain = new FakeAudioParam();
+    }
+    class FakeCompressorNode extends FakeNode {
+      threshold = new FakeAudioParam();
+      knee = new FakeAudioParam();
+      ratio = new FakeAudioParam();
+      attack = new FakeAudioParam();
+      release = new FakeAudioParam();
+    }
+    class FakeAnalyserNode extends FakeNode {
+      fftSize = 256;
+      smoothingTimeConstant = 0.78;
+      frequencyBinCount = 128;
+      getByteFrequencyData = vi.fn();
+    }
+    class FakeBufferSourceNode extends FakeNode {
+      buffer: unknown = null;
+      loop = false;
+      start = vi.fn();
+      stop = vi.fn();
+    }
+    class FakeOscillatorNode extends FakeNode {
+      type = 'sine';
+      frequency = new FakeAudioParam();
+      start = vi.fn();
+      stop = vi.fn();
+    }
+    class FakeAudioContext {
+      state = 'running';
+      currentTime = 0;
+      sampleRate = 44100;
+      destination = new FakeNode();
+      resume = vi.fn(async () => undefined);
+      createGain = vi.fn(() => new FakeGainNode());
+      createBiquadFilter = vi.fn(() => new FakeBiquadNode());
+      createDynamicsCompressor = vi.fn(() => new FakeCompressorNode());
+      createAnalyser = vi.fn(() => new FakeAnalyserNode());
+      createMediaElementSource = vi.fn(() => new FakeNode());
+      createBuffer = vi.fn((_ch: number, len: number) => ({
+        getChannelData: () => new Float32Array(len),
+      }));
+      createBufferSource = vi.fn(() => new FakeBufferSourceNode());
+      createOscillator = vi.fn(() => new FakeOscillatorNode());
+      createStereoPanner = vi.fn(() => Object.assign(new FakeNode(), { pan: new FakeAudioParam() }));
+      createChannelMerger = vi.fn(() => new FakeNode());
+    }
+
+    const origAudioCtx = (window as unknown as { AudioContext?: unknown }).AudioContext;
+    (window as unknown as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+
+    try {
+      const engine = new DesktopAudioEngine();
+
+      // Primary multi-layer mix (capped to MAX_SOUNDSCAPE_MIX_LAYERS = 4)
+      engine.startMix([
+        { id: 'soft-rain', gain: 70 },
+        { id: 'vinyl-crackle', gain: 40 },
+        { id: 'cozy-bistro', gain: 50 },
+        { id: 'gen-eno-ambient', gain: 60 },
+        { id: 'brown-noise', gain: 50 },
+      ]);
+      expect(engine.getState().isPlaying).toBe(true);
+
+      // Independent Radio + Ambience Overlay routed post-EQ / pre-sleepGain
+      engine.startOverlay([
+        { id: 'soft-rain', gain: 65 },
+        { id: 'vinyl-crackle', gain: 35 },
+      ]);
+      expect(engine.getState().overlayActive).toBe(true);
+      expect(engine.getState().overlayLayers).toHaveLength(2);
+
+      engine.setOverlayVolume(0.55);
+      expect(engine.getState().overlayVolume).toBe(0.55);
+
+      // Switching radio station does NOT kill the overlay
+      await engine.playStation(SAMPLE_STATION);
+      expect(engine.getState().overlayActive).toBe(true);
+      expect(engine.getState().overlayLayers).toHaveLength(2);
+
+      // Verify overlayGain connects to sleepGain (not preampGain / eqFilters)
+      const internal = engine as unknown as {
+        overlayGain: FakeGainNode | null;
+        sleepGain: FakeGainNode | null;
+        preampGain: FakeGainNode | null;
+      };
+      expect(internal.overlayGain).not.toBeNull();
+      expect(internal.sleepGain).not.toBeNull();
+      expect(
+        connections.some((c) => c.from === internal.overlayGain && c.to === internal.sleepGain),
+      ).toBe(true);
+      expect(
+        connections.some((c) => c.from === internal.overlayGain && c.to === internal.preampGain),
+      ).toBe(false);
+
+      engine.stopOverlay();
+      expect(engine.getState().overlayActive).toBe(false);
+      expect(engine.getState().overlayLayers).toHaveLength(0);
+    } finally {
+      (window as unknown as { AudioContext?: unknown }).AudioContext = origAudioCtx;
+    }
+  });
+
+  it('matches expanded genres & moods in categories.ts and filters new providers in MultiSourcesView & WorldDirectoryView', () => {
+    const flacStation = core.getCuratedZeroAdStations().find((s) => s.providerId === 'flacradio');
+    const fmStation = core.getCuratedZeroAdStations().find((s) => s.providerId === 'francemusique');
+    const czStation = core.getCuratedZeroAdStations().find((s) => s.providerId === 'concertzender');
+    const pubStation = core.getCuratedZeroAdStations().find((s) => s.providerId === 'publicradio');
+    const indieStation = core.getCuratedZeroAdStations().find((s) => s.providerId === 'indieradio');
+    const genEno = core.getSoundscapeStations().find((s) => s.id === 'soundscape:gen-eno-ambient');
+    const bistro = core.getSoundscapeStations().find((s) => s.id === 'soundscape:cozy-bistro');
+
+    expect(flacStation && stationMatchesCategory(flacStation, 'flac-lossless')).toBe(true);
+    expect(genEno && stationMatchesCategory(genEno, 'generative-music')).toBe(true);
+    expect(bistro && stationMatchesCategory(bistro, 'cafe-bistro')).toBe(true);
+    expect(fmStation && stationMatchesCategory(fmStation, 'classical-piano')).toBe(true);
+    expect(czStation && stationMatchesCategory(czStation, 'classical-piano')).toBe(true);
+
+    const sampleSet = [flacStation, fmStation, czStation, pubStation, indieStation].filter(
+      (s): s is Station => Boolean(s),
+    );
+    usePlayerStore.setState({ stations: sampleSet });
+
+    const { unmount } = render(createElement(MultiSourcesView));
+    fireEvent.click(screen.getByRole('button', { name: /FLAC Lossless/i }));
+    expect(screen.getByText(flacStation!.name)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Indie & Community/i }));
+    expect(screen.getByText(indieStation!.name)).toBeTruthy();
+    unmount();
+
+    render(createElement(WorldDirectoryView));
+    fireEvent.click(screen.getByRole('button', { name: /FLAC Lossless/i }));
+    expect(screen.getByText(flacStation!.name)).toBeTruthy();
+  });
+
+  it('renders Lobby / Commercial Safe vs Personal Only badges in TravelPacksView and Overlay toggle in PlayerBar', () => {
+    const { unmount } = render(createElement(TravelPacksView));
+    expect(screen.getByText(/All Packs \(27\)/i)).toBeTruthy();
+    expect(screen.getAllByText('Lobby / Commercial Safe').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Personal Only (NC)').length).toBeGreaterThan(0);
+    unmount();
+
+    usePlayerStore.setState({ overlayLayers: [], overlayVolume: 0.35 });
+    render(createElement(PlayerBar));
+    fireEvent.click(screen.getByRole('button', { name: 'Radio + Ambience Overlay' }));
+    expect(screen.getByText('+ Rain')).toBeTruthy();
+    expect(screen.getByText('+ Vinyl')).toBeTruthy();
+    expect(screen.getByText('+ Café')).toBeTruthy();
+    expect(screen.getByText('+ 40Hz')).toBeTruthy();
+    expect(screen.getByText('+ Eno Pad')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Rain' }));
+    expect(usePlayerStore.getState().overlayLayers.some((l) => l.id === 'soft-rain')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(usePlayerStore.getState().overlayLayers).toHaveLength(0);
   });
 });

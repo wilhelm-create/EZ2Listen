@@ -1,9 +1,12 @@
 import Hls from 'hls.js';
 import {
   EQ_BAND_FREQUENCIES,
+  MAX_SOUNDSCAPE_MIX_LAYERS,
   SoundscapeGenerator,
+  isSoundscapeId,
   type EqPreset,
   type SoundscapeId,
+  type SoundscapeMixLayer,
   type Station,
   type StreamEndpoint,
 } from '@ez2listen/core';
@@ -19,6 +22,9 @@ export interface DesktopAudioEngineState {
   outputDeviceId: string;
   currentTimeSec: number;
   durationSec: number;
+  overlayActive: boolean;
+  overlayLayers: SoundscapeMixLayer[];
+  overlayVolume: number;
 }
 
 type StateListener = (state: DesktopAudioEngineState) => void;
@@ -33,6 +39,7 @@ export class DesktopAudioEngine {
   private sourceNode: MediaElementAudioSourceNode | null = null;
   private streamGain: GainNode | null = null;
   private bridgeGain: GainNode | null = null;
+  private overlayGain: GainNode | null = null;
   private masterGain: GainNode | null = null;
   private sleepGain: GainNode | null = null;
   private preampGain: GainNode | null = null;
@@ -44,9 +51,11 @@ export class DesktopAudioEngine {
   private hls: Hls | null = null;
   private soundscape = new SoundscapeGenerator();
   private bridgeSoundscape = new SoundscapeGenerator();
+  private overlaySoundscape = new SoundscapeGenerator();
 
   private activeStation: Station | null = null;
   private activeSourceUrl: string | null = null;
+  private activeMixLayers: SoundscapeMixLayer[] = [];
   private isProceduralActive = false;
   private smartLoudnessEnabled = true;
   private pendingSeekSeconds: number | null = null;
@@ -61,6 +70,9 @@ export class DesktopAudioEngine {
     outputDeviceId: 'default',
     currentTimeSec: 0,
     durationSec: 0,
+    overlayActive: false,
+    overlayLayers: [],
+    overlayVolume: 0.35,
   };
 
   private listeners = new Set<StateListener>();
@@ -191,6 +203,9 @@ export class DesktopAudioEngine {
       this.sleepGain = ctx.createGain();
       this.sleepGain.gain.value = 1;
 
+      this.overlayGain = ctx.createGain();
+      this.overlayGain.gain.value = this.state.overlayVolume;
+
       this.masterGain = ctx.createGain();
       this.masterGain.gain.value = this.state.muted ? 0 : this.state.volume;
 
@@ -199,7 +214,9 @@ export class DesktopAudioEngine {
       this.analyser.smoothingTimeConstant = 0.78;
       this.frequencyBuffer = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
 
-      // Chain: (streamGain + bridgeGain) -> preamp -> 10-band EQ -> compressor -> sleepGain -> masterGain -> analyser -> destination
+      // Chain:
+      // - Music/Stream: (streamGain + bridgeGain) -> preamp -> 10-band EQ -> compressor -> sleepGain -> masterGain -> analyser -> destination
+      // - Ambience Overlay: overlaySoundscape -> overlayGain -> sleepGain (post-EQ / pre-sleepGain)
       this.streamGain.connect(this.preampGain);
       this.bridgeGain.connect(this.preampGain);
 
@@ -210,6 +227,7 @@ export class DesktopAudioEngine {
       }
       head.connect(this.compressor);
       this.compressor.connect(this.sleepGain);
+      this.overlayGain.connect(this.sleepGain);
       this.sleepGain.connect(this.masterGain);
       this.masterGain.connect(this.analyser);
       this.analyser.connect(ctx.destination);
@@ -262,6 +280,7 @@ export class DesktopAudioEngine {
 
     const ctx = this.ensureAudioGraph();
     this.activeStation = station;
+    this.activeMixLayers = [];
 
     const primaryEndpoint = options?.endpoint ?? station.streams[0];
     if (!primaryEndpoint) return;
@@ -341,6 +360,7 @@ export class DesktopAudioEngine {
     this.destroyHls();
     this.soundscape.stop();
     this.isProceduralActive = false;
+    this.activeMixLayers = [];
     this.activeStation = null;
 
     this.ensureAudioGraph();
@@ -408,12 +428,20 @@ export class DesktopAudioEngine {
 
   async resume(): Promise<void> {
     const ctx = this.ensureAudioGraph();
-    if (this.isProceduralActive && this.activeStation && ctx && this.streamGain) {
-      const id = this.extractSoundscapeId(this.activeStation, this.activeSourceUrl ?? '');
-      this.soundscape.start(id, ctx, this.streamGain);
-      this.state.isPlaying = true;
-      this.emitState();
-      return;
+    if (this.isProceduralActive && ctx && this.streamGain) {
+      if (this.activeMixLayers.length > 0) {
+        this.soundscape.startMix(this.activeMixLayers, ctx, this.streamGain);
+        this.state.isPlaying = true;
+        this.emitState();
+        return;
+      }
+      if (this.activeStation) {
+        const id = this.extractSoundscapeId(this.activeStation, this.activeSourceUrl ?? '');
+        this.soundscape.start(id, ctx, this.streamGain);
+        this.state.isPlaying = true;
+        this.emitState();
+        return;
+      }
     }
 
     if (this.audioEl && this.activeSourceUrl) {
@@ -423,10 +451,91 @@ export class DesktopAudioEngine {
     }
   }
 
+  /**
+   * Starts a multi-layer procedural soundscape mix (up to MAX_SOUNDSCAPE_MIX_LAYERS)
+   * as the primary audio source.
+   */
+  startMix(layers: readonly SoundscapeMixLayer[]): void {
+    const normalized = this.normalizeMixLayers(layers);
+    if (normalized.length === 0) {
+      this.soundscape.stop();
+      this.activeMixLayers = [];
+      this.isProceduralActive = false;
+      this.state.isPlaying = false;
+      this.state.isBuffering = false;
+      this.emitState();
+      return;
+    }
+
+    this.stopPreview();
+    this.restoreFromBridge();
+    this.destroyHls();
+    if (this.audioEl) {
+      this.audioEl.pause();
+      this.audioEl.removeAttribute('src');
+      this.audioEl.load();
+    }
+
+    const ctx = this.ensureAudioGraph();
+    if (ctx && this.streamGain) {
+      this.soundscape.startMix(normalized, ctx, this.streamGain);
+    }
+    this.activeMixLayers = normalized;
+    this.isProceduralActive = true;
+    this.activeSourceUrl = null;
+    this.state.isPlaying = true;
+    this.state.isBuffering = false;
+    this.emitState();
+  }
+
+  /**
+   * Starts an independent Radio + Ambience Overlay routed post-EQ / pre-sleepGain,
+   * so switching radio stations does not kill the ambient overlay and Sleep Timer /
+   * Master Volume / Mute control both streams together.
+   */
+  startOverlay(layers: readonly SoundscapeMixLayer[]): void {
+    const normalized = this.normalizeMixLayers(layers);
+    if (normalized.length === 0) {
+      this.stopOverlay();
+      return;
+    }
+
+    const ctx = this.ensureAudioGraph();
+    if (ctx && this.overlayGain) {
+      this.overlaySoundscape.startMix(normalized, ctx, this.overlayGain);
+    }
+    this.state.overlayActive = true;
+    this.state.overlayLayers = normalized;
+    this.emitState();
+  }
+
+  stopOverlay(): void {
+    this.overlaySoundscape.stop();
+    if (this.state.overlayActive || this.state.overlayLayers.length > 0) {
+      this.state.overlayActive = false;
+      this.state.overlayLayers = [];
+      this.emitState();
+    }
+  }
+
+  setOverlayVolume(volume: number): void {
+    const clamped = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0.35;
+    this.state.overlayVolume = clamped;
+    if (this.overlayGain && this.audioCtx) {
+      if (typeof this.overlayGain.gain.setTargetAtTime === 'function') {
+        this.overlayGain.gain.setTargetAtTime(clamped, this.audioCtx.currentTime, 0.02);
+      } else {
+        this.overlayGain.gain.value = clamped;
+      }
+    }
+    this.emitState();
+  }
+
   stop(): void {
     this.destroyHls();
     this.soundscape.stop();
     this.bridgeSoundscape.stop();
+    this.activeMixLayers = [];
     this.isProceduralActive = false;
     this.activeSourceUrl = null;
     this.pendingSeekSeconds = null;
@@ -640,21 +749,27 @@ export class DesktopAudioEngine {
     }
   }
 
+  private normalizeMixLayers(layers: readonly SoundscapeMixLayer[]): SoundscapeMixLayer[] {
+    const seen = new Set<SoundscapeId>();
+    const normalized: SoundscapeMixLayer[] = [];
+    for (const layer of layers) {
+      if (!layer || !isSoundscapeId(layer.id) || seen.has(layer.id)) continue;
+      seen.add(layer.id);
+      const gain = Number.isFinite(layer.gain) ? Math.max(0, Math.min(100, Math.round(layer.gain))) : 75;
+      normalized.push({ id: layer.id, gain });
+      if (normalized.length >= MAX_SOUNDSCAPE_MIX_LAYERS) break;
+    }
+    return normalized;
+  }
+
   private extractSoundscapeId(station: Station, url: string): SoundscapeId {
-    const validIds: readonly SoundscapeId[] = [
-      'brown-noise',
-      'soft-rain',
-      'ocean-waves',
-      'warm-fireplace',
-      'binaural-40hz',
-    ];
     const fromId = station.id.replace('soundscape:', '');
-    if ((validIds as readonly string[]).includes(fromId)) {
-      return fromId as SoundscapeId;
+    if (isSoundscapeId(fromId)) {
+      return fromId;
     }
     const fromUrl = url.split('/').pop() ?? '';
-    if ((validIds as readonly string[]).includes(fromUrl)) {
-      return fromUrl as SoundscapeId;
+    if (isSoundscapeId(fromUrl)) {
+      return fromUrl;
     }
     return 'brown-noise';
   }
