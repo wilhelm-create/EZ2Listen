@@ -439,6 +439,18 @@ function clearSleepTimerHandle(): void {
   }
 }
 
+export function getWebAudioFrequencyData(): Uint8Array | null {
+  const engine = getWebAudioEngine();
+  if (typeof engine.getLiveFrequencyData === 'function') {
+    return engine.getLiveFrequencyData();
+  }
+  if (typeof engine.getFrequencyData === 'function') {
+    const data = engine.getFrequencyData();
+    return data && data.length > 0 ? data : null;
+  }
+  return null;
+}
+
 export const useWebPlayerStore = create<WebPlayerState>()(
   persist(
     (set, get) => {

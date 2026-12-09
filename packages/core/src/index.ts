@@ -76,3 +76,14 @@ export {
   formatOfflineDuration,
   formatStorageBytes,
 } from './offline-packs';
+export {
+  VISUALIZER_MODES,
+  extractAudioMetrics,
+  MusicVisualizerEngine,
+  type VisualizerModeId,
+  type VisualizerSceneId,
+  type VisualizerModeMeta,
+  type VisualizerPalette,
+  type AudioReactiveMetrics,
+  type VisualizerFrameInput,
+} from './visualizer';

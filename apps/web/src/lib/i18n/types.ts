@@ -1,4 +1,4 @@
-import type { EmbedPreset, SoundscapeId } from '@ez2listen/core';
+import type { EmbedPreset, SoundscapeId, VisualizerModeId } from '@ez2listen/core';
 import type { MoreGenreGroup, MoreGenreId, PrimaryCategoryId } from '../categories';
 import type { CountryRegion } from '../countries';
 
@@ -96,6 +96,8 @@ export interface SiteDictionary {
     searchPlaceholder: string;
     searchAria: string;
     openEqualizerAria: string;
+    openVisualizerAria: string;
+    openVisualizerLabel: string;
     openLikedSongsAria: string;
     accountSignedInAria: string;
     accountSignedInTitle: string;
@@ -437,5 +439,29 @@ export interface SiteDictionary {
     playAudioAria: string;
     presetStationsAria: string;
     presets: Record<EmbedPreset, EmbedPresetTextEntry>;
+  };
+  visualizer: {
+    dialogAria: string;
+    canvasAria: string;
+    liveAudioSync: string;
+    ambientSync: string;
+    pausedStatus: string;
+    enterFullscreen: string;
+    exitFullscreen: string;
+    hideHud: string;
+    showHud: string;
+    zenHint: string;
+    closeAria: string;
+    previousStation: string;
+    nextStation: string;
+    modeGroupAria: string;
+    intensityGroupAria: string;
+    shortcutsHint: string;
+    modes: Record<VisualizerModeId, string>;
+    intensities: {
+      calm: string;
+      balanced: string;
+      vivid: string;
+    };
   };
 }

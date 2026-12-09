@@ -8,6 +8,7 @@ import {
   Gift,
   Heart,
   Layers,
+  Maximize2,
   Pause,
   Pin,
   Plane,
@@ -62,6 +63,7 @@ import { InstallAppModal, useInstallPwa } from './InstallAppModal';
 import { AccountSyncModal } from './AccountSyncModal';
 import { HostReferralModal } from './HostReferralModal';
 import { MixBuilderModal } from './MixBuilderModal';
+import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
@@ -228,6 +230,7 @@ export function WebPlayerShell({
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(initialInstallOpen);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [visualizerOpen, setVisualizerOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
 
   const [pendingDeepLinkMix, setPendingDeepLinkMix] = useState<SoundscapeMixLayer[] | null>(() => {
@@ -1242,6 +1245,23 @@ export function WebPlayerShell({
                   <Sliders className="h-4 w-4" />
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => setVisualizerOpen(true)}
+                  aria-label={dict.player.openVisualizerAria}
+                  title={dict.player.openVisualizerAria}
+                  data-testid="open-visualizer-button"
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#3b6df6] ${
+                    isPlaying
+                      ? 'bg-gradient-to-r from-[#3b6df6] via-violet-500 to-fuchsia-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.45)] hover:brightness-110'
+                      : 'border border-[#3b6df6]/25 bg-gradient-to-r from-[#3b6df6]/10 via-violet-500/10 to-fuchsia-500/10 text-[#3b6df6] hover:from-[#3b6df6]/20 hover:via-violet-500/20 hover:to-fuchsia-500/20 dark:border-violet-400/30 dark:text-sky-300'
+                  }`}
+                >
+                  <Sparkles className={`h-3.5 w-3.5 shrink-0 ${isPlaying ? 'animate-pulse' : ''}`} />
+                  <span className="hidden sm:inline">{dict.player.openVisualizerLabel}</span>
+                  <Maximize2 className="hidden h-3 w-3 opacity-80 sm:inline" />
+                </button>
+
                 <div className="hidden items-center gap-1.5 pl-1 md:flex">
                   <button
                     type="button"
@@ -1402,6 +1422,31 @@ export function WebPlayerShell({
                 className="rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400"
               >
                 <Share2 className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setVisualizerOpen(true)}
+                aria-label={dict.player.openVisualizerAria}
+                title={dict.player.openVisualizerAria}
+                data-testid="open-visualizer-button"
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#3b6df6] ${
+                  isPlaying
+                    ? 'bg-gradient-to-r from-[#3b6df6] via-violet-500 to-fuchsia-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.45)] hover:brightness-110'
+                    : 'border border-[#3b6df6]/25 bg-gradient-to-r from-[#3b6df6]/10 via-violet-500/10 to-fuchsia-500/10 text-[#3b6df6] hover:from-[#3b6df6]/20 hover:via-violet-500/20 hover:to-fuchsia-500/20 dark:border-violet-400/30 dark:text-sky-300'
+                }`}
+              >
+                <Sparkles className={`h-3.5 w-3.5 shrink-0 ${isPlaying ? 'animate-pulse' : ''}`} />
+                <span className="hidden sm:inline">{dict.player.openVisualizerLabel}</span>
+                {isPlaying ? (
+                  <span aria-hidden="true" className="hidden items-end gap-0.5 sm:inline-flex h-3">
+                    <span className="ez-eq-bar h-full w-0.5 rounded-full bg-white/90" />
+                    <span className="ez-eq-bar ez-eq-bar-2 h-full w-0.5 rounded-full bg-white/90" />
+                    <span className="ez-eq-bar ez-eq-bar-3 h-full w-0.5 rounded-full bg-white/90" />
+                  </span>
+                ) : (
+                  <Maximize2 className="hidden h-3 w-3 opacity-80 sm:inline" />
+                )}
               </button>
 
               <div className="hidden items-center gap-1.5 pl-1 md:flex">
@@ -1607,6 +1652,48 @@ export function WebPlayerShell({
         onExportBackup={exportBackupJson}
         onImportBackup={importBackupJson}
         onDismissAuthError={clearAuthError}
+      />
+
+      <MusicVisualizerOverlay
+        open={visualizerOpen}
+        onClose={() => setVisualizerOpen(false)}
+        activeStation={activeStation}
+        nowPlaying={nowPlaying}
+        offlineTrackTitle={activeOfflineTrack?.title ?? activeOfflinePack?.title ?? null}
+        offlineTrackSubtitle={
+          activeOfflinePackId
+            ? activeOfflineTrack?.artist
+              ? `${activeOfflineTrack.artist} · ${activeOfflinePack?.title ?? ''}`
+              : activeOfflinePack?.subtitle ?? null
+            : null
+        }
+        offlineArtworkUrl={activeOfflineTrack?.artworkUrl ?? activeOfflinePack?.artworkUrl ?? null}
+        isPlaying={isPlaying}
+        dspActive={dspActive}
+        volume={volume}
+        muted={muted}
+        isCurrentTrackLiked={isCurrentTrackLiked}
+        canLikeTrack={Boolean(nowPlaying && !activeOfflinePackId)}
+        onTogglePlayPause={() => {
+          void togglePlayPause();
+        }}
+        onPrevious={() => {
+          if (activeOfflinePackId) {
+            void playAdjacentOfflineTrack(-1);
+          } else {
+            void playAdjacentStation(-1);
+          }
+        }}
+        onNext={() => {
+          if (activeOfflinePackId) {
+            void playAdjacentOfflineTrack(1);
+          } else {
+            void playAdjacentStation(1);
+          }
+        }}
+        onToggleLike={() => toggleLikeSong()}
+        onSetVolume={setVolume}
+        onToggleMute={toggleMute}
       />
     </div>
   );

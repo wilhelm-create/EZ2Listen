@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
+  Eye,
+  EyeOff,
+  Gauge,
   Heart,
   Lock,
   LockOpen,
+  Maximize2,
   Minimize2,
   Pause,
   Play,
@@ -13,8 +17,14 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import type { Station } from '@ez2listen/core';
+import {
+  VISUALIZER_MODES,
+  type AudioReactiveMetrics,
+  type Station,
+  type VisualizerModeId,
+} from '@ez2listen/core';
 import { usePlayerStore } from '../store/use-player-store';
+import { MusicVisualizerCanvas } from '../components/player/MusicVisualizerCanvas';
 import { SpectrumVisualizer } from '../components/player/SpectrumVisualizer';
 
 interface DeepLinkEventPayload {
@@ -359,6 +369,52 @@ function readInitialDeepLinkState(): DeepLinkEventPayload | null {
   return null;
 }
 
+const VISUALIZER_MODE_STORAGE_KEY = 'ez2listen.desktop.visualizer.mode';
+const VISUALIZER_INTENSITY_STORAGE_KEY = 'ez2listen.desktop.visualizer.intensity';
+const TOOLBAR_IDLE_HIDE_MS = 3500;
+
+export type VisualizerIntensityId = 'calm' | 'balanced' | 'vivid';
+
+const INTENSITY_PRESETS: ReadonlyArray<{
+  id: VisualizerIntensityId;
+  label: string;
+  value: number;
+}> = [
+  { id: 'calm', label: 'Calm', value: 0.65 },
+  { id: 'balanced', label: 'Balanced', value: 1.0 },
+  { id: 'vivid', label: 'Vivid', value: 1.35 },
+];
+
+function readStoredMode(): VisualizerModeId {
+  try {
+    const stored = window.localStorage.getItem(VISUALIZER_MODE_STORAGE_KEY);
+    if (stored && VISUALIZER_MODES.some((m) => m.id === stored)) {
+      return stored as VisualizerModeId;
+    }
+  } catch {
+    // Ignore storage access errors in restricted environments
+  }
+  return 'mix';
+}
+
+function readStoredIntensity(): VisualizerIntensityId {
+  try {
+    const stored = window.localStorage.getItem(VISUALIZER_INTENSITY_STORAGE_KEY);
+    if (stored === 'calm' || stored === 'balanced' || stored === 'vivid') {
+      return stored;
+    }
+  } catch {
+    // Ignore storage access errors in restricted environments
+  }
+  return 'balanced';
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!target || !(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
 export function AmbientFullscreenView() {
   const stations = usePlayerStore((s) => s.stations);
   const activeStation = usePlayerStore((s) => s.activeStation);
@@ -372,6 +428,9 @@ export function AmbientFullscreenView() {
   const triggerManualAdSkip = usePlayerStore((s) => s.triggerManualAdSkip);
   const toggleFullscreen = usePlayerStore((s) => s.toggleFullscreen);
   const showToast = usePlayerStore((s) => s.showToast);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const idleTimerRef = useRef<number | null>(null);
 
   const initialDeepLink = useMemo(() => readInitialDeepLinkState(), []);
   const [lobbySafeOnly, setLobbySafeOnly] = useState<boolean>(() =>
@@ -387,10 +446,165 @@ export function AmbientFullscreenView() {
     Boolean(initialDeepLink?.lobbySafeOnly || initialDeepLink?.stayLabel),
   );
 
+  const [visualizerMode, setVisualizerMode] = useState<VisualizerModeId>(() => readStoredMode());
+  const [intensityId, setIntensityId] = useState<VisualizerIntensityId>(() => readStoredIntensity());
+  const [pureVisuals, setPureVisuals] = useState<boolean>(false);
+  const [controlsVisible, setControlsVisible] = useState<boolean>(true);
+  const [isLiveAudioSync, setIsLiveAudioSync] = useState<boolean>(false);
+
+  const activeIntensity = useMemo(
+    () => INTENSITY_PRESETS.find((p) => p.id === intensityId) ?? INTENSITY_PRESETS[1]!,
+    [intensityId],
+  );
+
   const lobbySafeStations = useMemo(
     () => stations.filter((station) => isLobbySafeStation(station)),
     [stations],
   );
+
+  const selectVisualizerMode = useCallback((mode: VisualizerModeId) => {
+    setVisualizerMode(mode);
+    try {
+      window.localStorage.setItem(VISUALIZER_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
+
+  const selectIntensity = useCallback((nextId: VisualizerIntensityId) => {
+    setIntensityId(nextId);
+    try {
+      window.localStorage.setItem(VISUALIZER_INTENSITY_STORAGE_KEY, nextId);
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
+
+  const cycleVisualizerMode = useCallback(() => {
+    setVisualizerMode((prev) => {
+      const idx = VISUALIZER_MODES.findIndex((m) => m.id === prev);
+      const next = VISUALIZER_MODES[(idx + 1) % VISUALIZER_MODES.length]?.id ?? 'mix';
+      try {
+        window.localStorage.setItem(VISUALIZER_MODE_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleNativeFullscreen = useCallback(() => {
+    const bridge = typeof window !== 'undefined' ? window.ez2listen : undefined;
+    if (bridge && typeof bridge.toggleFullscreen === 'function') {
+      void bridge.toggleFullscreen().catch(() => {});
+      return;
+    }
+
+    if (typeof document === 'undefined') return;
+    try {
+      if (document.fullscreenElement) {
+        if (typeof document.exitFullscreen === 'function') {
+          void Promise.resolve(document.exitFullscreen()).catch(() => {});
+        }
+      } else {
+        const el = containerRef.current ?? document.documentElement;
+        if (el && typeof el.requestFullscreen === 'function') {
+          void Promise.resolve(el.requestFullscreen()).catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore fullscreen permission errors in headless/test environments
+    }
+  }, []);
+
+  const handleMetrics = useCallback((metrics: AudioReactiveMetrics) => {
+    setIsLiveAudioSync(metrics.isLiveFft);
+  }, []);
+
+  const scheduleIdleHide = useCallback(() => {
+    if (idleTimerRef.current !== null) {
+      window.clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
+    if (pureVisuals || isPlaying) {
+      idleTimerRef.current = window.setTimeout(() => {
+        setControlsVisible(false);
+      }, TOOLBAR_IDLE_HIDE_MS);
+    }
+  }, [pureVisuals, isPlaying]);
+
+  const wakeControls = useCallback(() => {
+    setControlsVisible(true);
+    scheduleIdleHide();
+  }, [scheduleIdleHide]);
+
+  // Auto-hide visualizer toolbar on mouse idle; wake immediately on pointer or keyboard activity
+  useEffect(() => {
+    if (!pureVisuals && !isPlaying) {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+      setControlsVisible(true);
+      return;
+    }
+
+    scheduleIdleHide();
+
+    const handleActivity = () => {
+      wakeControls();
+    };
+
+    window.addEventListener('mousemove', handleActivity);
+    window.addEventListener('pointermove', handleActivity);
+    window.addEventListener('mousedown', handleActivity);
+    window.addEventListener('touchstart', handleActivity);
+
+    return () => {
+      window.removeEventListener('mousemove', handleActivity);
+      window.removeEventListener('pointermove', handleActivity);
+      window.removeEventListener('mousedown', handleActivity);
+      window.removeEventListener('touchstart', handleActivity);
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
+    };
+  }, [pureVisuals, isPlaying, scheduleIdleHide, wakeControls]);
+
+  // Keyboard shortcuts: F native fullscreen, M cycle mode, 1-5 select mode, H pure visuals (HUD) toggle
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      wakeControls();
+
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isEditableElement(event.target)) return;
+
+      const key = event.key.toLowerCase();
+      if (key === 'm') {
+        event.preventDefault();
+        cycleVisualizerMode();
+      } else if (key === 'h') {
+        event.preventDefault();
+        setPureVisuals((prev) => !prev);
+      } else if (key === 'f') {
+        event.preventDefault();
+        handleToggleNativeFullscreen();
+      } else if (key >= '1' && key <= '5') {
+        const idx = Number(key) - 1;
+        const targetMode = VISUALIZER_MODES[idx];
+        if (targetMode) {
+          event.preventDefault();
+          selectVisualizerMode(targetMode.id);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [cycleVisualizerMode, handleToggleNativeFullscreen, selectVisualizerMode, wakeControls]);
 
   useEffect(() => {
     const handleDeepLink = (event: Event) => {
@@ -490,35 +704,63 @@ export function AmbientFullscreenView() {
     ? likedSongs.some((s) => s.canonicalKey === currentKey)
     : false;
 
+  const hideTopBar = pureVisuals && !controlsVisible;
+  const hideToolbar = !controlsVisible;
+
   return (
     <div
+      ref={containerRef}
       data-ambient-fullscreen="true"
-      className="relative flex h-screen w-screen flex-col items-center justify-between overflow-hidden bg-slate-950 p-10 text-slate-100"
+      data-pure-visuals={pureVisuals ? 'true' : 'false'}
+      data-controls-visible={controlsVisible ? 'true' : 'false'}
+      onMouseMove={wakeControls}
+      className={`relative flex h-screen w-screen flex-col items-center justify-between overflow-hidden bg-[#050814] p-6 text-slate-100 select-none sm:p-10 ${
+        hideTopBar ? 'cursor-none' : ''
+      }`}
     >
-      {/* Blurred Artwork Ambient Backdrop */}
-      {artworkUrl && (
+      {/* Live 60fps Music-Reactive Fullscreen Canvas */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+        <MusicVisualizerCanvas
+          isPlaying={isPlaying}
+          mode={visualizerMode}
+          intensity={activeIntensity.value}
+          accentPrimary={activeStation?.accentPrimary}
+          accentSecondary={activeStation?.accentSecondary}
+          onMetrics={handleMetrics}
+        />
+      </div>
+
+      {/* Subtle legibility veil in overlay mode; completely clear in Pure Visuals mode */}
+      {!pureVisuals ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 scale-110 bg-cover bg-center opacity-25 blur-3xl"
-          style={{ backgroundImage: `url(${artworkUrl})` }}
+          className="pointer-events-none absolute inset-0 z-[1] bg-[radial-gradient(circle_at_center,rgba(5,8,20,0.18)_0%,rgba(5,8,20,0.52)_100%)] transition-opacity duration-500"
         />
-      )}
-      <div
-        aria-hidden="true"
-        className="mica-backdrop pointer-events-none absolute inset-0 opacity-85"
-      />
+      ) : null}
 
       {/* Top Bar */}
-      <div className="relative z-10 flex w-full flex-wrap items-center justify-between gap-3">
+      <div
+        className={`relative z-10 flex w-full flex-wrap items-center justify-between gap-3 transition-opacity duration-500 ${
+          hideTopBar ? 'pointer-events-none opacity-0' : 'opacity-100'
+        }`}
+      >
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full border border-blue-400/30 bg-blue-500/15 px-3 py-1 text-xs font-medium text-blue-200">
-            {activeStation?.name ?? 'EZ2Listen Ambient'}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/35 bg-slate-950/60 px-3 py-1 text-xs font-medium text-blue-100 backdrop-blur-xl">
+            <Sparkles className="h-3.5 w-3.5 text-sky-300" />
+            <span>{activeStation?.name ?? 'EZ2Listen Ambient'}</span>
           </span>
+
+          {isPlaying ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/30 bg-slate-950/55 px-2.5 py-1 text-[11px] font-medium text-sky-200 backdrop-blur-xl">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />
+              <span>{isLiveAudioSync ? 'Live Audio Sync' : 'Harmonic Motion'}</span>
+            </span>
+          ) : null}
 
           {stayLabel ? (
             <span
               data-testid="lobby-stay-badge"
-              className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/35 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-200"
+              className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/35 bg-sky-500/15 px-3 py-1 text-xs font-semibold text-sky-200 backdrop-blur-xl"
             >
               <Building2 className="h-3.5 w-3.5" />
               <span>{stayLabel}</span>
@@ -528,7 +770,7 @@ export function AmbientFullscreenView() {
           {lobbySafeOnly ? (
             <span
               data-testid="lobby-safe-badge"
-              className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/40 bg-indigo-500/20 px-3 py-1 text-xs font-semibold text-indigo-200"
+              className="inline-flex items-center gap-1.5 rounded-full border border-indigo-400/40 bg-indigo-500/20 px-3 py-1 text-xs font-semibold text-indigo-200 backdrop-blur-xl"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>PRO-Free Procedural Only</span>
@@ -541,10 +783,10 @@ export function AmbientFullscreenView() {
             type="button"
             aria-pressed={lobbySafeOnly}
             onClick={handleToggleLobbySafe}
-            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold backdrop-blur-xl transition ${
               lobbySafeOnly
                 ? 'border-blue-400/60 bg-blue-500/25 text-blue-100 hover:bg-blue-500/35'
-                : 'border-slate-700/80 bg-slate-900/70 text-slate-200 hover:border-blue-400/50 hover:text-white'
+                : 'border-white/15 bg-slate-950/60 text-slate-200 hover:border-blue-400/50 hover:text-white'
             }`}
           >
             {lobbySafeOnly ? <Lock className="h-3.5 w-3.5" /> : <LockOpen className="h-3.5 w-3.5" />}
@@ -555,10 +797,10 @@ export function AmbientFullscreenView() {
             type="button"
             aria-pressed={showQrPill}
             onClick={() => setShowQrPill((prev) => !prev)}
-            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+            className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium backdrop-blur-xl transition ${
               showQrPill
                 ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
-                : 'border-slate-700/80 bg-slate-900/70 text-slate-200 hover:border-blue-400/50 hover:text-white'
+                : 'border-white/15 bg-slate-950/60 text-slate-200 hover:border-blue-400/50 hover:text-white'
             }`}
           >
             <QrCode className="h-3.5 w-3.5" />
@@ -568,7 +810,7 @@ export function AmbientFullscreenView() {
           <button
             type="button"
             onClick={() => void toggleFullscreen(false)}
-            className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-200 transition hover:border-blue-400/50 hover:text-white"
+            className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-slate-950/60 px-3 py-1.5 text-xs text-slate-200 backdrop-blur-xl transition hover:border-blue-400/50 hover:text-white"
           >
             <Minimize2 className="h-3.5 w-3.5" />
             Exit Fullscreen (F11 / Esc)
@@ -576,116 +818,246 @@ export function AmbientFullscreenView() {
         </div>
       </div>
 
-      {/* Center Stage */}
-      <div className="relative z-10 grid w-full max-w-5xl items-center gap-10 md:grid-cols-2">
-        <div className="flex flex-col items-center text-center">
-          <div className="mb-6 flex h-64 w-64 items-center justify-center overflow-hidden rounded-3xl border border-blue-400/30 bg-slate-900/80 shadow-2xl shadow-blue-950/60">
-            {artworkUrl ? (
-              <img src={artworkUrl} alt={title} className="h-full w-full object-cover" />
-            ) : lobbySafeOnly ? (
-              <Sparkles className="h-16 w-16 text-blue-400" />
-            ) : (
-              <Radio className="h-16 w-16 text-blue-400" />
-            )}
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight text-white">{title}</h1>
-          <p className="mt-2 text-base text-blue-200/85">{artist}</p>
-
-          <div className="mt-6 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => void toggleLikeCurrent()}
-              aria-label="Like track"
-              className={`rounded-full p-3 transition ${
-                isLiked
-                  ? 'bg-rose-500/25 text-rose-300'
-                  : 'border border-slate-700 bg-slate-900/70 text-slate-200 hover:border-rose-400/50'
-              }`}
-            >
-              <Heart className={`h-5 w-5 ${isLiked ? 'fill-current' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void togglePlayPause()}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-500 text-white shadow-xl shadow-blue-500/40 transition hover:bg-blue-400"
-            >
-              {isPlaying ? (
-                <Pause className="h-6 w-6 fill-current" />
+      {/* Center Stage (hidden cleanly in Pure Visuals Zen Mode) */}
+      {!pureVisuals ? (
+        <div
+          data-testid="ambient-station-overlay"
+          className="relative z-10 grid w-full max-w-5xl items-center gap-8 md:grid-cols-2 md:gap-10"
+        >
+          <div className="flex flex-col items-center rounded-3xl border border-white/15 bg-slate-950/45 p-6 text-center shadow-2xl shadow-black/40 backdrop-blur-2xl">
+            <div className="mb-5 flex h-56 w-56 items-center justify-center overflow-hidden rounded-3xl border border-blue-400/30 bg-slate-900/80 shadow-2xl shadow-blue-950/60 sm:h-60 sm:w-60">
+              {artworkUrl ? (
+                <img src={artworkUrl} alt={title} className="h-full w-full object-cover" />
+              ) : lobbySafeOnly ? (
+                <Sparkles className="h-16 w-16 text-blue-400" />
               ) : (
-                <Play className="ml-0.5 h-6 w-6 fill-current" />
+                <Radio className="h-16 w-16 text-blue-400" />
               )}
-            </button>
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">{title}</h1>
+            <p className="mt-1.5 text-sm text-blue-200/90 sm:text-base">{artist}</p>
 
-            {!lobbySafeOnly ? (
+            <div className="mt-5 flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => void triggerManualAdSkip()}
-                aria-label="Skip Ad"
-                className="rounded-full border border-slate-700 bg-slate-900/70 p-3 text-slate-200 transition hover:border-blue-400/50 hover:text-blue-200"
+                onClick={() => void toggleLikeCurrent()}
+                aria-label="Like track"
+                className={`rounded-full p-3 transition ${
+                  isLiked
+                    ? 'bg-rose-500/25 text-rose-300'
+                    : 'border border-white/15 bg-slate-900/70 text-slate-200 hover:border-rose-400/50'
+                }`}
               >
-                <ShieldAlert className="h-5 w-5" />
+                <Heart className={`h-5 w-5 ${isLiked ? 'fill-current' : ''}`} />
               </button>
+
+              <button
+                type="button"
+                onClick={() => void togglePlayPause()}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                className="flex h-14 w-14 items-center justify-center rounded-full bg-blue-500 text-white shadow-xl shadow-blue-500/40 transition hover:bg-blue-400"
+              >
+                {isPlaying ? (
+                  <Pause className="h-6 w-6 fill-current" />
+                ) : (
+                  <Play className="ml-0.5 h-6 w-6 fill-current" />
+                )}
+              </button>
+
+              {!lobbySafeOnly ? (
+                <button
+                  type="button"
+                  onClick={() => void triggerManualAdSkip()}
+                  aria-label="Skip Ad"
+                  className="rounded-full border border-white/15 bg-slate-900/70 p-3 text-slate-200 transition hover:border-blue-400/50 hover:text-blue-200"
+                >
+                  <ShieldAlert className="h-5 w-5" />
+                </button>
+              ) : null}
+            </div>
+
+            {lobbySafeOnly && lobbySafeStations.length > 0 ? (
+              <div
+                aria-label="Lobby-Safe procedural soundscapes"
+                className="mt-5 flex max-w-md flex-wrap justify-center gap-1.5"
+              >
+                {lobbySafeStations.map((sc) => {
+                  const selected = activeStation?.id === sc.id;
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      onClick={() => {
+                        setPreferredSoundscapeId(sc.remoteId);
+                        void playStation(sc);
+                      }}
+                      className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                        selected
+                          ? 'bg-blue-500 text-white shadow-sm'
+                          : 'border border-white/15 bg-slate-900/70 text-slate-300 hover:border-blue-400/50 hover:text-white'
+                      }`}
+                    >
+                      {sc.name}
+                    </button>
+                  );
+                })}
+              </div>
             ) : null}
           </div>
 
-          {lobbySafeOnly && lobbySafeStations.length > 0 ? (
-            <div
-              aria-label="Lobby-Safe procedural soundscapes"
-              className="mt-5 flex max-w-md flex-wrap justify-center gap-1.5"
-            >
-              {lobbySafeStations.map((sc) => {
-                const selected = activeStation?.id === sc.id;
-                return (
-                  <button
-                    key={sc.id}
-                    type="button"
-                    onClick={() => {
-                      setPreferredSoundscapeId(sc.remoteId);
-                      void playStation(sc);
-                    }}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                      selected
-                        ? 'bg-blue-500 text-white shadow-sm'
-                        : 'border border-slate-700/80 bg-slate-900/70 text-slate-300 hover:border-blue-400/50 hover:text-white'
-                    }`}
-                  >
-                    {sc.name}
-                  </button>
-                );
-              })}
+          {/* Lyrics / Reception Info Panel */}
+          <div className="flex h-80 flex-col rounded-3xl border border-white/15 bg-slate-950/45 p-6 shadow-2xl shadow-black/40 backdrop-blur-2xl">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-sky-300">
+              {lobbySafeOnly ? 'Reception Kiosk · PRO-Free Audio' : 'Lyrics & Live Context'}
+            </p>
+            <div className="flex-1 overflow-y-auto pr-2 text-sm leading-relaxed text-slate-100/90 whitespace-pre-line">
+              {lobbySafeOnly
+                ? `Lobby-Safe Only mode is locked${stayLabel ? ` for ${stayLabel}` : ''}.\n\nPlayback is strictly restricted to 100% procedural Web Audio soundscapes generated locally in real time — zero third-party recordings and zero public performance licensing (PRO) exposure.`
+                : lyricsText ||
+                  'Instrumental stream or lyrics not yet available for this track.\n\nEnjoy uninterrupted zero-ad radio with real-time 60fps music-reactive kaleidoscope & aurora visuals.'}
             </div>
-          ) : null}
-        </div>
-
-        {/* Lyrics / Reception Info Panel */}
-        <div className="mica-panel flex h-80 flex-col rounded-3xl p-6">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-blue-300">
-            {lobbySafeOnly ? 'Reception Kiosk · PRO-Free Audio' : 'Lyrics & Live Context'}
-          </p>
-          <div className="flex-1 overflow-y-auto pr-2 text-sm leading-relaxed text-slate-200 whitespace-pre-line">
-            {lobbySafeOnly
-              ? `Lobby-Safe Only mode is locked${stayLabel ? ` for ${stayLabel}` : ''}.\n\nPlayback is strictly restricted to 100% procedural Web Audio soundscapes generated locally in real time — zero third-party recordings and zero public performance licensing (PRO) exposure.`
-              : lyricsText ||
-                'Instrumental stream or lyrics not yet available for this track.\n\nEnjoy uninterrupted zero-ad radio with real-time 60fps spectrum visualization.'}
           </div>
         </div>
+      ) : (
+        <div className="flex-1" />
+      )}
+
+      {/* Bottom Area: Spectrum (in overlay mode) + Glassmorphic Visualizer Toolbar */}
+      <div className="relative z-10 flex w-full max-w-5xl flex-col items-center gap-3">
+        {!pureVisuals ? (
+          <div className="w-full max-w-4xl">
+            <SpectrumVisualizer
+              isPlaying={isPlaying}
+              width={860}
+              height={56}
+              barCount={48}
+              className="w-full opacity-90"
+            />
+          </div>
+        ) : null}
+
+        {/* Glassmorphic Visualizer Controls Toolbar */}
+        <div
+          data-testid="visualizer-toolbar"
+          role="toolbar"
+          aria-label="Visualizer controls"
+          className={`flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/15 bg-slate-950/65 px-3 py-2 shadow-2xl shadow-black/50 backdrop-blur-2xl transition-all duration-500 ${
+            hideToolbar
+              ? 'pointer-events-none translate-y-2 opacity-0'
+              : 'translate-y-0 opacity-100'
+          }`}
+        >
+          {/* Compact Playback Toggle when in Pure Visuals mode */}
+          {pureVisuals ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void togglePlayPause()}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-500 text-white shadow-md shadow-indigo-500/40 transition hover:bg-indigo-400"
+              >
+                {isPlaying ? (
+                  <Pause className="h-3.5 w-3.5 fill-current" />
+                ) : (
+                  <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+                )}
+              </button>
+              <div className="h-5 w-px bg-white/15" aria-hidden="true" />
+            </>
+          ) : null}
+
+          {/* Mode Switcher */}
+          <div role="group" aria-label="Visualizer mode" className="flex flex-wrap items-center gap-1">
+            {VISUALIZER_MODES.map((modeMeta) => {
+              const selected = visualizerMode === modeMeta.id;
+              return (
+                <button
+                  key={modeMeta.id}
+                  type="button"
+                  data-mode-id={modeMeta.id}
+                  aria-pressed={selected}
+                  title={modeMeta.description}
+                  onClick={() => selectVisualizerMode(modeMeta.id)}
+                  className={`rounded-xl px-2.5 py-1 text-xs font-semibold transition ${
+                    selected
+                      ? 'bg-gradient-to-r from-indigo-500/90 to-sky-500/90 text-white shadow-md shadow-indigo-500/30'
+                      : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {modeMeta.name}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hidden h-5 w-px bg-white/15 sm:block" aria-hidden="true" />
+
+          {/* Intensity Selector */}
+          <div
+            role="group"
+            aria-label="Visualizer intensity"
+            className="flex items-center gap-0.5 rounded-xl border border-white/10 bg-white/5 p-0.5"
+          >
+            <Gauge className="mx-1.5 h-3.5 w-3.5 text-sky-300/80" aria-hidden="true" />
+            {INTENSITY_PRESETS.map((preset) => {
+              const selected = intensityId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-intensity-id={preset.id}
+                  aria-pressed={selected}
+                  onClick={() => selectIntensity(preset.id)}
+                  className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
+                    selected
+                      ? 'bg-white/20 text-white shadow-sm'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hidden h-5 w-px bg-white/15 sm:block" aria-hidden="true" />
+
+          {/* Pure Visuals (Zen) Toggle */}
+          <button
+            type="button"
+            data-testid="pure-visuals-toggle"
+            aria-pressed={pureVisuals}
+            title="Toggle Pure Visuals Zen Mode (H)"
+            onClick={() => setPureVisuals((prev) => !prev)}
+            className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-semibold transition ${
+              pureVisuals
+                ? 'border-fuchsia-400/60 bg-fuchsia-500/25 text-fuchsia-100 shadow-sm shadow-fuchsia-500/25'
+                : 'border-white/15 bg-white/5 text-slate-200 hover:border-sky-400/50 hover:text-white'
+            }`}
+          >
+            {pureVisuals ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+            <span>Pure Visuals</span>
+          </button>
+
+          {/* Native Fullscreen Toggle (F) */}
+          <button
+            type="button"
+            aria-label="Toggle native fullscreen (F)"
+            title="Toggle native fullscreen (F)"
+            onClick={handleToggleNativeFullscreen}
+            className="flex items-center justify-center rounded-xl border border-white/15 bg-white/5 p-1.5 text-slate-200 transition hover:border-sky-400/50 hover:text-white"
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+
+          <span className="hidden pl-1 text-[10px] font-medium text-slate-400 xl:inline">
+            M Mode · H Pure · F Fullscreen
+          </span>
+        </div>
       </div>
 
-      {/* Bottom Full-Width Visualizer */}
-      <div className="relative z-10 w-full max-w-4xl">
-        <SpectrumVisualizer
-          isPlaying={isPlaying}
-          width={860}
-          height={72}
-          barCount={48}
-          className="w-full"
-        />
-      </div>
-
-      {/* Optional Minimal Corner Pill + Client-Side QR */}
-      {showQrPill && qrMatrix ? (
+      {/* Optional Minimal Corner Pill + Client-Side QR (hidden in Pure Visuals Zen Mode) */}
+      {!pureVisuals && showQrPill && qrMatrix ? (
         <aside
           aria-label="ez2listen.com QR Corner Pill"
           className="fixed right-6 bottom-6 z-20 flex items-center gap-3 rounded-2xl border border-white/20 bg-slate-900/80 p-2.5 pr-3.5 shadow-2xl backdrop-blur-xl"

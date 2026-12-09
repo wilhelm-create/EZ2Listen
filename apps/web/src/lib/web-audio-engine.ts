@@ -231,6 +231,7 @@ export class WebAudioEngine {
   private preampGain: GainNode | null = null;
   private eqFilters: Map<EqBandGain['frequencyHz'], BiquadFilterNode> = new Map();
   private analyser: AnalyserNode | null = null;
+  private fftBuffer: Uint8Array<ArrayBuffer> | null = null;
   private masterGain: GainNode | null = null;
 
   private primarySoundscapeGain: GainNode | null = null;
@@ -1507,6 +1508,23 @@ export class WebAudioEngine {
     return new Uint8Array(DEFAULT_BIN_COUNT);
   }
 
+  /**
+   * Returns live FFT frequency bins when the Web Audio DSP AnalyserNode is
+   * actively processing audio (procedural soundscapes, mixes, offline packs,
+   * or ad-bridge), or `null` when playing non-CORS external streams or idle.
+   */
+  public getLiveFrequencyData(): Uint8Array | null {
+    if (this.analyser && this.state.dspActive && this.state.isPlaying) {
+      const binCount = this.analyser.frequencyBinCount;
+      if (!this.fftBuffer || this.fftBuffer.length !== binCount) {
+        this.fftBuffer = new Uint8Array(binCount);
+      }
+      this.analyser.getByteFrequencyData(this.fftBuffer);
+      return this.fftBuffer;
+    }
+    return null;
+  }
+
   public startSleepFadeOut(durationMs = DEFAULT_SLEEP_FADE_MS): void {
     this.cancelSleepFadeOut();
     const safeDuration = Math.max(200, durationMs);
@@ -1575,6 +1593,7 @@ export class WebAudioEngine {
     this.offlineMediaSourceNode = null;
     this.offlineAudioEl = null;
     this.analyser = null;
+    this.fftBuffer = null;
     this.masterGain = null;
     this.eqFilters.clear();
     this.listeners.clear();
@@ -1588,4 +1607,16 @@ export function getWebAudioEngine(): WebAudioEngine {
     singletonEngine = new WebAudioEngine();
   }
   return singletonEngine;
+}
+
+export function getWebAudioFrequencyData(): Uint8Array | null {
+  const engine = getWebAudioEngine();
+  if (typeof engine.getLiveFrequencyData === 'function') {
+    return engine.getLiveFrequencyData();
+  }
+  if (typeof engine.getFrequencyData === 'function') {
+    const data = engine.getFrequencyData();
+    return data && data.length > 0 ? data : null;
+  }
+  return null;
 }

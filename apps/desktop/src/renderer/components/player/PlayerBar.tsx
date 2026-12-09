@@ -15,6 +15,7 @@ import {
   SkipBack,
   SkipForward,
   Sliders,
+  Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -376,10 +377,17 @@ export function PlayerBar() {
         <button
           type="button"
           onClick={() => void toggleFullscreen()}
-          aria-label="Ambient Fullscreen (F11)"
-          className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-300"
+          aria-label="Fullscreen Music Visualizer — Ambient Fullscreen (F11)"
+          title="Fullscreen Music Visualizer (F11)"
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition ${
+            isPlaying
+              ? 'border-[#3b6df6]/35 bg-gradient-to-r from-[#3b6df6]/15 via-indigo-500/15 to-fuchsia-500/15 text-[#2563eb] shadow-sm hover:from-[#3b6df6]/25 hover:to-fuchsia-500/25 dark:border-sky-400/40 dark:from-indigo-500/25 dark:via-sky-500/20 dark:to-fuchsia-500/25 dark:text-sky-200 dark:hover:text-white'
+              : 'border-slate-900/10 bg-white/70 text-slate-700 hover:border-[#3b6df6]/40 hover:bg-white hover:text-[#3b6df6] dark:border-white/15 dark:bg-white/5 dark:text-slate-200 dark:hover:border-sky-400/40 dark:hover:bg-white/10 dark:hover:text-sky-300'
+          }`}
         >
-          <Maximize2 className="h-4 w-4" />
+          <Sparkles className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-300" />
+          <span className="hidden sm:inline">Visuals</span>
+          <Maximize2 className="h-3 w-3 opacity-80" />
         </button>
 
         {/* Volume */}
