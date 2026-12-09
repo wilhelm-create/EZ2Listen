@@ -3,6 +3,7 @@ import {
   IPC_CHANNELS,
   type EZ2ListenBridgeApi,
   type GlobalActionEvent,
+  type UpdateCheckResult,
 } from '../shared/ipc-channels';
 import type {
   AdDetectionResult,
@@ -73,6 +74,16 @@ const bridgeApi: EZ2ListenBridgeApi = {
     ipcRenderer.on(IPC_CHANNELS.ON_GLOBAL_ACTION, handler);
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.ON_GLOBAL_ACTION, handler);
+    };
+  },
+
+  checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.CHECK_FOR_UPDATES),
+  getUpdateStatus: () => ipcRenderer.invoke(IPC_CHANNELS.GET_UPDATE_STATUS),
+  onUpdateAvailable: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, info: UpdateCheckResult) => listener(info);
+    ipcRenderer.on(IPC_CHANNELS.ON_UPDATE_AVAILABLE, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.ON_UPDATE_AVAILABLE, handler);
     };
   },
 };

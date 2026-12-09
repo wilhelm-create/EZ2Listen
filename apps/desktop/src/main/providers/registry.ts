@@ -40,6 +40,8 @@ export interface GetStationsOptions {
 
 export interface SearchStationsOptions {
   strictAdFreeOnly?: boolean;
+  tag?: string;
+  discoverRemote?: boolean;
 }
 
 const REMOTE_CATALOG_TTL_MS = 15 * 60 * 1000;
@@ -159,29 +161,84 @@ export class ProviderRegistry {
     options: SearchStationsOptions = {},
   ): Promise<Station[]> {
     const trimmed = query.trim().toLowerCase();
-    const all = await this.getStations({ strictAdFreeOnly: options.strictAdFreeOnly });
+    const tagLower = options.tag?.trim().toLowerCase() ?? '';
+    const all = await this.getStations({
+      strictAdFreeOnly: tagLower || options.discoverRemote ? false : options.strictAdFreeOnly,
+    });
 
-    if (!trimmed) {
-      return all;
+    const localMatches = (() => {
+      if (tagLower) {
+        return all.filter((station) => {
+          const haystack = [
+            station.name,
+            station.brandName ?? '',
+            station.description ?? '',
+            station.providerId,
+            station.countryCode ?? '',
+            station.tags.join(' '),
+            station.moods?.join(' ') ?? '',
+          ]
+            .join(' ')
+            .toLowerCase();
+          return haystack.includes(tagLower);
+        });
+      }
+
+      if (!trimmed) {
+        return all;
+      }
+
+      const terms = trimmed.split(/\s+/).filter((t) => t.length > 0);
+      return all.filter((station) => {
+        const haystack = [
+          station.name,
+          station.brandName ?? '',
+          station.description ?? '',
+          station.providerId,
+          station.countryCode ?? '',
+          station.tags.join(' '),
+          station.moods?.join(' ') ?? '',
+          station.year !== undefined ? String(station.year) : '',
+        ]
+          .join(' ')
+          .toLowerCase();
+
+        return terms.every((term) => haystack.includes(term));
+      });
+    })();
+
+    const shouldQueryRemote =
+      !this.offlineMode && (Boolean(tagLower) || (Boolean(options.discoverRemote) && trimmed.length >= 2));
+
+    if (!shouldQueryRemote) {
+      return localMatches;
     }
 
-    const terms = trimmed.split(/\s+/).filter((t) => t.length > 0);
-    return all.filter((station) => {
-      const haystack = [
-        station.name,
-        station.brandName ?? '',
-        station.description ?? '',
-        station.providerId,
-        station.countryCode ?? '',
-        station.tags.join(' '),
-        station.moods?.join(' ') ?? '',
-        station.year !== undefined ? String(station.year) : '',
-      ]
-        .join(' ')
-        .toLowerCase();
+    try {
+      let remoteResults: Station[] = [];
+      if (tagLower) {
+        remoteResults = await fetchRadioBrowserStations(
+          { tag: tagLower, strictAdFree: false, limit: 24 },
+          this.fetchImpl,
+        ).catch(() => []);
+      } else {
+        const [byTag, byName] = await Promise.all([
+          fetchRadioBrowserStations(
+            { tag: trimmed, strictAdFree: false, limit: 20 },
+            this.fetchImpl,
+          ).catch(() => []),
+          fetchRadioBrowserStations(
+            { search: query.trim(), strictAdFree: false, limit: 20 },
+            this.fetchImpl,
+          ).catch(() => []),
+        ]);
+        remoteResults = [...byTag, ...byName];
+      }
 
-      return terms.every((term) => haystack.includes(term));
-    });
+      return dedupeStations([...localMatches, ...remoteResults]);
+    } catch {
+      return localMatches;
+    }
   }
 
   public async getNowPlaying(stationId: string): Promise<NowPlayingTrack | null> {

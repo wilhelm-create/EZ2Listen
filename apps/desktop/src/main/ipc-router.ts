@@ -21,7 +21,7 @@ import type {
   StreamProtocol,
   StreamTelemetry,
 } from '@ez2listen/core';
-import { IPC_CHANNELS } from '../shared/ipc-channels';
+import { IPC_CHANNELS, type UpdateCheckResult } from '../shared/ipc-channels';
 import {
   AppSettingsPatchSchema,
   CustomStreamInputSchema,
@@ -53,9 +53,17 @@ const writeFileAtomic = require('write-file-atomic') as WriteFileAtomicModule;
 
 export interface CatalogRegistryLike {
   getStations(options?: { providerId?: ProviderId; strictAdFreeOnly?: boolean }): Promise<Station[]>;
-  searchStations(query: string, options?: { strictAdFreeOnly?: boolean }): Promise<Station[]>;
+  searchStations(
+    query: string,
+    options?: { strictAdFreeOnly?: boolean; tag?: string; discoverRemote?: boolean }
+  ): Promise<Station[]>;
   getNowPlaying(stationId: string): Promise<NowPlayingTrack | null>;
   setCustomStations?(stations: Station[]): void;
+}
+
+export interface UpdateCheckerLike {
+  checkForUpdates(): Promise<UpdateCheckResult>;
+  getLastResult(): UpdateCheckResult | null;
 }
 
 export interface StreamProxyLike {
@@ -87,6 +95,7 @@ export interface IpcRouterDeps {
   exportDir: string;
   openRecordingsFolder: () => Promise<void>;
   onSettingsUpdated?: (settings: AppSettings) => void;
+  updateChecker?: UpdateCheckerLike;
 }
 
 const GetStationsOptionsSchema = z
@@ -99,6 +108,8 @@ const GetStationsOptionsSchema = z
 const SearchOptionsSchema = z
   .object({
     strictAdFreeOnly: z.boolean().optional(),
+    tag: z.string().trim().min(1).max(64).optional(),
+    discoverRemote: z.boolean().optional(),
   })
   .optional();
 
@@ -394,6 +405,27 @@ export function registerIpcRouter(deps: IpcRouterDeps): () => void {
   handle<boolean>(IPC_CHANNELS.WRITE_OBS_NOW_PLAYING, async (_event, rawTrack) => {
     const track = NullableTrackSchema.parse(rawTrack);
     return deps.shareObs.writeObsNowPlaying(track);
+  });
+
+  // --- Updates ---
+  handle<UpdateCheckResult>(IPC_CHANNELS.CHECK_FOR_UPDATES, async () => {
+    if (!deps.updateChecker) {
+      return {
+        status: 'up-to-date',
+        currentVersion: '1.0.0',
+        latestVersion: '1.0.0',
+        releaseUrl: 'https://github.com/wilhelm-create/EZ2Listen/releases/latest',
+        downloadUrl: null,
+        releaseNotes: null,
+        publishedAt: null,
+        checkedAtIso: new Date().toISOString(),
+      };
+    }
+    return deps.updateChecker.checkForUpdates();
+  });
+
+  handle<UpdateCheckResult | null>(IPC_CHANNELS.GET_UPDATE_STATUS, () => {
+    return deps.updateChecker?.getLastResult() ?? null;
   });
 
   return () => {

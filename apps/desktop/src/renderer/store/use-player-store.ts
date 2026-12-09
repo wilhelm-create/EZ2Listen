@@ -18,7 +18,11 @@ import {
   type StationFolder,
   type StreamTelemetry,
 } from '@ez2listen/core';
-import type { EZ2ListenBridgeApi, UnsubscribeFn } from '../../shared/ipc-channels';
+import type {
+  EZ2ListenBridgeApi,
+  UnsubscribeFn,
+  UpdateCheckResult,
+} from '../../shared/ipc-channels';
 import { getDesktopAudioEngine } from '../audio/audio-engine';
 import { SleepCrossfadeController } from '../audio/sleep-crossfade';
 import {
@@ -71,6 +75,10 @@ export interface PlayerStoreState {
   isFullscreen: boolean;
   toastMessage: string | null;
 
+  updateInfo: UpdateCheckResult | null;
+  checkingUpdates: boolean;
+  updateBannerDismissed: boolean;
+
   // Actions
   initStore: () => Promise<void>;
   setView: (view: DesktopView) => void;
@@ -103,6 +111,9 @@ export interface PlayerStoreState {
   closeMiniPlayer: () => Promise<void>;
   addCustomStation: (input: CustomStreamInput) => Promise<Station | null>;
   exportLikedSongs: (format: ExportFormat) => Promise<{ saved: boolean; filePath?: string }>;
+  checkForUpdates: () => Promise<UpdateCheckResult | null>;
+  dismissUpdateBanner: () => void;
+  openUpdateDownload: () => Promise<void>;
   showToast: (message: string) => void;
   clearToast: () => void;
 }
@@ -161,10 +172,17 @@ function applyDynamicAccent(station: Station | null, enabled: boolean): void {
 function applyThemeAttribute(theme: AppSettings['theme']): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  if (theme === 'light') {
-    root.setAttribute('data-theme', 'light');
-  } else {
+  const prefersDark =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true;
+  const isDark = theme === 'dark' || (theme === 'system' && prefersDark);
+
+  root.classList.toggle('dark', isDark);
+  if (isDark) {
     root.removeAttribute('data-theme');
+  } else {
+    root.setAttribute('data-theme', 'light');
   }
 }
 
@@ -207,6 +225,10 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   commandPaletteOpen: false,
   isFullscreen: false,
   toastMessage: null,
+
+  updateInfo: null,
+  checkingUpdates: false,
+  updateBannerDismissed: false,
 
   initStore: async () => {
     if (get().initialized) return;
@@ -347,8 +369,16 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
             } else if (action.type === 'manual-ad-skip') {
               void get().triggerManualAdSkip();
             }
+          }),
+          bridge.onUpdateAvailable((info) => {
+            set({ updateInfo: info, updateBannerDismissed: false });
           })
         );
+
+        const existingUpdate = await bridge.getUpdateStatus().catch(() => null);
+        if (existingUpdate) {
+          set({ updateInfo: existingUpdate });
+        }
       } catch {
         // Keep safe defaults if IPC state hydration fails
       }
@@ -829,6 +859,47 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       return result;
     }
     return { saved: false };
+  },
+
+  checkForUpdates: async () => {
+    const bridge = getBridge();
+    if (!bridge) return null;
+    set({ checkingUpdates: true });
+    try {
+      const result = await bridge.checkForUpdates();
+      set({
+        updateInfo: result,
+        checkingUpdates: false,
+        ...(result.status === 'update-available' ? { updateBannerDismissed: false } : {}),
+      });
+      if (result.status === 'update-available' && result.latestVersion) {
+        get().showToast(`Update available: v${result.latestVersion}`);
+      } else if (result.status === 'up-to-date') {
+        get().showToast(`EZ2Listen v${result.currentVersion} is up to date.`);
+      } else if (result.status === 'error') {
+        get().showToast('Could not reach update server.');
+      }
+      return result;
+    } catch {
+      set({ checkingUpdates: false });
+      return null;
+    }
+  },
+
+  dismissUpdateBanner: () => set({ updateBannerDismissed: true }),
+
+  openUpdateDownload: async () => {
+    const info = get().updateInfo;
+    const targetUrl =
+      info?.downloadUrl ||
+      info?.releaseUrl ||
+      'https://github.com/wilhelm-create/EZ2Listen/releases/latest';
+    const bridge = getBridge();
+    if (bridge) {
+      await bridge.openExternalUrl(targetUrl);
+    } else if (typeof window !== 'undefined') {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    }
   },
 
   showToast: (message) => {

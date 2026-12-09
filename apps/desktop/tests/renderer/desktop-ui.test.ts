@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { NowPlayingTrack, Station } from '@ez2listen/core';
+import { DEFAULT_APP_SETTINGS } from '@ez2listen/core';
 import { usePlayerStore } from '../../src/renderer/store/use-player-store';
 import { SleepCrossfadeController } from '../../src/renderer/audio/sleep-crossfade';
 import { updateMediaSessionMetadata } from '../../src/renderer/audio/smtc-media-session';
+import { DesktopAppRoot } from '../../src/renderer/components/layout/DesktopShell';
 import { ShareModal } from '../../src/renderer/components/modals/ShareModal';
 import { LikedSongsView } from '../../src/renderer/views/LikedSongsView';
 import { WorldDirectoryView } from '../../src/renderer/views/WorldDirectoryView';
@@ -46,8 +48,11 @@ const SAMPLE_TRACK: NowPlayingTrack = {
 };
 
 beforeEach(() => {
+  document.documentElement.classList.remove('dark');
   usePlayerStore.setState({
+    initialized: false,
     activeView: 'discover',
+    stations: [SAMPLE_STATION],
     likedSongs: [],
     pinnedStations: [],
     shareModalOpen: false,
@@ -55,6 +60,10 @@ beforeEach(() => {
     activeStation: null,
     nowPlaying: null,
     previewingUrl: null,
+    settings: { ...DEFAULT_APP_SETTINGS },
+    updateInfo: null,
+    updateBannerDismissed: false,
+    checkingUpdates: false,
   });
 });
 
@@ -209,5 +218,107 @@ describe('Renderer UI components', () => {
     expect(screen.getByText('FLAC Lossless')).toBeTruthy();
     expect(screen.getByText('Travel & Sleep Soundscapes')).toBeTruthy();
     expect(screen.getByText(SAMPLE_STATION.name)).toBeTruthy();
+  });
+
+  it('renders redesigned Category-First DesktopShell with More Genres (Tango), theme toggle, and Update notification banner', async () => {
+    const tangoStation: Station = {
+      id: 'radiobrowser:tango-1',
+      providerId: 'radiobrowser',
+      remoteId: 'tango-1',
+      name: 'Radio Tango Nacional',
+      countryCode: 'AR',
+      adFreeTier: 'curated_protected',
+      tags: ['tango'],
+      streams: [
+        {
+          url: 'https://tango.example.org/stream.mp3',
+          protocol: 'icecast',
+          codec: 'MP3',
+          bitrateKbps: 128,
+        },
+      ],
+    };
+
+    const searchStationsMock = vi.fn().mockResolvedValue([tangoStation]);
+    const openExternalUrlMock = vi.fn().mockResolvedValue(true);
+
+    Object.defineProperty(window, 'ez2listen', {
+      configurable: true,
+      value: {
+        getStations: vi.fn().mockResolvedValue([SAMPLE_STATION]),
+        searchStations: searchStationsMock,
+        getState: vi.fn().mockResolvedValue({
+          likedSongs: [],
+          pinnedStations: [],
+          folders: [],
+          customStations: [],
+          eqPresets: [],
+          settings: { ...DEFAULT_APP_SETTINGS },
+          blockedAdsTotal: 0,
+          recentStationIds: [],
+        }),
+        updateSettings: vi.fn(async (patch) => ({ ...DEFAULT_APP_SETTINGS, ...patch })),
+        onMetadataUpdate: vi.fn(() => () => {}),
+        onTelemetryUpdate: vi.fn(() => () => {}),
+        onAdShieldEvent: vi.fn(() => () => {}),
+        onGlobalAction: vi.fn(() => () => {}),
+        onUpdateAvailable: vi.fn(() => () => {}),
+        getUpdateStatus: vi.fn().mockResolvedValue({
+          status: 'update-available',
+          currentVersion: '1.0.0',
+          latestVersion: '1.1.0',
+          releaseUrl: 'https://github.com/wilhelm-create/EZ2Listen/releases/tag/v1.1.0',
+          downloadUrl:
+            'https://github.com/wilhelm-create/EZ2Listen/releases/download/v1.1.0/EZ2Listen-Setup-1.1.0-x64.exe',
+          releaseNotes: 'Refreshed UI & genres',
+          publishedAt: '2026-12-09T10:00:00Z',
+          checkedAtIso: '2026-12-09T10:05:00Z',
+        }),
+        checkForUpdates: vi.fn(),
+        openExternalUrl: openExternalUrlMock,
+      },
+    });
+
+    try {
+      render(createElement(DesktopAppRoot));
+
+      // Update notification banner appears from getUpdateStatus
+      await waitFor(() => {
+        expect(screen.getByText(/New version available: v1\.1\.0/i)).toBeTruthy();
+      });
+
+      // Clicking Download Update calls openExternalUrl with the installer URL
+      fireEvent.click(screen.getByRole('button', { name: /Download Update/i }));
+      expect(openExternalUrlMock).toHaveBeenCalledWith(
+        'https://github.com/wilhelm-create/EZ2Listen/releases/download/v1.1.0/EZ2Listen-Setup-1.1.0-x64.exe'
+      );
+
+      // Dismisses banner cleanly
+      fireEvent.click(screen.getByRole('button', { name: /Dismiss update notification/i }));
+      expect(screen.queryByText(/New version available: v1\.1\.0/i)).toBeNull();
+
+      // Category-first UI & More Genres (Tango)
+      expect(screen.getByText('Browse by Category')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /More Genres/i }));
+      fireEvent.change(screen.getByLabelText('Filter genres'), { target: { value: 'tango' } });
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Tango' }));
+
+      await waitFor(() => {
+        expect(searchStationsMock).toHaveBeenCalledWith('tango', {
+          tag: 'tango',
+          discoverRemote: true,
+        });
+        expect(screen.getByText('Radio Tango Nacional')).toBeTruthy();
+      });
+
+      // Theme toggle switches to light mode
+      const themeToggleBtn = screen.getByRole('button', { name: /Switch to light mode/i });
+      fireEvent.click(themeToggleBtn);
+      await waitFor(() => {
+        expect(document.documentElement.classList.contains('dark')).toBe(false);
+      });
+    } finally {
+      delete (window as unknown as { ez2listen?: unknown }).ez2listen;
+    }
   });
 });

@@ -12,6 +12,7 @@ import { StreamProxyServer } from './audio/stream-proxy-server';
 import { registerIpcRouter } from './ipc-router';
 import { ShareObsBridge } from './os/share-obs-bridge';
 import { TrayHotkeys } from './os/tray-hotkeys';
+import { UpdateChecker } from './os/update-checker';
 import { WindowsManager } from './os/windows-manager';
 import { ProviderRegistry } from './providers/registry';
 import { AtomicStore } from './storage/atomic-store';
@@ -32,6 +33,8 @@ interface AppRuntime {
   windows: WindowsManager;
   trayHotkeys: TrayHotkeys | null;
   unregisterIpc: () => void;
+  updateInitialTimer: ReturnType<typeof setTimeout> | null;
+  updateIntervalTimer: ReturnType<typeof setInterval> | null;
 }
 
 let runtime: AppRuntime | null = null;
@@ -45,6 +48,13 @@ function cleanupRuntime(): void {
 
   const active = runtime;
   active.windows.setQuitting(true);
+
+  if (active.updateInitialTimer !== null) {
+    clearTimeout(active.updateInitialTimer);
+  }
+  if (active.updateIntervalTimer !== null) {
+    clearInterval(active.updateIntervalTimer);
+  }
 
   try {
     active.trayHotkeys?.dispose();
@@ -173,6 +183,18 @@ async function bootstrapDesktopApp(): Promise<void> {
     }
   };
 
+  const updateChecker = new UpdateChecker({
+    currentVersion: app.getVersion(),
+  });
+
+  const runAndBroadcastUpdateCheck = async () => {
+    const result = await updateChecker.checkForUpdates();
+    if (result.status === 'update-available') {
+      windows.broadcast(IPC_CHANNELS.ON_UPDATE_AVAILABLE, result);
+    }
+    return result;
+  };
+
   const unregisterIpc = registerIpcRouter({
     store,
     registry,
@@ -185,13 +207,30 @@ async function bootstrapDesktopApp(): Promise<void> {
       await shell.openPath(recordingsDir);
     },
     onSettingsUpdated: applyUpdatedSettings,
+    updateChecker: {
+      checkForUpdates: runAndBroadcastUpdateCheck,
+      getLastResult: () => updateChecker.getLastResult(),
+    },
   });
+
+  let updateInitialTimer: ReturnType<typeof setTimeout> | null = null;
+  let updateIntervalTimer: ReturnType<typeof setInterval> | null = null;
+  if (!offlineMode && process.env.EZ2LISTEN_HEADLESS !== '1') {
+    updateInitialTimer = setTimeout(() => {
+      void runAndBroadcastUpdateCheck();
+    }, 5000);
+    updateIntervalTimer = setInterval(() => {
+      void runAndBroadcastUpdateCheck();
+    }, 6 * 60 * 60 * 1000);
+  }
 
   runtime = {
     proxy,
     windows,
     trayHotkeys,
     unregisterIpc,
+    updateInitialTimer,
+    updateIntervalTimer,
   };
 
   windows.createMainWindow();

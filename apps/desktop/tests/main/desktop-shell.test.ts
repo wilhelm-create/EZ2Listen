@@ -53,6 +53,7 @@ vi.mock('electron', () => ({
 import { IPC_CHANNELS } from '../../src/shared/ipc-channels';
 import { AtomicStore } from '../../src/main/storage/atomic-store';
 import { ShareObsBridge } from '../../src/main/os/share-obs-bridge';
+import { UpdateChecker, compareSemver } from '../../src/main/os/update-checker';
 import {
   registerIpcRouter,
   type CatalogRegistryLike,
@@ -304,6 +305,7 @@ describe('Desktop Win11 Shell', () => {
         IPC_CHANNELS.ON_TELEMETRY_UPDATE,
         IPC_CHANNELS.ON_AD_SHIELD_EVENT,
         IPC_CHANNELS.ON_GLOBAL_ACTION,
+        IPC_CHANNELS.ON_UPDATE_AVAILABLE,
       ]);
 
       const expectedInvokeChannels = Object.values(IPC_CHANNELS).filter(
@@ -360,6 +362,87 @@ describe('Desktop Win11 Shell', () => {
       await expect(async () => exportLiked?.({}, 'xml')).rejects.toThrow();
 
       dispose();
+    });
+
+    it('routes CHECK_FOR_UPDATES and GET_UPDATE_STATUS through UpdateChecker', async () => {
+      const mockFetch = vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            tag_name: 'v1.2.0',
+            html_url: 'https://github.com/wilhelm-create/EZ2Listen/releases/tag/v1.2.0',
+            body: 'New Apple liquid-glass UI and auto-update notifications.',
+            published_at: '2026-12-09T10:00:00Z',
+            assets: [
+              {
+                name: 'EZ2Listen-Setup-1.2.0-x64.exe',
+                browser_download_url:
+                  'https://github.com/wilhelm-create/EZ2Listen/releases/download/v1.2.0/EZ2Listen-Setup-1.2.0-x64.exe',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      );
+
+      const updateChecker = new UpdateChecker({
+        currentVersion: '1.0.0',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+      });
+      const deps = { ...createDeps(), updateChecker };
+      const dispose = registerIpcRouter(deps);
+
+      const checkHandler = mockState.handlers.get(IPC_CHANNELS.CHECK_FOR_UPDATES);
+      const statusHandler = mockState.handlers.get(IPC_CHANNELS.GET_UPDATE_STATUS);
+      expect(statusHandler?.({})).toBeNull();
+
+      const checkRes = (await checkHandler?.({})) as {
+        status: string;
+        latestVersion: string;
+        downloadUrl: string;
+      };
+      expect(checkRes.status).toBe('update-available');
+      expect(checkRes.latestVersion).toBe('1.2.0');
+      expect(checkRes.downloadUrl).toContain('EZ2Listen-Setup-1.2.0-x64.exe');
+      expect(statusHandler?.({})).toEqual(checkRes);
+
+      dispose();
+    });
+  });
+
+  describe('UpdateChecker', () => {
+    it('compares semver versions and handles up-to-date, update-available, and network errors', async () => {
+      expect(compareSemver('1.1.0', '1.0.0')).toBe(1);
+      expect(compareSemver('v1.0.0', '1.0.0')).toBe(0);
+      expect(compareSemver('0.9.5', '1.0.0')).toBe(-1);
+
+      const upToDateChecker = new UpdateChecker({
+        currentVersion: '1.0.0',
+        fetchImpl: vi.fn(async () =>
+          new Response(
+            JSON.stringify({
+              tag_name: 'v1.0.0',
+              html_url: 'https://github.com/wilhelm-create/EZ2Listen/releases/tag/v1.0.0',
+              assets: [],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        ) as unknown as typeof fetch,
+      });
+
+      const upRes = await upToDateChecker.checkForUpdates();
+      expect(upRes.status).toBe('up-to-date');
+      expect(upRes.latestVersion).toBe('1.0.0');
+
+      const errorChecker = new UpdateChecker({
+        currentVersion: '1.0.0',
+        fetchImpl: vi.fn(async () => {
+          throw new Error('Network offline');
+        }) as unknown as typeof fetch,
+      });
+
+      const errRes = await errorChecker.checkForUpdates();
+      expect(errRes.status).toBe('error');
+      expect(errRes.errorMessage).toBe('Network offline');
     });
   });
 });

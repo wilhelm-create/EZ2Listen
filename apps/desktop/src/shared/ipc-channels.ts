@@ -49,7 +49,7 @@ export const IPC_CHANNELS = {
   UPDATE_SETTINGS: 'ez2listen:state:update-settings',
   EXPORT_LIKED_SONGS: 'ez2listen:state:export-liked',
 
-  // OS, Window, Share & OBS
+  // OS, Window, Share, OBS & Updates
   OPEN_MINI_PLAYER: 'ez2listen:window:open-mini',
   CLOSE_MINI_PLAYER: 'ez2listen:window:close-mini',
   TOGGLE_FULLSCREEN: 'ez2listen:window:toggle-fullscreen',
@@ -60,9 +60,24 @@ export const IPC_CHANNELS = {
   COPY_TEXT: 'ez2listen:share:copy-text',
   OPEN_EXTERNAL_URL: 'ez2listen:os:open-external',
   WRITE_OBS_NOW_PLAYING: 'ez2listen:obs:write-now-playing',
+  CHECK_FOR_UPDATES: 'ez2listen:update:check',
+  GET_UPDATE_STATUS: 'ez2listen:update:get-status',
+  ON_UPDATE_AVAILABLE: 'ez2listen:event:update-available',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
+
+export interface UpdateCheckResult {
+  status: 'update-available' | 'up-to-date' | 'error';
+  currentVersion: string;
+  latestVersion: string | null;
+  releaseUrl: string;
+  downloadUrl: string | null;
+  releaseNotes: string | null;
+  publishedAt: string | null;
+  checkedAtIso: string;
+  errorMessage?: string;
+}
 
 export type GlobalActionEvent =
   | { type: 'toggle-play-pause' }
@@ -75,7 +90,10 @@ export type UnsubscribeFn = () => void;
 export interface EZ2ListenBridgeApi {
   // Providers & Catalog
   getStations(options?: { providerId?: ProviderId; strictAdFreeOnly?: boolean }): Promise<Station[]>;
-  searchStations(query: string, options?: { strictAdFreeOnly?: boolean }): Promise<Station[]>;
+  searchStations(
+    query: string,
+    options?: { strictAdFreeOnly?: boolean; tag?: string; discoverRemote?: boolean }
+  ): Promise<Station[]>;
   addCustomStation(input: CustomStreamInput): Promise<Station>;
   removeCustomStation(stationId: string): Promise<boolean>;
   getNowPlaying(stationId: string): Promise<NowPlayingTrack | null>;
@@ -118,6 +136,11 @@ export interface EZ2ListenBridgeApi {
   openExternalUrl(url: string): Promise<boolean>;
   writeObsNowPlaying(track: NowPlayingTrack | null): Promise<boolean>;
   onGlobalAction(listener: (event: GlobalActionEvent) => void): UnsubscribeFn;
+
+  // Updates
+  checkForUpdates(): Promise<UpdateCheckResult>;
+  getUpdateStatus(): Promise<UpdateCheckResult | null>;
+  onUpdateAvailable(listener: (info: UpdateCheckResult) => void): UnsubscribeFn;
 }
 
 declare global {
