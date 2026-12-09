@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" role="img" aria-label="EZ2Listen 192">
+  <defs>
+    <linearGradient id="ez2-bg-192" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090D16" />
+      <stop offset="55%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E3A8A" />
+    </linearGradient>
+    <linearGradient id="ez2-wave-192" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#93C5FD" />
+      <stop offset="100%" stop-color="#3B82F6" />
+    </linearGradient>
+  </defs>
+  <rect width="192" height="192" rx="42" fill="url(#ez2-bg-192)" />
+  <rect x="10" y="10" width="172" height="172" rx="34" fill="none" stroke="#60A5FA" stroke-opacity="0.24" stroke-width="2" />
+  <circle cx="96" cy="96" r="63" fill="#1E3A8A" fill-opacity="0.24" stroke="#3B82F6" stroke-opacity="0.35" stroke-width="1.5" />
+  <g fill="url(#ez2-wave-192)">
+    <rect x="51" y="81" width="9" height="30" rx="4.5" />
+    <rect x="69" y="61" width="9" height="70" rx="4.5" />
+    <rect x="87" y="48" width="9" height="96" rx="4.5" />
+    <rect x="105" y="66" width="9" height="60" rx="4.5" />
+    <rect x="123" y="55" width="9" height="82" rx="4.5" />
+    <rect x="141" y="80" width="9" height="32" rx="4.5" />
+  </g>
+</svg>

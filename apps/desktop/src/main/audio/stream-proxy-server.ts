@@ -1,0 +1,939 @@
+import { randomBytes } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import * as http from 'node:http';
+import * as https from 'node:https';
+import type { AddressInfo } from 'node:net';
+import {
+  buildCanonicalTrackKey,
+  parseStreamTitle,
+  type AdDetectionResult,
+  type AdShieldMode,
+  type AudioCodec,
+  type NowPlayingTrack,
+  type RecordingResult,
+  type Station,
+  type StreamEndpoint,
+  type StreamTelemetry,
+} from '@ez2listen/core';
+import { AdShieldEngine } from './ad-shield';
+import { IcyDemuxer, type IcyMetadataEvent } from './icy-demuxer';
+import {
+  getDefaultRecordingsDir,
+  RingBufferRecorder,
+} from './ring-buffer-recorder';
+
+export interface StreamProxyServerOptions {
+  recordingsDir?: string;
+  adShieldMode?: AdShieldMode;
+  maxDvrSeconds?: number;
+  maxDvrBytes?: number;
+  preRollSeconds?: number;
+  /**
+   * For automated tests against local mock HTTP servers on 127.0.0.1.
+   * Defaults to false for `/hls-proxy` & `/hls-segment` SSRF protection.
+   */
+  allowLoopbackHls?: boolean;
+  fetchImpl?: typeof fetch;
+}
+
+const CORS_HEADERS: Readonly<Record<string, string>> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+  'Access-Control-Expose-Headers': '*',
+  'Access-Control-Allow-Headers': 'Range, Content-Type, Accept, Origin',
+};
+
+function parseRawStreamTitle(raw: string): { artist: string; title: string } {
+  const parsed = parseStreamTitle(raw);
+  return {
+    artist: parsed.artist || 'Live Radio',
+    title: parsed.title || 'Live Stream',
+  };
+}
+
+function buildCanonicalKey(artist: string, title: string): string {
+  return buildCanonicalTrackKey(artist, title);
+}
+
+function inferCodecFromContentType(contentType: string | undefined, fallback?: AudioCodec): AudioCodec {
+  const lower = (contentType ?? '').toLowerCase();
+  if (lower.includes('flac')) return 'FLAC';
+  if (lower.includes('aac') || lower.includes('mp4')) return 'AAC';
+  if (lower.includes('ogg') || lower.includes('opus')) return 'OGG';
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'MP3';
+  return fallback ?? 'UNKNOWN';
+}
+
+function extensionForCodec(codec: AudioCodec | undefined): string {
+  switch (codec) {
+    case 'FLAC':
+      return 'flac';
+    case 'AAC':
+      return 'aac';
+    case 'OGG':
+      return 'ogg';
+    case 'MP3':
+    default:
+      return 'mp3';
+  }
+}
+
+function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4Match) {
+    const a = Number(ipv4Match[1]);
+    const b = Number(ipv4Match[2]);
+    if (a === 10) return true;
+    if (a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+  }
+
+  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) {
+    return true;
+  }
+
+  return false;
+}
+
+export function isValidUpstreamHttpUrl(rawUrl: string, allowLoopback: boolean): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (!allowLoopback && isPrivateOrLoopbackHost(parsed.hostname)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function rewritePlaylistUrlsToProxy(
+  playlistText: string,
+  port: number,
+): string {
+  const lines = playlistText.split(/\r?\n/);
+  const rewritten: string[] = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      continue;
+    }
+
+    if (line.startsWith('#')) {
+      if (line.includes('URI="')) {
+        rewritten.push(
+          line.replace(/URI="([^"]+)"/i, (_m: string, uri: string) => {
+            const route = uri.toLowerCase().includes('.m3u8') ? 'hls-proxy' : 'hls-segment';
+            return `URI="http://127.0.0.1:${port}/${route}?url=${encodeURIComponent(uri)}"`;
+          }),
+        );
+      } else {
+        rewritten.push(line);
+      }
+      continue;
+    }
+
+    const isNestedPlaylist = /\.m3u8(\?|$)/i.test(line);
+    const route = isNestedPlaylist ? 'hls-proxy' : 'hls-segment';
+    rewritten.push(`http://127.0.0.1:${port}/${route}?url=${encodeURIComponent(line)}`);
+  }
+
+  return rewritten.join('\n');
+}
+
+function openNodeHttpStream(
+  targetUrl: string,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+  maxRedirects = 5,
+): Promise<{ response: http.IncomingMessage; finalUrl: string; destroy: () => void }> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error('Upstream request aborted'));
+      return;
+    }
+
+    let currentRedirects = 0;
+
+    const attempt = (urlString: string): void => {
+      let parsed: URL;
+      try {
+        parsed = new URL(urlString);
+      } catch {
+        reject(new Error(`Invalid upstream URL: ${urlString}`));
+        return;
+      }
+
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        reject(new Error(`Unsupported protocol: ${parsed.protocol}`));
+        return;
+      }
+
+      const transport = parsed.protocol === 'https:' ? https : http;
+      const req = transport.request(
+        parsed,
+        {
+          method: 'GET',
+          headers,
+        },
+        (res) => {
+          const status = res.statusCode ?? 0;
+          const location = res.headers.location;
+          if (
+            status >= 300 &&
+            status < 400 &&
+            location &&
+            currentRedirects < maxRedirects
+          ) {
+            currentRedirects += 1;
+            res.resume();
+            const nextUrl = new URL(location, parsed).toString();
+            attempt(nextUrl);
+            return;
+          }
+
+          if (status < 200 || status >= 300) {
+            res.resume();
+            reject(new Error(`Upstream responded with HTTP ${status}`));
+            return;
+          }
+
+          const cleanup = (): void => {
+            if (!res.destroyed) {
+              res.destroy();
+            }
+            if (!req.destroyed) {
+              req.destroy();
+            }
+          };
+
+          const onAbort = (): void => {
+            cleanup();
+          };
+          signal.addEventListener('abort', onAbort, { once: true });
+          res.once('close', () => {
+            signal.removeEventListener('abort', onAbort);
+          });
+
+          resolve({
+            response: res,
+            finalUrl: urlString,
+            destroy: cleanup,
+          });
+        },
+      );
+
+      const onAbortBeforeResponse = (): void => {
+        req.destroy(new Error('Upstream request aborted'));
+      };
+      signal.addEventListener('abort', onAbortBeforeResponse, { once: true });
+
+      req.once('response', () => {
+        signal.removeEventListener('abort', onAbortBeforeResponse);
+      });
+
+      req.once('error', (err) => {
+        signal.removeEventListener('abort', onAbortBeforeResponse);
+        reject(err);
+      });
+
+      req.end();
+    };
+
+    attempt(targetUrl);
+  });
+}
+
+/**
+ * Localhost-only HTTP stream proxy (`127.0.0.1:0`) with:
+ * - Unconditional CORS `*` headers for Web Audio API 10-band EQ + AnalyserNode
+ * - Live ICY demuxing (`IcyDemuxer`) + metadata emission
+ * - 4-layer `AdShieldEngine` (metadata, HLS SCTE-35/CUE-OUT strip, URL/silence, manual skip)
+ * - 5-min DVR ring buffer & 30s pre-roll live recording (`RingBufferRecorder`)
+ * - Strict AbortController cleanup for zero leaked sockets
+ */
+export class StreamProxyServer extends EventEmitter {
+  private readonly adShield: AdShieldEngine;
+  private readonly ringBuffer: RingBufferRecorder;
+  private readonly recordingsDir: string;
+  private readonly allowLoopbackHls: boolean;
+  private readonly fetchImpl: typeof fetch;
+
+  private server: http.Server | null = null;
+  private port = 0;
+
+  private activeStation: Station | null = null;
+  private activeEndpoint: StreamEndpoint | null = null;
+  private activeToken: string | null = null;
+  private activeContentType = 'audio/mpeg';
+  private activeAbortController: AbortController | null = null;
+  private activeCleanupFns = new Set<() => void>();
+
+  private telemetry: StreamTelemetry = {
+    status: 'idle',
+    dvrBufferedSeconds: 0,
+    isLiveEdge: true,
+    isRecording: false,
+    adShieldActive: false,
+    blockedAdsCount: 0,
+  };
+
+  constructor(options: StreamProxyServerOptions = {}) {
+    super();
+    this.recordingsDir = options.recordingsDir ?? getDefaultRecordingsDir();
+    this.allowLoopbackHls = options.allowLoopbackHls ?? false;
+    this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+
+    this.adShield = new AdShieldEngine({
+      mode: options.adShieldMode ?? 'music_bridge',
+    });
+    this.ringBuffer = new RingBufferRecorder({
+      maxDurationSeconds: options.maxDvrSeconds ?? 300,
+      maxBytes: options.maxDvrBytes ?? 64 * 1024 * 1024,
+      preRollSeconds: options.preRollSeconds ?? 30,
+    });
+
+    this.adShield.on('state-change', (result: AdDetectionResult) => {
+      this.telemetry = {
+        ...this.telemetry,
+        adShieldActive: result.isAd,
+        adShieldReason: result.isAd ? result.reason : undefined,
+        blockedAdsCount: this.adShield.getBlockedAdsCount(),
+      };
+      this.emit('ad-shield', result);
+      this.emitTelemetry();
+    });
+  }
+
+  public async start(): Promise<number> {
+    if (this.server && this.port > 0) {
+      return this.port;
+    }
+
+    const server = http.createServer((req, res) => {
+      void this.handleRequest(req, res);
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        server.removeListener('error', reject);
+        resolve();
+      });
+    });
+
+    const address = server.address() as AddressInfo | null;
+    if (!address || typeof address.port !== 'number') {
+      server.close();
+      throw new Error('Failed to resolve bound StreamProxyServer port');
+    }
+
+    this.server = server;
+    this.port = address.port;
+    return this.port;
+  }
+
+  public async stop(): Promise<void> {
+    this.stopStream();
+    if (this.ringBuffer.isRecording()) {
+      try {
+        await this.ringBuffer.stopRecording();
+      } catch {
+        // Ignore flush errors on shutdown
+      }
+    }
+
+    const server = this.server;
+    this.server = null;
+    this.port = 0;
+
+    if (server) {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    }
+  }
+
+  public getPort(): number {
+    return this.port;
+  }
+
+  public getRecordingsDir(): string {
+    return this.recordingsDir;
+  }
+
+  public setAdShieldMode(mode: AdShieldMode): void {
+    this.adShield.setMode(mode);
+  }
+
+  public getTelemetry(): StreamTelemetry {
+    return {
+      ...this.telemetry,
+      dvrBufferedSeconds: this.ringBuffer.getBufferedSeconds(),
+      isRecording: this.ringBuffer.isRecording(),
+      blockedAdsCount: this.adShield.getBlockedAdsCount(),
+    };
+  }
+
+  public async startStream(station: Station, endpointIndex = 0): Promise<StreamTelemetry> {
+    if (!this.server || this.port === 0) {
+      await this.start();
+    }
+
+    this.abortActiveUpstream();
+    this.ringBuffer.clear();
+    this.adShield.resetStreamState();
+
+    const endpoint = station.streams[endpointIndex] ?? station.streams[0];
+    if (!endpoint) {
+      this.activeStation = station;
+      this.activeEndpoint = null;
+      this.activeToken = null;
+      this.telemetry = {
+        status: 'error',
+        dvrBufferedSeconds: 0,
+        isLiveEdge: true,
+        isRecording: this.ringBuffer.isRecording(),
+        adShieldActive: false,
+        blockedAdsCount: this.adShield.getBlockedAdsCount(),
+        errorMessage: `Station "${station.name}" has no playable streams`,
+      };
+      this.emitTelemetry();
+      return this.getTelemetry();
+    }
+
+    this.activeStation = station;
+    this.activeEndpoint = endpoint;
+    this.activeToken = randomBytes(12).toString('hex');
+
+    if (endpoint.protocol === 'procedural') {
+      this.telemetry = {
+        activeEndpoint: endpoint,
+        status: 'playing',
+        codec: endpoint.codec,
+        bitrateKbps: endpoint.bitrateKbps,
+        dvrBufferedSeconds: 0,
+        isLiveEdge: true,
+        isRecording: this.ringBuffer.isRecording(),
+        adShieldActive: false,
+        blockedAdsCount: this.adShield.getBlockedAdsCount(),
+      };
+      this.emitTelemetry();
+      return this.getTelemetry();
+    }
+
+    if (endpoint.protocol === 'hls') {
+      const hlsProxyBaseUrl = `http://127.0.0.1:${this.port}/hls-proxy?url=${encodeURIComponent(endpoint.url)}`;
+      this.telemetry = {
+        activeEndpoint: endpoint,
+        localProxyUrl: hlsProxyBaseUrl,
+        hlsProxyBaseUrl,
+        status: 'connecting',
+        codec: endpoint.codec,
+        bitrateKbps: endpoint.bitrateKbps,
+        dvrBufferedSeconds: 0,
+        isLiveEdge: true,
+        isRecording: this.ringBuffer.isRecording(),
+        adShieldActive: false,
+        blockedAdsCount: this.adShield.getBlockedAdsCount(),
+      };
+      this.emitTelemetry();
+      return this.getTelemetry();
+    }
+
+    const localProxyUrl = `http://127.0.0.1:${this.port}/stream?token=${this.activeToken}`;
+    this.telemetry = {
+      activeEndpoint: endpoint,
+      localProxyUrl,
+      status: 'connecting',
+      codec: endpoint.codec,
+      bitrateKbps: endpoint.bitrateKbps,
+      dvrBufferedSeconds: 0,
+      isLiveEdge: true,
+      isRecording: this.ringBuffer.isRecording(),
+      adShieldActive: false,
+      blockedAdsCount: this.adShield.getBlockedAdsCount(),
+    };
+    this.emitTelemetry();
+    return this.getTelemetry();
+  }
+
+  public stopStream(): void {
+    this.abortActiveUpstream();
+    this.activeStation = null;
+    this.activeEndpoint = null;
+    this.activeToken = null;
+    this.adShield.resetStreamState();
+    this.telemetry = {
+      status: 'idle',
+      dvrBufferedSeconds: this.ringBuffer.getBufferedSeconds(),
+      isLiveEdge: true,
+      isRecording: this.ringBuffer.isRecording(),
+      adShieldActive: false,
+      blockedAdsCount: this.adShield.getBlockedAdsCount(),
+    };
+    this.emitTelemetry();
+  }
+
+  public triggerManualAdSkip(): AdDetectionResult {
+    return this.adShield.triggerManualSkip();
+  }
+
+  public startRecording(recordingsDir?: string): { started: boolean; filePath?: string } {
+    const stationName = this.activeStation?.name ?? 'EZ2Listen';
+    const ext = extensionForCodec(this.telemetry.codec ?? this.activeEndpoint?.codec);
+    const result = this.ringBuffer.startRecording(
+      stationName,
+      recordingsDir ?? this.recordingsDir,
+      ext,
+    );
+    this.telemetry = {
+      ...this.telemetry,
+      isRecording: this.ringBuffer.isRecording(),
+    };
+    this.emitTelemetry();
+    return result;
+  }
+
+  public async stopRecording(): Promise<RecordingResult | null> {
+    const result = await this.ringBuffer.stopRecording();
+    this.telemetry = {
+      ...this.telemetry,
+      isRecording: false,
+    };
+    this.emitTelemetry();
+    return result;
+  }
+
+  private abortActiveUpstream(): void {
+    if (this.activeAbortController) {
+      this.activeAbortController.abort();
+      this.activeAbortController = null;
+    }
+    for (const cleanup of this.activeCleanupFns) {
+      try {
+        cleanup();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    this.activeCleanupFns.clear();
+  }
+
+  private emitTelemetry(): void {
+    this.emit('telemetry', this.getTelemetry());
+  }
+
+  private writeCorsJson(
+    res: http.ServerResponse,
+    statusCode: number,
+    payload: Record<string, unknown>,
+  ): void {
+    if (res.headersSent) {
+      return;
+    }
+    res.writeHead(statusCode, {
+      ...CORS_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(JSON.stringify(payload));
+  }
+
+  private async handleRequest(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+  ): Promise<void> {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, CORS_HEADERS);
+      res.end();
+      return;
+    }
+
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      this.writeCorsJson(res, 405, { error: 'Method Not Allowed' });
+      return;
+    }
+
+    const requestUrl = new URL(req.url ?? '/', `http://127.0.0.1:${this.port || 80}`);
+
+    switch (requestUrl.pathname) {
+      case '/health':
+        this.writeCorsJson(res, 200, { ok: true, port: this.port });
+        return;
+      case '/stream':
+        await this.handleAudioStream(req, res, requestUrl);
+        return;
+      case '/hls-proxy':
+        await this.handleHlsProxy(req, res, requestUrl);
+        return;
+      case '/hls-segment':
+        await this.handleHlsSegment(req, res, requestUrl);
+        return;
+      case '/dvr':
+        this.handleDvrStream(res, requestUrl);
+        return;
+      default:
+        this.writeCorsJson(res, 404, { error: 'Not Found' });
+    }
+  }
+
+  private async handleAudioStream(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    requestUrl: URL,
+  ): Promise<void> {
+    const token = requestUrl.searchParams.get('token');
+    if (!token || token !== this.activeToken || !this.activeEndpoint || !this.activeStation) {
+      this.writeCorsJson(res, 404, { error: 'No active stream for token' });
+      return;
+    }
+
+    const station = this.activeStation;
+    const endpoint = this.activeEndpoint;
+
+    // Allow loopback upstream for /stream so desktop tests with local mock Icecast work cleanly
+    if (!isValidUpstreamHttpUrl(endpoint.url, true)) {
+      this.writeCorsJson(res, 400, { error: 'Invalid stream endpoint URL' });
+      return;
+    }
+
+    this.abortActiveUpstream();
+    const controller = new AbortController();
+    this.activeAbortController = controller;
+
+    const cleanupConnection = (): void => {
+      if (!controller.signal.aborted) {
+        controller.abort();
+      }
+      if (!res.writableEnded && !res.destroyed) {
+        res.end();
+      }
+    };
+    this.activeCleanupFns.add(cleanupConnection);
+
+    req.once('close', () => {
+      if (!controller.signal.aborted) {
+        controller.abort();
+      }
+    });
+    res.once('close', () => {
+      if (!controller.signal.aborted) {
+        controller.abort();
+      }
+      this.activeCleanupFns.delete(cleanupConnection);
+    });
+
+    try {
+      const { response: upstreamRes, finalUrl, destroy } = await openNodeHttpStream(
+        endpoint.url,
+        {
+          'Icy-MetaData': '1',
+          'User-Agent': 'EZ2Listen/1.0 (Windows NT 10.0; Win64; x64)',
+          Accept: '*/*',
+        },
+        controller.signal,
+      );
+
+      this.activeCleanupFns.add(destroy);
+
+      // Layer 3 URL check on final redirected URL
+      this.adShield.evaluateUrl(finalUrl);
+
+      const rawMetaint = upstreamRes.headers['icy-metaint'];
+      const metaintStr = Array.isArray(rawMetaint) ? rawMetaint[0] : rawMetaint;
+      const metaint = metaintStr ? Number.parseInt(metaintStr, 10) : 0;
+      const validMetaint = Number.isInteger(metaint) && metaint > 0 ? metaint : 0;
+
+      const rawBitrate = upstreamRes.headers['icy-br'];
+      const bitrateStr = Array.isArray(rawBitrate) ? rawBitrate[0] : rawBitrate;
+      const parsedBitrate = bitrateStr ? Number.parseInt(bitrateStr, 10) : undefined;
+      const bitrateKbps =
+        parsedBitrate !== undefined && Number.isFinite(parsedBitrate) && parsedBitrate > 0
+          ? parsedBitrate
+          : endpoint.bitrateKbps;
+
+      const rawContentType = upstreamRes.headers['content-type'];
+      const contentType =
+        (Array.isArray(rawContentType) ? rawContentType[0] : rawContentType) || 'audio/mpeg';
+      this.activeContentType = contentType;
+      const codec = inferCodecFromContentType(contentType, endpoint.codec);
+
+      this.telemetry = {
+        ...this.telemetry,
+        status: 'playing',
+        bitrateKbps,
+        codec,
+        isLiveEdge: true,
+        errorMessage: undefined,
+      };
+      this.emitTelemetry();
+
+      res.writeHead(200, {
+        ...CORS_HEADERS,
+        'Content-Type': contentType,
+        'Cache-Control': 'no-store, no-cache',
+        'X-EZ2Listen-Station': encodeURIComponent(station.id),
+      });
+
+      if (req.method === 'HEAD') {
+        destroy();
+        res.end();
+        return;
+      }
+
+      const handleAudioChunk = (chunk: Buffer): void => {
+        if (controller.signal.aborted || res.destroyed || res.writableEnded) {
+          return;
+        }
+        this.ringBuffer.pushChunk(chunk);
+        this.adShield.evaluateChunkSignature(chunk, bitrateKbps);
+        res.write(chunk);
+      };
+
+      if (validMetaint > 0) {
+        const demuxer = new IcyDemuxer({ metaint: validMetaint });
+        this.activeCleanupFns.add(() => {
+          if (!demuxer.destroyed) {
+            demuxer.destroy();
+          }
+        });
+
+        demuxer.on('metadata', (event: IcyMetadataEvent) => {
+          this.handleIcyMetadata(station, event.rawTitle);
+        });
+
+        demuxer.on('data', (chunk: Buffer) => {
+          handleAudioChunk(chunk);
+        });
+
+        demuxer.on('end', () => {
+          if (!res.writableEnded && !res.destroyed) {
+            res.end();
+          }
+        });
+
+        demuxer.on('error', () => {
+          destroy();
+          if (!res.writableEnded && !res.destroyed) {
+            res.end();
+          }
+        });
+
+        upstreamRes.on('error', () => {
+          if (!demuxer.destroyed) {
+            demuxer.destroy();
+          }
+          if (!res.writableEnded && !res.destroyed) {
+            res.end();
+          }
+        });
+
+        upstreamRes.pipe(demuxer);
+      } else {
+        upstreamRes.on('data', (chunk: Buffer) => {
+          handleAudioChunk(chunk);
+        });
+        upstreamRes.on('end', () => {
+          if (!res.writableEnded && !res.destroyed) {
+            res.end();
+          }
+        });
+        upstreamRes.on('error', () => {
+          if (!res.writableEnded && !res.destroyed) {
+            res.end();
+          }
+        });
+      }
+    } catch (err: unknown) {
+      if (controller.signal.aborted) {
+        if (!res.writableEnded && !res.destroyed) {
+          res.end();
+        }
+        return;
+      }
+
+      const message = err instanceof Error ? err.message : 'Upstream stream connection failed';
+      this.telemetry = {
+        ...this.telemetry,
+        status: 'error',
+        errorMessage: message,
+      };
+      this.emitTelemetry();
+      this.writeCorsJson(res, 502, { error: message });
+    }
+  }
+
+  private handleIcyMetadata(station: Station, rawTitle: string): void {
+    const adResult = this.adShield.evaluateMetadata(rawTitle, station.name);
+    const { artist, title } = parseRawStreamTitle(rawTitle);
+
+    const track: NowPlayingTrack = {
+      canonicalKey: buildCanonicalKey(artist, title),
+      title,
+      artist,
+      rawStreamTitle: rawTitle,
+      stationId: station.id,
+      stationName: station.name,
+      providerId: station.providerId,
+      startedAtIso: new Date().toISOString(),
+    };
+
+    if (!adResult.isAd) {
+      this.emit('metadata', track);
+    } else {
+      // Emit track metadata even during ad detection so listeners can inspect raw stream title
+      this.emit('metadata', track);
+    }
+  }
+
+  private async handleHlsProxy(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    requestUrl: URL,
+  ): Promise<void> {
+    const targetUrl = requestUrl.searchParams.get('url');
+    if (!targetUrl || !isValidUpstreamHttpUrl(targetUrl, this.allowLoopbackHls)) {
+      this.writeCorsJson(res, 400, { error: 'Invalid or disallowed HLS playlist URL' });
+      return;
+    }
+
+    const controller = new AbortController();
+    req.once('close', () => controller.abort());
+
+    try {
+      const upstream = await this.fetchImpl(targetUrl, {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'EZ2Listen/1.0',
+          Accept: 'application/vnd.apple.mpegurl, application/x-mpegURL, */*',
+        },
+        signal: controller.signal,
+      });
+
+      if (!upstream.ok) {
+        this.writeCorsJson(res, 502, { error: `HLS upstream returned ${upstream.status}` });
+        return;
+      }
+
+      const rawPlaylist = await upstream.text();
+      const baseUrl = upstream.url || targetUrl;
+      const evaluated = this.adShield.evaluateHlsPlaylist(rawPlaylist, baseUrl);
+      const rewritten = rewritePlaylistUrlsToProxy(evaluated.cleanedPlaylist, this.port);
+
+      if (this.telemetry.status === 'connecting') {
+        this.telemetry = {
+          ...this.telemetry,
+          status: 'playing',
+          errorMessage: undefined,
+        };
+        this.emitTelemetry();
+      }
+
+      res.writeHead(200, {
+        ...CORS_HEADERS,
+        'Content-Type': 'application/vnd.apple.mpegurl; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-EZ2Listen-Stripped-Segments': String(evaluated.strippedSegments),
+      });
+      res.end(req.method === 'HEAD' ? undefined : rewritten);
+    } catch (err: unknown) {
+      if (controller.signal.aborted) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'Failed to fetch HLS playlist';
+      this.writeCorsJson(res, 502, { error: message });
+    }
+  }
+
+  private async handleHlsSegment(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    requestUrl: URL,
+  ): Promise<void> {
+    const targetUrl = requestUrl.searchParams.get('url');
+    if (!targetUrl || !isValidUpstreamHttpUrl(targetUrl, this.allowLoopbackHls)) {
+      this.writeCorsJson(res, 400, { error: 'Invalid or disallowed HLS segment URL' });
+      return;
+    }
+
+    const controller = new AbortController();
+    req.once('close', () => controller.abort());
+
+    try {
+      const upstream = await this.fetchImpl(targetUrl, {
+        method: 'GET',
+        headers: { 'User-Agent': 'EZ2Listen/1.0' },
+        signal: controller.signal,
+      });
+
+      if (!upstream.ok) {
+        this.writeCorsJson(res, 502, { error: `Segment upstream returned ${upstream.status}` });
+        return;
+      }
+
+      const arrayBuffer = await upstream.arrayBuffer();
+      const segmentBuffer = Buffer.from(arrayBuffer);
+      this.ringBuffer.pushChunk(segmentBuffer);
+
+      const contentType = upstream.headers.get('content-type') || 'video/mp2t';
+      res.writeHead(200, {
+        ...CORS_HEADERS,
+        'Content-Type': contentType,
+        'Content-Length': String(segmentBuffer.length),
+        'Cache-Control': 'no-store',
+      });
+      res.end(req.method === 'HEAD' ? undefined : segmentBuffer);
+    } catch (err: unknown) {
+      if (controller.signal.aborted) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'Failed to fetch HLS segment';
+      this.writeCorsJson(res, 502, { error: message });
+    }
+  }
+
+  private handleDvrStream(res: http.ServerResponse, requestUrl: URL): void {
+    const rawOffset = requestUrl.searchParams.get('offset') ?? '30';
+    const parsedOffset = Number.parseFloat(rawOffset);
+    const offsetSeconds = Number.isFinite(parsedOffset)
+      ? Math.max(0, Math.min(300, parsedOffset))
+      : 30;
+
+    const chunks = this.ringBuffer.getDvrSlice(offsetSeconds);
+    if (chunks.length === 0) {
+      this.writeCorsJson(res, 404, { error: 'DVR buffer is empty' });
+      return;
+    }
+
+    const combined = Buffer.concat(chunks);
+    res.writeHead(200, {
+      ...CORS_HEADERS,
+      'Content-Type': this.activeContentType || 'audio/mpeg',
+      'Content-Length': String(combined.length),
+      'Cache-Control': 'no-store',
+      'X-EZ2Listen-Dvr-Offset': String(offsetSeconds),
+    });
+    res.end(combined);
+  }
+}

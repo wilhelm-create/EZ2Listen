@@ -1,0 +1,122 @@
+import React from 'react';
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { ArrowLeft, Building2, Lock, Mail, Shield } from 'lucide-react';
+import { SiteBrandFooter } from '../../components/SiteBrandFooter';
+
+export const metadata: Metadata = {
+  title: 'Privacy & Legal Notice — EZ2Listen',
+  description:
+    'Privacy policy, local-first storage details, EZ2Stay guidebook embed integration, and operator legal information for EZ2Listen.',
+};
+
+export default function PrivacyPage(): React.ReactElement {
+  return (
+    <div className="ez-mesh-bg min-h-screen text-slate-100">
+      <header className="sticky top-0 z-30 border-b border-slate-800/70 bg-slate-950/80 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3.5 sm:px-6">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 text-sm font-medium text-slate-300 transition hover:text-blue-400"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to Web Player</span>
+          </Link>
+          <nav className="flex items-center gap-4 text-sm text-slate-400">
+            <Link href="/download" className="transition hover:text-slate-100">
+              Windows 11 App
+            </Link>
+            <Link href="/broadcasters" className="transition hover:text-slate-100">
+              Broadcasters
+            </Link>
+          </nav>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:py-16">
+        <div className="ez-glass rounded-3xl p-8 sm:p-10">
+          <span className="inline-flex items-center gap-2 rounded-full border border-blue-500/30 bg-blue-500/15 px-3 py-1 text-xs font-semibold text-blue-300">
+            <Shield className="h-3.5 w-3.5" />
+            PRIVACY-FIRST ARCHITECTURE
+          </span>
+          <h1 className="mt-4 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+            Privacy Policy &amp; Operator Information
+          </h1>
+
+          <section className="mt-8 space-y-6 text-sm leading-relaxed text-slate-300">
+            <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-6">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+                <Lock className="h-4 w-4 text-blue-400" />
+                <span>Local-First Storage &amp; Zero Tracking</span>
+              </h2>
+              <p className="mt-2 text-slate-300">
+                EZ2Listen requires no user account and runs with zero third-party advertising trackers. Your liked
+                songs, pinned stations, volume level, and equalizer preferences are stored exclusively in your
+                browser&apos;s <code className="text-sky-300">localStorage</code> (or locally on disk in the Windows 11
+                desktop application).
+              </p>
+              <p className="mt-2 text-slate-400">
+                When you play a third-party radio stream, your browser connects directly to that broadcaster&apos;s
+                official HTTPS stream server. Procedural travel &amp; sleep soundscapes (Brown Noise, Pink Noise,
+                Airplane Cabin Mask, Alpine Creek &amp; Breeze, Soft Rain, Ocean Waves, Warm Fireplace, 40Hz Binaural
+                Focus) are synthesized 100% locally in your browser using the Web Audio API with zero external network
+                requests.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-6">
+              <h2 className="text-base font-semibold text-white">
+                Hospitality &amp; ez2stay.com Guidebook Embed Integration
+              </h2>
+              <p className="mt-2 text-slate-300">
+                The <code className="text-sky-300">/embed</code> player route can be embedded inside hospitality guest
+                guidebooks, including properties using{' '}
+                <a
+                  href="https://ez2stay.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-blue-400 underline decoration-blue-500/40 underline-offset-4 hover:text-blue-300"
+                >
+                  ez2stay.com
+                </a>
+                . The core platform is free to use without a credit card, and embeds never autoplay audio without an
+                explicit guest click. No personal guest data is shared between an embedding guidebook and EZ2Listen.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-blue-500/25 bg-blue-950/25 p-6">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+                <Building2 className="h-4 w-4 text-blue-400" />
+                <span>Operator Legal Identification</span>
+              </h2>
+              <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs uppercase tracking-wider text-slate-400">Legal Entity</dt>
+                  <dd className="mt-0.5 font-medium text-white">ECHIPA DE TOCILARI S.R.L.</dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wider text-slate-400">Tax ID (CUI)</dt>
+                  <dd className="mt-0.5 font-medium text-white">47591744</dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wider text-slate-400">Trade Register (Reg. Com.)</dt>
+                  <dd className="mt-0.5 font-medium text-white">J40/2298/2023</dd>
+                </div>
+                <div>
+                  <dt className="text-xs uppercase tracking-wider text-slate-400">Contact Email</dt>
+                  <dd className="mt-0.5 font-medium text-blue-300">
+                    <a href="mailto:contact@ez2listen.com" className="inline-flex items-center gap-1.5 hover:underline">
+                      <Mail className="h-3.5 w-3.5" />
+                      <span>contact@ez2listen.com</span>
+                    </a>
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </section>
+        </div>
+      </main>
+      <SiteBrandFooter />
+    </div>
+  );
+}

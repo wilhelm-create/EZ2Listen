@@ -1,0 +1,259 @@
+import { NextResponse } from 'next/server';
+import {
+  EMBED_PRESET_META,
+  fetchRadioBrowserStations,
+  fetchSomaFmStations,
+  getCuratedZeroAdStations,
+  getRadioParadiseStations,
+  getRomaniaFallbackStations,
+  getSomaFmFallbackStations,
+  getSoundscapeStations,
+  type EmbedPreset,
+  type ProviderId,
+  type Station,
+} from '@ez2listen/core';
+
+const VALID_PRESETS: ReadonlySet<EmbedPreset> = new Set<EmbedPreset>([
+  'sleep',
+  'chill',
+  'jazz',
+  'classical',
+  'lobby-safe',
+]);
+
+const VALID_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>([
+  'radioparadise',
+  'motherearth',
+  'jbradio2',
+  'kexp',
+  'wqxr',
+  'dublab',
+  'somafm',
+  'fip',
+  'swiss',
+  'nts',
+  'nightride',
+  'radiobrowser',
+  'soundscape',
+  'custom',
+]);
+
+const PRESET_TAG_HINTS: Record<EmbedPreset, readonly string[]> = {
+  sleep: ['sleep', 'ambient', 'drone', 'rain', 'ocean', 'calm', 'space', 'noise'],
+  chill: ['chill', 'mellow', 'downtempo', 'lounge', 'lofi', 'lo-fi', 'cozy', 'groove', 'vaporwave'],
+  jazz: ['jazz', 'soul', 'swing', 'bossa'],
+  classical: ['classical', 'classic', 'orchestra', 'piano', 'baroque', 'symphony'],
+  'lobby-safe': ['lobby-safe', 'procedural'],
+};
+
+function dedupeStationsById(stations: readonly Station[]): Station[] {
+  const seen = new Set<string>();
+  const result: Station[] = [];
+  for (const station of stations) {
+    if (!seen.has(station.id)) {
+      seen.add(station.id);
+      result.push(station);
+    }
+  }
+  return result;
+}
+
+function matchesSearchQuery(station: Station, queryLower: string): boolean {
+  if (station.name.toLowerCase().includes(queryLower)) return true;
+  if (station.description?.toLowerCase().includes(queryLower)) return true;
+  if (station.brandName?.toLowerCase().includes(queryLower)) return true;
+  if (station.providerId.toLowerCase().includes(queryLower)) return true;
+  if (station.tags.some((tag) => tag.toLowerCase().includes(queryLower))) return true;
+  if (station.moods?.some((mood) => mood.toLowerCase().includes(queryLower))) return true;
+  return false;
+}
+
+function applyPresetFilter(stations: readonly Station[], preset: EmbedPreset): Station[] {
+  if (preset === 'lobby-safe') {
+    return stations.filter((station) => station.lobbySafe === true);
+  }
+
+  const meta = EMBED_PRESET_META[preset];
+  const preferredOrder = new Map<string, number>();
+  meta.preferredStationIds.forEach((id, idx) => {
+    preferredOrder.set(id, idx);
+  });
+
+  const hints = PRESET_TAG_HINTS[preset];
+  const matched = stations.filter((station) => {
+    if (preferredOrder.has(station.id)) return true;
+    const haystack = [
+      station.name,
+      station.description ?? '',
+      ...station.tags,
+      ...(station.moods ?? []),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return hints.some((hint) => haystack.includes(hint));
+  });
+
+  return matched.sort((a, b) => {
+    const aOrder = preferredOrder.get(a.id);
+    const bOrder = preferredOrder.get(b.id);
+    if (aOrder !== undefined && bOrder !== undefined) return aOrder - bOrder;
+    if (aOrder !== undefined) return -1;
+    if (bOrder !== undefined) return 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+export async function GET(request: Request): Promise<NextResponse> {
+  const url = new URL(request.url);
+  const providerRaw = url.searchParams.get('provider')?.trim() ?? '';
+  const presetRaw = url.searchParams.get('preset')?.trim() ?? '';
+  const countryRaw = url.searchParams.get('country')?.trim().toUpperCase() ?? '';
+  const queryRaw = url.searchParams.get('q')?.trim() ?? '';
+  const strictParam = url.searchParams.get('strictAdFree');
+  const strictAdFree = strictParam !== '0';
+
+  const preset: EmbedPreset | null = VALID_PRESETS.has(presetRaw as EmbedPreset)
+    ? (presetRaw as EmbedPreset)
+    : null;
+
+  const requestedProviders = providerRaw
+    ? providerRaw
+        .split(',')
+        .map((p) => p.trim() as ProviderId)
+        .filter((p) => VALID_PROVIDERS.has(p))
+    : [];
+
+  // Fast-path & strict guarantee for lobby-safe: ONLY royalty-free procedural Soundscapes
+  if (preset === 'lobby-safe') {
+    let lobbyStations = getSoundscapeStations().filter((s) => s.lobbySafe === true);
+    if (queryRaw) {
+      const qLower = queryRaw.toLowerCase();
+      lobbyStations = lobbyStations.filter((s) => matchesSearchQuery(s, qLower));
+    }
+    return NextResponse.json(
+      {
+        stations: lobbyStations,
+        count: lobbyStations.length,
+        preset,
+        strictAdFree,
+      },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+        },
+      },
+    );
+  }
+
+  const wantsProvider = (id: ProviderId): boolean =>
+    requestedProviders.length === 0 || requestedProviders.includes(id);
+
+  const shouldIncludeRadioBrowser =
+    Boolean(countryRaw) ||
+    requestedProviders.includes('radiobrowser') ||
+    (!strictAdFree && Boolean(queryRaw));
+
+  const wantsSomaFm = wantsProvider('somafm') && !countryRaw;
+
+  const [somaStations, radioBrowserStations] = await Promise.all([
+    wantsSomaFm
+      ? fetchSomaFmStations().catch(() => getSomaFmFallbackStations())
+      : Promise.resolve<Station[]>([]),
+    shouldIncludeRadioBrowser
+      ? fetchRadioBrowserStations({
+          countryCode: countryRaw || undefined,
+          search: queryRaw || undefined,
+          strictAdFree,
+          limit: 40,
+        })
+          .then((list) => {
+            if (list.length > 0) return list;
+            return countryRaw === 'RO' || requestedProviders.includes('radiobrowser')
+              ? getRomaniaFallbackStations()
+              : [];
+          })
+          .catch(() =>
+            countryRaw === 'RO' || requestedProviders.includes('radiobrowser')
+              ? getRomaniaFallbackStations()
+              : [],
+          )
+      : Promise.resolve<Station[]>([]),
+  ]);
+
+  const combined: Station[] = [];
+
+  if (!countryRaw) {
+    if (wantsProvider('soundscape')) {
+      combined.push(...getSoundscapeStations());
+    }
+    if (wantsProvider('radioparadise')) {
+      combined.push(...getRadioParadiseStations());
+    }
+    if (wantsSomaFm) {
+      combined.push(...(somaStations.length > 0 ? somaStations : getSomaFmFallbackStations()));
+    }
+    const curatedZeroAd = getCuratedZeroAdStations().filter((s) => wantsProvider(s.providerId));
+    combined.push(...curatedZeroAd);
+  }
+
+  if (shouldIncludeRadioBrowser) {
+    combined.push(...radioBrowserStations);
+  }
+
+  let stations = dedupeStationsById(combined);
+
+  if (requestedProviders.length > 0) {
+    const allowed = new Set<ProviderId>(requestedProviders);
+    stations = stations.filter((station) => allowed.has(station.providerId));
+  }
+
+  if (countryRaw) {
+    stations = stations.filter(
+      (station) =>
+        station.countryCode?.toUpperCase() === countryRaw ||
+        station.providerId === 'radiobrowser',
+    );
+  }
+
+  if (strictAdFree) {
+    const allowCuratedProtected =
+      Boolean(countryRaw) || requestedProviders.includes('radiobrowser');
+    stations = stations.filter((station) => {
+      if (
+        station.adFreeTier === 'verified_zero_ads' ||
+        station.adFreeTier === 'royalty_free_safe'
+      ) {
+        return true;
+      }
+      if (allowCuratedProtected && station.adFreeTier === 'curated_protected') {
+        return true;
+      }
+      return false;
+    });
+  }
+
+  if (preset) {
+    stations = applyPresetFilter(stations, preset);
+  }
+
+  if (queryRaw) {
+    const qLower = queryRaw.toLowerCase();
+    stations = stations.filter((station) => matchesSearchQuery(station, qLower));
+  }
+
+  return NextResponse.json(
+    {
+      stations,
+      count: stations.length,
+      preset,
+      strictAdFree,
+    },
+    {
+      status: 200,
+      headers: {
+        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+      },
+    },
+  );
+}

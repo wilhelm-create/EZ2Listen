@@ -1,0 +1,290 @@
+import { classifyAdFreeTier } from '../ad-classifier';
+import type { AudioCodec, Station, StreamProtocol } from '../types';
+
+const RADIO_BROWSER_MIRRORS: readonly string[] = [
+  'https://de1.api.radio-browser.info',
+  'https://nl1.api.radio-browser.info',
+  'https://at1.api.radio-browser.info',
+];
+
+const ROMANIA_FALLBACK_STATIONS: readonly Station[] = [
+  {
+    id: 'radiobrowser:ro-cultural',
+    providerId: 'radiobrowser',
+    remoteId: 'ro-cultural',
+    slug: 'radio-romania-cultural',
+    name: 'Radio România Cultural',
+    brandName: 'Societatea Română de Radiodifuziune',
+    description: 'Post public cultural din România — muzică clasică, jazz, teatru radiofonic și cultură.',
+    countryCode: 'RO',
+    adFreeTier: 'curated_protected',
+    tags: ['romania', 'cultural', 'public radio', 'classical', 'jazz'],
+    accentPrimary: '#2563EB',
+    accentSecondary: '#1E3A8A',
+    externalWebUrl: 'https://www.radioromaniacultural.ro',
+    streams: [
+      {
+        url: 'https://stream4.srr.ro:8443/romania-cultural',
+        protocol: 'icecast',
+        codec: 'MP3',
+        bitrateKbps: 128,
+        label: 'MP3 128 kbps',
+      },
+    ],
+  },
+  {
+    id: 'radiobrowser:ro-muzical',
+    providerId: 'radiobrowser',
+    remoteId: 'ro-muzical',
+    slug: 'radio-romania-muzical',
+    name: 'Radio România Muzical',
+    brandName: 'Societatea Română de Radiodifuziune',
+    description: 'Singurul post românesc dedicat exclusiv muzicii clasice și de jazz.',
+    countryCode: 'RO',
+    adFreeTier: 'curated_protected',
+    tags: ['romania', 'classical', 'jazz', 'public radio', 'cultural'],
+    accentPrimary: '#4F46E5',
+    accentSecondary: '#1E1B4B',
+    externalWebUrl: 'https://www.romania-muzical.ro',
+    streams: [
+      {
+        url: 'https://stream4.srr.ro:8443/romania-muzical',
+        protocol: 'icecast',
+        codec: 'MP3',
+        bitrateKbps: 128,
+        label: 'MP3 128 kbps',
+      },
+    ],
+  },
+  {
+    id: 'radiobrowser:ro-actualitati',
+    providerId: 'radiobrowser',
+    remoteId: 'ro-actualitati',
+    slug: 'radio-romania-actualitati',
+    name: 'Radio România Actualități',
+    brandName: 'Societatea Română de Radiodifuziune',
+    description: 'Post public național de știri, dezbateri și muzică din România.',
+    countryCode: 'RO',
+    adFreeTier: 'curated_protected',
+    tags: ['romania', 'news', 'public radio', 'talk'],
+    accentPrimary: '#0EA5E9',
+    accentSecondary: '#0C4A6E',
+    externalWebUrl: 'https://www.romania-actualitati.ro',
+    streams: [
+      {
+        url: 'https://stream4.srr.ro:8443/romania-actualitati',
+        protocol: 'icecast',
+        codec: 'MP3',
+        bitrateKbps: 128,
+        label: 'MP3 128 kbps',
+      },
+    ],
+  },
+  {
+    id: 'radiobrowser:ro-guerrilla',
+    providerId: 'radiobrowser',
+    remoteId: 'ro-guerrilla',
+    slug: 'radio-guerrilla',
+    name: 'Radio Guerrilla',
+    brandName: 'Radio Guerrilla',
+    description: 'Alternative, indie, rock și emisiuni culturale din București (post comercial — protejat de Ad-Shield).',
+    countryCode: 'RO',
+    adFreeTier: 'unverified_commercial',
+    tags: ['romania', 'alternative', 'indie', 'rock', 'commercial'],
+    accentPrimary: '#6366F1',
+    accentSecondary: '#0F172A',
+    externalWebUrl: 'https://www.guerrillaradio.ro',
+    streams: [
+      {
+        url: 'https://live.guerrillaradio.ro:8443/guerrilla.aac',
+        protocol: 'icecast',
+        codec: 'AAC',
+        bitrateKbps: 128,
+        label: 'AAC 128 kbps',
+      },
+    ],
+  },
+  {
+    id: 'radiobrowser:ro-tananana',
+    providerId: 'radiobrowser',
+    remoteId: 'ro-tananana',
+    slug: 'tananana',
+    name: 'Tananana',
+    brandName: 'Tananana',
+    description: 'Indie, alternative și muzică bună din România.',
+    countryCode: 'RO',
+    adFreeTier: 'unverified_commercial',
+    tags: ['romania', 'indie', 'alternative', 'rock'],
+    accentPrimary: '#06B6D4',
+    accentSecondary: '#164E63',
+    externalWebUrl: 'https://tananana.ro',
+    streams: [
+      {
+        url: 'https://live.tananana.ro:8443/stream.mp3',
+        protocol: 'icecast',
+        codec: 'MP3',
+        bitrateKbps: 128,
+        label: 'MP3 128 kbps',
+      },
+    ],
+  },
+] as const;
+
+export function getRomaniaFallbackStations(): Station[] {
+  return ROMANIA_FALLBACK_STATIONS.map((station) => ({
+    ...station,
+    tags: [...station.tags],
+    streams: [...station.streams],
+  }));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function readString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function readPositiveNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return Math.trunc(value);
+  }
+  return undefined;
+}
+
+function normalizeCodec(rawCodec: string | undefined): AudioCodec {
+  const upper = (rawCodec ?? '').toUpperCase();
+  if (upper.includes('FLAC')) return 'FLAC';
+  if (upper.includes('AAC')) return 'AAC';
+  if (upper.includes('MP3')) return 'MP3';
+  if (upper.includes('OGG') || upper.includes('OPUS') || upper.includes('VORBIS')) return 'OGG';
+  return 'UNKNOWN';
+}
+
+function inferProtocol(url: string, hlsFlag: unknown): StreamProtocol {
+  if (hlsFlag === 1 || hlsFlag === true || url.toLowerCase().includes('.m3u8')) {
+    return 'hls';
+  }
+  return 'icecast';
+}
+
+export async function fetchRadioBrowserStations(
+  options?: {
+    countryCode?: string;
+    tag?: string;
+    search?: string;
+    limit?: number;
+    strictAdFree?: boolean;
+  },
+  fetchImpl: typeof fetch = fetch,
+): Promise<Station[]> {
+  const params = new URLSearchParams({
+    hidebroken: 'true',
+    order: 'clickcount',
+    reverse: 'true',
+    limit: String(Math.max(1, Math.min(options?.limit ?? 30, 100))),
+  });
+
+  if (options?.countryCode) {
+    params.set('countrycode', options.countryCode.trim().toUpperCase());
+  }
+  if (options?.tag) {
+    params.set('tag', options.tag.trim().toLowerCase());
+  }
+  if (options?.search) {
+    params.set('name', options.search.trim());
+  }
+
+  for (const mirror of RADIO_BROWSER_MIRRORS) {
+    try {
+      const url = `${mirror}/json/stations/search?${params.toString()}`;
+      const response = await fetchImpl(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'EZ2Listen/1.0',
+        },
+      });
+
+      if (!response.ok) {
+        continue;
+      }
+
+      const payload: unknown = await response.json();
+      if (!Array.isArray(payload)) {
+        continue;
+      }
+
+      const stations: Station[] = [];
+      for (const item of payload) {
+        if (!isRecord(item)) {
+          continue;
+        }
+        const uuid = readString(item.stationuuid);
+        const name = readString(item.name);
+        const streamUrl = readString(item.url_resolved) ?? readString(item.url);
+        if (!uuid || !name || !streamUrl || !streamUrl.startsWith('https://')) {
+          continue;
+        }
+
+        const rawTags = readString(item.tags) ?? '';
+        const tags = rawTags
+          .split(',')
+          .map((t) => t.trim().toLowerCase())
+          .filter(Boolean);
+
+        const adFreeTier = classifyAdFreeTier({
+          providerId: 'radiobrowser',
+          name,
+          tags,
+          url: streamUrl,
+        });
+
+        if (options?.strictAdFree && adFreeTier === 'unverified_commercial') {
+          continue;
+        }
+
+        const favicon = readString(item.favicon);
+        const homepage = readString(item.homepage);
+        const countryCode = readString(item.countrycode)?.toUpperCase();
+        const bitrateKbps = readPositiveNumber(item.bitrate);
+        const codec = normalizeCodec(readString(item.codec));
+        const protocol = inferProtocol(streamUrl, item.hls);
+
+        stations.push({
+          id: `radiobrowser:${uuid}`,
+          providerId: 'radiobrowser',
+          remoteId: uuid,
+          name,
+          countryCode,
+          adFreeTier,
+          tags,
+          ...(favicon && favicon.startsWith('https://') ? { artworkUrl: favicon } : {}),
+          ...(homepage && homepage.startsWith('https://') ? { externalWebUrl: homepage } : {}),
+          streams: [
+            {
+              url: streamUrl,
+              protocol,
+              codec,
+              ...(bitrateKbps !== undefined ? { bitrateKbps } : {}),
+              label: bitrateKbps ? `${codec} ${bitrateKbps} kbps` : codec,
+            },
+          ],
+        });
+      }
+
+      return stations;
+    } catch {
+      // Try next Radio Browser mirror.
+    }
+  }
+
+  if (options?.countryCode?.trim().toUpperCase() === 'RO') {
+    const fallback = getRomaniaFallbackStations();
+    return options.strictAdFree
+      ? fallback.filter((s) => s.adFreeTier !== 'unverified_commercial')
+      : fallback;
+  }
+
+  return [];
+}

@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+:root {
+  --accent-primary: #3b82f6;
+  --accent-secondary: #60a5fa;
+  --accent-deep: #1e3a8a;
+  --mica-bg: #070b14;
+  --mica-surface: rgba(15, 23, 42, 0.72);
+  --mica-surface-elevated: rgba(24, 34, 58, 0.82);
+  --mica-border: rgba(148, 163, 184, 0.16);
+  --mica-border-strong: rgba(96, 165, 250, 0.34);
+  --ink-primary: #f1f5f9;
+  --ink-secondary: #94a3b8;
+  --ink-muted: #64748b;
+  --danger-accent: #f43f5e;
+}
+
+[data-theme="light"] {
+  --mica-bg: #eef2ff;
+  --mica-surface: rgba(255, 255, 255, 0.78);
+  --mica-surface-elevated: rgba(255, 255, 255, 0.92);
+  --mica-border: rgba(15, 23, 42, 0.1);
+  --mica-border-strong: rgba(59, 130, 246, 0.35);
+  --ink-primary: #0f172a;
+  --ink-secondary: #334155;
+  --ink-muted: #64748b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--mica-bg);
+  color: var(--ink-primary);
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  user-select: none;
+}
+
+/* Windows 11 Mica / Fluent dynamic tint backdrop */
+.mica-backdrop {
+  background:
+    radial-gradient(
+      900px 620px at 14% 8%,
+      color-mix(in srgb, var(--accent-primary) 20%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      760px 540px at 88% 92%,
+      color-mix(in srgb, var(--accent-secondary) 16%, transparent),
+      transparent 68%
+    ),
+    var(--mica-bg);
+}
+
+.mica-panel {
+  background: var(--mica-surface);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid var(--mica-border);
+}
+
+.mica-panel-elevated {
+  background: var(--mica-surface-elevated);
+  backdrop-filter: blur(32px) saturate(160%);
+  -webkit-backdrop-filter: blur(32px) saturate(160%);
+  border: 1px solid var(--mica-border-strong);
+  box-shadow: 0 20px 50px rgba(2, 6, 23, 0.55);
+}
+
+.mica-pill {
+  background: color-mix(in srgb, var(--accent-primary) 14%, rgba(15, 23, 42, 0.55));
+  border: 1px solid color-mix(in srgb, var(--accent-secondary) 32%, transparent);
+  color: var(--ink-primary);
+}
+
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+.titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(96, 165, 250, 0.45);
+}
+
+input[type="range"] {
+  accent-color: var(--accent-primary);
+}

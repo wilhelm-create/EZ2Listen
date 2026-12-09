@@ -1,0 +1,24 @@
+{
+  "name": "ez2listen-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/core",
+    "apps/web",
+    "apps/desktop"
+  ],
+  "scripts": {
+    "typecheck": "node scripts/run-all.mjs typecheck",
+    "test": "node scripts/run-all.mjs test",
+    "build:web": "npm run build --workspace=apps/web",
+    "build:desktop": "npm run build --workspace=apps/desktop",
+    "build:win": "npm run build:win --workspace=apps/desktop",
+    "test:e2e": "npx playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}

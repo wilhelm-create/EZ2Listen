@@ -1,0 +1,563 @@
+import Hls from 'hls.js';
+import {
+  EQ_BAND_FREQUENCIES,
+  SoundscapeGenerator,
+  type EqPreset,
+  type SoundscapeId,
+  type Station,
+  type StreamEndpoint,
+} from '@ez2listen/core';
+
+export interface DesktopAudioEngineState {
+  isPlaying: boolean;
+  isBuffering: boolean;
+  adBridgeActive: boolean;
+  adBridgeReason?: string;
+  previewPlayingUrl: string | null;
+  volume: number;
+  muted: boolean;
+  outputDeviceId: string;
+}
+
+type StateListener = (state: DesktopAudioEngineState) => void;
+
+const BRIDGE_CROSSFADE_SECONDS = 1.2;
+
+export class DesktopAudioEngine {
+  private audioCtx: AudioContext | null = null;
+  private audioEl: HTMLAudioElement | null = null;
+  private previewEl: HTMLAudioElement | null = null;
+  private sourceNode: MediaElementAudioSourceNode | null = null;
+  private streamGain: GainNode | null = null;
+  private bridgeGain: GainNode | null = null;
+  private masterGain: GainNode | null = null;
+  private sleepGain: GainNode | null = null;
+  private preampGain: GainNode | null = null;
+  private eqFilters: BiquadFilterNode[] = [];
+  private compressor: DynamicsCompressorNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private frequencyBuffer: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(64));
+
+  private hls: Hls | null = null;
+  private soundscape = new SoundscapeGenerator();
+  private bridgeSoundscape = new SoundscapeGenerator();
+
+  private activeStation: Station | null = null;
+  private activeSourceUrl: string | null = null;
+  private isProceduralActive = false;
+  private smartLoudnessEnabled = true;
+
+  private state: DesktopAudioEngineState = {
+    isPlaying: false,
+    isBuffering: false,
+    adBridgeActive: false,
+    previewPlayingUrl: null,
+    volume: 0.85,
+    muted: false,
+    outputDeviceId: 'default',
+  };
+
+  private listeners = new Set<StateListener>();
+
+  subscribe(listener: StateListener): () => void {
+    this.listeners.add(listener);
+    listener({ ...this.state });
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  getState(): DesktopAudioEngineState {
+    return { ...this.state };
+  }
+
+  private emitState(): void {
+    const snapshot = { ...this.state };
+    for (const listener of this.listeners) {
+      listener(snapshot);
+    }
+  }
+
+  private ensureAudioGraph(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+
+    if (!this.audioCtx) {
+      const AudioCtxCtor =
+        window.AudioContext ??
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtxCtor) return null;
+      this.audioCtx = new AudioCtxCtor();
+    }
+
+    if (this.audioCtx.state === 'suspended') {
+      void this.audioCtx.resume().catch(() => {});
+    }
+
+    if (!this.audioEl) {
+      const el = document.createElement('audio');
+      // Local 127.0.0.1 stream proxy always serves Access-Control-Allow-Origin: *
+      el.crossOrigin = 'anonymous';
+      el.preload = 'none';
+      el.addEventListener('playing', () => {
+        this.state.isPlaying = true;
+        this.state.isBuffering = false;
+        this.emitState();
+      });
+      el.addEventListener('waiting', () => {
+        this.state.isBuffering = true;
+        this.emitState();
+      });
+      el.addEventListener('pause', () => {
+        if (!this.isProceduralActive && !this.state.adBridgeActive) {
+          this.state.isPlaying = false;
+          this.state.isBuffering = false;
+          this.emitState();
+        }
+      });
+      el.addEventListener('error', () => {
+        this.state.isBuffering = false;
+        this.emitState();
+      });
+      this.audioEl = el;
+    }
+
+    if (!this.masterGain && this.audioCtx) {
+      const ctx = this.audioCtx;
+      this.streamGain = ctx.createGain();
+      this.bridgeGain = ctx.createGain();
+      this.bridgeGain.gain.value = 0;
+
+      this.preampGain = ctx.createGain();
+      this.eqFilters = EQ_BAND_FREQUENCIES.map((freq, idx) => {
+        const filter = ctx.createBiquadFilter();
+        filter.frequency.value = freq;
+        if (idx === 0) {
+          filter.type = 'lowshelf';
+        } else if (idx === EQ_BAND_FREQUENCIES.length - 1) {
+          filter.type = 'highshelf';
+        } else {
+          filter.type = 'peaking';
+          filter.Q.value = 1.4;
+        }
+        filter.gain.value = 0;
+        return filter;
+      });
+
+      this.compressor = ctx.createDynamicsCompressor();
+      this.applyCompressorProfile(this.smartLoudnessEnabled);
+
+      this.sleepGain = ctx.createGain();
+      this.sleepGain.gain.value = 1;
+
+      this.masterGain = ctx.createGain();
+      this.masterGain.gain.value = this.state.muted ? 0 : this.state.volume;
+
+      this.analyser = ctx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = 0.78;
+      this.frequencyBuffer = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+
+      // Chain: (streamGain + bridgeGain) -> preamp -> 10-band EQ -> compressor -> sleepGain -> masterGain -> analyser -> destination
+      this.streamGain.connect(this.preampGain);
+      this.bridgeGain.connect(this.preampGain);
+
+      let head: AudioNode = this.preampGain;
+      for (const filter of this.eqFilters) {
+        head.connect(filter);
+        head = filter;
+      }
+      head.connect(this.compressor);
+      this.compressor.connect(this.sleepGain);
+      this.sleepGain.connect(this.masterGain);
+      this.masterGain.connect(this.analyser);
+      this.analyser.connect(ctx.destination);
+
+      if (this.audioEl && !this.sourceNode) {
+        this.sourceNode = ctx.createMediaElementSource(this.audioEl);
+        this.sourceNode.connect(this.streamGain);
+      }
+    }
+
+    return this.audioCtx;
+  }
+
+  private applyCompressorProfile(enabled: boolean): void {
+    if (!this.compressor || !this.audioCtx) return;
+    const now = this.audioCtx.currentTime;
+    if (enabled) {
+      this.compressor.threshold.setValueAtTime(-18, now);
+      this.compressor.knee.setValueAtTime(18, now);
+      this.compressor.ratio.setValueAtTime(4, now);
+      this.compressor.attack.setValueAtTime(0.005, now);
+      this.compressor.release.setValueAtTime(0.18, now);
+    } else {
+      this.compressor.threshold.setValueAtTime(0, now);
+      this.compressor.knee.setValueAtTime(0, now);
+      this.compressor.ratio.setValueAtTime(1, now);
+    }
+  }
+
+  private destroyHls(): void {
+    if (this.hls) {
+      this.hls.destroy();
+      this.hls = null;
+    }
+  }
+
+  async playStation(
+    station: Station,
+    options?: {
+      localProxyUrl?: string;
+      hlsProxyBaseUrl?: string;
+      endpoint?: StreamEndpoint;
+    }
+  ): Promise<void> {
+    this.stopPreview();
+    this.restoreFromBridge();
+
+    const ctx = this.ensureAudioGraph();
+    this.activeStation = station;
+
+    const primaryEndpoint = options?.endpoint ?? station.streams[0];
+    if (!primaryEndpoint) return;
+
+    // Procedural Soundscape (0 MB network, 100% Web Audio)
+    if (primaryEndpoint.protocol === 'procedural' || station.providerId === 'soundscape') {
+      this.destroyHls();
+      if (this.audioEl) {
+        this.audioEl.pause();
+        this.audioEl.removeAttribute('src');
+        this.audioEl.load();
+      }
+      const soundscapeId = this.extractSoundscapeId(station, primaryEndpoint.url);
+      if (ctx && this.streamGain) {
+        this.soundscape.start(soundscapeId, ctx, this.streamGain);
+      }
+      this.isProceduralActive = true;
+      this.activeSourceUrl = primaryEndpoint.url;
+      this.state.isPlaying = true;
+      this.state.isBuffering = false;
+      this.emitState();
+      return;
+    }
+
+    // Live network stream (routed via 127.0.0.1 proxy when available)
+    this.soundscape.stop();
+    this.isProceduralActive = false;
+
+    const el = this.audioEl;
+    if (!el) return;
+
+    const playbackUrl =
+      primaryEndpoint.protocol === 'hls'
+        ? options?.hlsProxyBaseUrl || options?.localProxyUrl || primaryEndpoint.url
+        : options?.localProxyUrl || primaryEndpoint.url;
+
+    this.activeSourceUrl = playbackUrl;
+    this.state.isBuffering = true;
+    this.emitState();
+
+    this.destroyHls();
+
+    const isLocalProxy =
+      playbackUrl.startsWith('http://127.0.0.1:') || playbackUrl.startsWith('http://localhost:');
+    el.crossOrigin = isLocalProxy ? 'anonymous' : null;
+
+    if (primaryEndpoint.protocol === 'hls' && Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: true,
+      });
+      this.hls = hls;
+      hls.loadSource(playbackUrl);
+      hls.attachMedia(el);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        void el.play().catch(() => {});
+      });
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (data.fatal) {
+          this.state.isBuffering = false;
+          this.emitState();
+        }
+      });
+    } else {
+      el.src = playbackUrl;
+      el.load();
+      await el.play().catch(() => {
+        this.state.isBuffering = false;
+        this.emitState();
+      });
+    }
+  }
+
+  pause(): void {
+    if (this.isProceduralActive) {
+      this.soundscape.stop();
+    }
+    if (this.audioEl && !this.audioEl.paused) {
+      this.audioEl.pause();
+    }
+    this.bridgeSoundscape.stop();
+    this.state.isPlaying = false;
+    this.state.isBuffering = false;
+    this.emitState();
+  }
+
+  async resume(): Promise<void> {
+    const ctx = this.ensureAudioGraph();
+    if (this.isProceduralActive && this.activeStation && ctx && this.streamGain) {
+      const id = this.extractSoundscapeId(this.activeStation, this.activeSourceUrl ?? '');
+      this.soundscape.start(id, ctx, this.streamGain);
+      this.state.isPlaying = true;
+      this.emitState();
+      return;
+    }
+
+    if (this.audioEl && this.activeSourceUrl) {
+      await this.audioEl.play().catch(() => {});
+      this.state.isPlaying = true;
+      this.emitState();
+    }
+  }
+
+  stop(): void {
+    this.destroyHls();
+    this.soundscape.stop();
+    this.bridgeSoundscape.stop();
+    this.isProceduralActive = false;
+    if (this.audioEl) {
+      this.audioEl.pause();
+      this.audioEl.removeAttribute('src');
+      this.audioEl.load();
+    }
+    this.state.isPlaying = false;
+    this.state.isBuffering = false;
+    this.state.adBridgeActive = false;
+    this.state.adBridgeReason = undefined;
+    this.emitState();
+  }
+
+  /**
+   * Dual-Tuner Ad-Free Bridge: 1.2s smooth crossfade from the commercial break
+   * into procedural Brown Noise (or fallback soundscape).
+   */
+  triggerAdBridge(reason: string, fallbackSoundscape: SoundscapeId = 'brown-noise'): void {
+    const ctx = this.ensureAudioGraph();
+    if (!ctx || !this.streamGain || !this.bridgeGain) {
+      this.state.adBridgeActive = true;
+      this.state.adBridgeReason = reason;
+      this.emitState();
+      return;
+    }
+
+    const now = ctx.currentTime;
+    this.bridgeSoundscape.start(fallbackSoundscape, ctx, this.bridgeGain);
+
+    this.streamGain.gain.cancelScheduledValues(now);
+    this.streamGain.gain.setValueAtTime(this.streamGain.gain.value, now);
+    this.streamGain.gain.linearRampToValueAtTime(0, now + BRIDGE_CROSSFADE_SECONDS);
+
+    this.bridgeGain.gain.cancelScheduledValues(now);
+    this.bridgeGain.gain.setValueAtTime(this.bridgeGain.gain.value, now);
+    this.bridgeGain.gain.linearRampToValueAtTime(1, now + BRIDGE_CROSSFADE_SECONDS);
+
+    this.state.adBridgeActive = true;
+    this.state.adBridgeReason = reason;
+    this.emitState();
+  }
+
+  restoreFromBridge(): void {
+    if (!this.state.adBridgeActive) return;
+    const ctx = this.audioCtx;
+    if (ctx && this.streamGain && this.bridgeGain) {
+      const now = ctx.currentTime;
+      this.streamGain.gain.cancelScheduledValues(now);
+      this.streamGain.gain.setValueAtTime(this.streamGain.gain.value, now);
+      this.streamGain.gain.linearRampToValueAtTime(1, now + BRIDGE_CROSSFADE_SECONDS);
+
+      this.bridgeGain.gain.cancelScheduledValues(now);
+      this.bridgeGain.gain.setValueAtTime(this.bridgeGain.gain.value, now);
+      this.bridgeGain.gain.linearRampToValueAtTime(0, now + BRIDGE_CROSSFADE_SECONDS);
+
+      setTimeout(() => {
+        if (!this.state.adBridgeActive) {
+          this.bridgeSoundscape.stop();
+        }
+      }, Math.round(BRIDGE_CROSSFADE_SECONDS * 1000) + 120);
+    } else {
+      this.bridgeSoundscape.stop();
+    }
+
+    this.state.adBridgeActive = false;
+    this.state.adBridgeReason = undefined;
+    this.emitState();
+  }
+
+  applyEqPreset(preset: EqPreset): void {
+    this.ensureAudioGraph();
+    if (this.preampGain && this.audioCtx) {
+      const linearPreamp = Math.pow(10, preset.preampDb / 20);
+      this.preampGain.gain.setTargetAtTime(linearPreamp, this.audioCtx.currentTime, 0.03);
+    }
+    for (const band of preset.bands) {
+      this.setEqBandGain(band.frequencyHz, band.gainDb);
+    }
+  }
+
+  setEqBandGain(frequencyHz: number, gainDb: number): void {
+    const idx = EQ_BAND_FREQUENCIES.findIndex((f) => f === frequencyHz);
+    if (idx === -1) return;
+    const filter = this.eqFilters[idx];
+    if (filter && this.audioCtx) {
+      const clamped = Math.max(-12, Math.min(12, gainDb));
+      filter.gain.setTargetAtTime(clamped, this.audioCtx.currentTime, 0.03);
+    }
+  }
+
+  setSmartLoudness(enabled: boolean): void {
+    this.smartLoudnessEnabled = enabled;
+    this.applyCompressorProfile(enabled);
+  }
+
+  setVolume(volume: number): void {
+    const clamped = Math.max(0, Math.min(1, volume));
+    this.state.volume = clamped;
+    if (clamped > 0 && this.state.muted) {
+      this.state.muted = false;
+    }
+    if (this.masterGain && this.audioCtx) {
+      this.masterGain.gain.setTargetAtTime(
+        this.state.muted ? 0 : this.state.volume,
+        this.audioCtx.currentTime,
+        0.02
+      );
+    }
+    if (this.previewEl) {
+      this.previewEl.volume = this.state.muted ? 0 : this.state.volume;
+    }
+    this.emitState();
+  }
+
+  setMuted(muted: boolean): void {
+    this.state.muted = muted;
+    if (this.masterGain && this.audioCtx) {
+      this.masterGain.gain.setTargetAtTime(
+        muted ? 0 : this.state.volume,
+        this.audioCtx.currentTime,
+        0.02
+      );
+    }
+    if (this.previewEl) {
+      this.previewEl.volume = muted ? 0 : this.state.volume;
+    }
+    this.emitState();
+  }
+
+  setSleepGainMultiplier(multiplier: number): void {
+    const clamped = Math.max(0, Math.min(1, multiplier));
+    if (this.sleepGain && this.audioCtx) {
+      this.sleepGain.gain.setTargetAtTime(clamped, this.audioCtx.currentTime, 0.08);
+    }
+  }
+
+  async setOutputDevice(deviceId: string): Promise<boolean> {
+    this.state.outputDeviceId = deviceId;
+    this.emitState();
+
+    const targets: Array<HTMLAudioElement | null> = [this.audioEl, this.previewEl];
+    let applied = false;
+    for (const el of targets) {
+      if (el && typeof el.setSinkId === 'function') {
+        try {
+          await el.setSinkId(deviceId);
+          applied = true;
+        } catch {
+          // Device may no longer be connected or permission denied
+        }
+      }
+    }
+    return applied;
+  }
+
+  getFrequencyData(): Uint8Array {
+    if (!this.analyser) {
+      this.frequencyBuffer.fill(0);
+      return this.frequencyBuffer;
+    }
+    this.analyser.getByteFrequencyData(this.frequencyBuffer);
+    return this.frequencyBuffer;
+  }
+
+  async playPreview(url: string): Promise<void> {
+    if (typeof document === 'undefined') return;
+    this.stopPreview();
+
+    // Pause live stream while previewing a liked track
+    if (this.state.isPlaying) {
+      this.pause();
+    }
+
+    const preview = document.createElement('audio');
+    preview.src = url;
+    preview.volume = this.state.muted ? 0 : this.state.volume;
+    preview.addEventListener('ended', () => {
+      this.stopPreview();
+    });
+    preview.addEventListener('error', () => {
+      this.stopPreview();
+    });
+
+    if (this.state.outputDeviceId !== 'default' && typeof preview.setSinkId === 'function') {
+      await preview.setSinkId(this.state.outputDeviceId).catch(() => {});
+    }
+
+    this.previewEl = preview;
+    this.state.previewPlayingUrl = url;
+    this.emitState();
+
+    await preview.play().catch(() => {
+      this.stopPreview();
+    });
+  }
+
+  stopPreview(): void {
+    if (this.previewEl) {
+      this.previewEl.pause();
+      this.previewEl.removeAttribute('src');
+      this.previewEl.load();
+      this.previewEl = null;
+    }
+    if (this.state.previewPlayingUrl !== null) {
+      this.state.previewPlayingUrl = null;
+      this.emitState();
+    }
+  }
+
+  private extractSoundscapeId(station: Station, url: string): SoundscapeId {
+    const validIds: readonly SoundscapeId[] = [
+      'brown-noise',
+      'soft-rain',
+      'ocean-waves',
+      'warm-fireplace',
+      'binaural-40hz',
+    ];
+    const fromId = station.id.replace('soundscape:', '');
+    if ((validIds as readonly string[]).includes(fromId)) {
+      return fromId as SoundscapeId;
+    }
+    const fromUrl = url.split('/').pop() ?? '';
+    if ((validIds as readonly string[]).includes(fromUrl)) {
+      return fromUrl as SoundscapeId;
+    }
+    return 'brown-noise';
+  }
+}
+
+let singletonEngine: DesktopAudioEngine | null = null;
+
+export function getDesktopAudioEngine(): DesktopAudioEngine {
+  if (!singletonEngine) {
+    singletonEngine = new DesktopAudioEngine();
+  }
+  return singletonEngine;
+}

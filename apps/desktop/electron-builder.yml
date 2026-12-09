@@ -1,0 +1,26 @@
+appId: com.ez2listen.app
+productName: EZ2Listen
+electronVersion: 35.7.5
+electronDist: ../../node_modules/electron/dist
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**/*
+  - package.json
+win:
+  icon: build/icon.ico
+  target:
+    - target: portable
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+  signAndEditExecutable: false
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: "EZ2Listen-Setup-${version}-${arch}.${ext}"
+portable:
+  artifactName: "EZ2Listen-Portable-${version}-${arch}.${ext}"

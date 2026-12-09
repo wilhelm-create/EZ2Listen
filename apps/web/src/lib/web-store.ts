@@ -1,0 +1,527 @@
+import { create } from 'zustand';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
+import {
+  BUILTIN_EQ_PRESETS,
+  dedupeLikedSongs,
+  getCuratedZeroAdStations,
+  getRadioParadiseStations,
+  getSomaFmFallbackStations,
+  getSoundscapeStations,
+  type AdShieldMode,
+  type EmbedPreset,
+  type EqBandGain,
+  type LikedSong,
+  type NowPlayingApiResponse,
+  type NowPlayingTrack,
+  type ProviderId,
+  type Station,
+} from '@ez2listen/core';
+import { getWebAudioEngine } from './web-audio-engine';
+
+export interface LoadStationsParams {
+  provider?: ProviderId;
+  preset?: EmbedPreset;
+  country?: string;
+  q?: string;
+  strictAdFree?: boolean;
+}
+
+export interface WebPlayerState {
+  stations: Station[];
+  loadingStations: boolean;
+  activeStation: Station | null;
+  nowPlaying: NowPlayingTrack | null;
+  isPlaying: boolean;
+  isBuffering: boolean;
+  dspActive: boolean;
+  adShieldActive: boolean;
+  adShieldReason?: string;
+  blockedAdsCount: number;
+  likedSongs: LikedSong[];
+  pinnedStationIds: string[];
+  volume: number;
+  muted: boolean;
+  strictAdFreeOnly: boolean;
+  adShieldMode: AdShieldMode;
+  activeEqPresetId: string;
+  eqBands: EqBandGain[];
+  sleepTimerMinutes: number | null;
+  sleepTimerEndsAt: number | null;
+  sleepEndsAtMs: number | null;
+  previewingKey: string | null;
+
+  setStations: (stations: Station[]) => void;
+  loadStations: (params?: LoadStationsParams) => Promise<Station[]>;
+  playStation: (station: Station) => Promise<void>;
+  playAdjacentStation: (direction: -1 | 1) => Promise<void>;
+  togglePlayPause: () => Promise<void>;
+  triggerManualAdSkip: () => void;
+  restoreFromAdShield: () => void;
+  toggleLikeSong: (track?: NowPlayingTrack | null) => void;
+  togglePinStation: (stationId: string) => void;
+  setVolume: (v: number) => void;
+  toggleMute: () => void;
+  setStrictAdFreeOnly: (v: boolean) => void;
+  setAdShieldMode: (mode: AdShieldMode) => void;
+  setEqPreset: (id: string) => void;
+  setEqBandGain: (freq: EqBandGain['frequencyHz'], gainDb: number) => void;
+  setSleepTimer: (minutes: number | null) => void;
+  playPreviewTrack: (song: LikedSong | NowPlayingTrack) => Promise<void>;
+  stopPreviewTrack: () => void;
+  refreshNowPlaying: () => Promise<NowPlayingApiResponse | null>;
+}
+
+const STORAGE_KEY = 'ez2listen-web-v1';
+const NOW_PLAYING_POLL_MS = 15_000;
+export const SLEEP_FADE_LEAD_MS = 10_000;
+
+let nowPlayingPollTimer: ReturnType<typeof setInterval> | null = null;
+let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
+let sleepClearHandle: ReturnType<typeof setTimeout> | null = null;
+let engineSubscribed = false;
+
+function getDefaultFlatBands(): EqBandGain[] {
+  const flat = BUILTIN_EQ_PRESETS.find((preset) => preset.id === 'flat') ?? BUILTIN_EQ_PRESETS[0];
+  return (flat?.bands ?? []).map((band) => ({ ...band }));
+}
+
+function getSafeStorage(): StateStorage {
+  const memoryMap = new Map<string, string>();
+  return {
+    getItem: (name: string): string | null => {
+      if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+        try {
+          return window.localStorage.getItem(name);
+        } catch {
+          return memoryMap.get(name) ?? null;
+        }
+      }
+      return memoryMap.get(name) ?? null;
+    },
+    setItem: (name: string, value: string): void => {
+      if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+        try {
+          window.localStorage.setItem(name, value);
+          return;
+        } catch {
+          // Fallback to memory storage when storage quota is full or blocked.
+        }
+      }
+      memoryMap.set(name, value);
+    },
+    removeItem: (name: string): void => {
+      if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+        try {
+          window.localStorage.removeItem(name);
+          return;
+        } catch {
+          // Ignore and clear memory fallback.
+        }
+      }
+      memoryMap.delete(name);
+    },
+  };
+}
+
+function buildFallbackStations(): Station[] {
+  return [
+    ...getSoundscapeStations(),
+    ...getRadioParadiseStations(),
+    ...getSomaFmFallbackStations(),
+    ...getCuratedZeroAdStations(),
+  ];
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function clearNowPlayingPoll(): void {
+  if (nowPlayingPollTimer !== null) {
+    clearInterval(nowPlayingPollTimer);
+    nowPlayingPollTimer = null;
+  }
+}
+
+function clearSleepTimerHandle(): void {
+  if (sleepTimerHandle !== null) {
+    clearTimeout(sleepTimerHandle);
+    sleepTimerHandle = null;
+  }
+  if (sleepClearHandle !== null) {
+    clearTimeout(sleepClearHandle);
+    sleepClearHandle = null;
+  }
+}
+
+export const useWebPlayerStore = create<WebPlayerState>()(
+  persist(
+    (set, get) => {
+      const ensureEngineBinding = (): void => {
+        if (engineSubscribed) return;
+        engineSubscribed = true;
+        const engine = getWebAudioEngine();
+        engine.setMediaSessionNavigationHandlers({
+          onPreviousTrack: () => {
+            void get().playAdjacentStation(-1);
+          },
+          onNextTrack: () => {
+            void get().playAdjacentStation(1);
+          },
+        });
+        engine.subscribe((engineState) => {
+          set((prev) => ({
+            isPlaying: engineState.isPlaying,
+            isBuffering: engineState.isBuffering,
+            dspActive: engineState.dspActive,
+            adShieldActive: engineState.adShieldActive,
+            adShieldReason: engineState.adShieldReason,
+            previewingKey: engineState.isPreviewPlaying ? prev.previewingKey : null,
+          }));
+        });
+      };
+
+      return {
+        stations: getSoundscapeStations(),
+        loadingStations: false,
+        activeStation: null,
+        nowPlaying: null,
+        isPlaying: false,
+        isBuffering: false,
+        dspActive: false,
+        adShieldActive: false,
+        adShieldReason: undefined,
+        blockedAdsCount: 0,
+        likedSongs: [],
+        pinnedStationIds: [],
+        volume: 0.85,
+        muted: false,
+        strictAdFreeOnly: true,
+        adShieldMode: 'music_bridge',
+        activeEqPresetId: 'flat',
+        eqBands: getDefaultFlatBands(),
+        sleepTimerMinutes: null,
+        sleepTimerEndsAt: null,
+        sleepEndsAtMs: null,
+        previewingKey: null,
+
+        setStations: (stations: Station[]) => {
+          set({ stations });
+        },
+
+        loadStations: async (params?: LoadStationsParams): Promise<Station[]> => {
+          set({ loadingStations: true });
+          const strictAdFree = params?.strictAdFree ?? get().strictAdFreeOnly;
+          const query = new URLSearchParams();
+          if (params?.provider) query.set('provider', params.provider);
+          if (params?.preset) query.set('preset', params.preset);
+          if (params?.country) query.set('country', params.country);
+          if (params?.q) query.set('q', params.q);
+          query.set('strictAdFree', strictAdFree ? '1' : '0');
+
+          try {
+            const response = await fetch(`/api/stations?${query.toString()}`);
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+            const data = (await response.json()) as { stations?: Station[] };
+            const loaded = Array.isArray(data.stations) ? data.stations : [];
+            set({ stations: loaded, loadingStations: false });
+            return loaded;
+          } catch {
+            const fallback = buildFallbackStations();
+            const filtered = params?.preset === 'lobby-safe'
+              ? fallback.filter((s) => s.lobbySafe === true)
+              : fallback;
+            set({ stations: filtered, loadingStations: false });
+            return filtered;
+          }
+        },
+
+        playStation: async (station: Station): Promise<void> => {
+          ensureEngineBinding();
+          const engine = getWebAudioEngine();
+          const state = get();
+          engine.setVolume(state.volume);
+          engine.setMuted(state.muted);
+          const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
+          engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
+
+          set({
+            activeStation: station,
+            nowPlaying: null,
+            adShieldActive: false,
+            adShieldReason: undefined,
+          });
+
+          await engine.playStation(station);
+
+          clearNowPlayingPoll();
+          void get().refreshNowPlaying();
+          if (typeof window !== 'undefined') {
+            nowPlayingPollTimer = setInterval(() => {
+              const current = get();
+              if (current.activeStation && current.isPlaying) {
+                void current.refreshNowPlaying();
+              }
+            }, NOW_PLAYING_POLL_MS);
+          }
+        },
+
+        playAdjacentStation: async (direction: -1 | 1): Promise<void> => {
+          const state = get();
+          const list = state.stations.length > 0 ? state.stations : getSoundscapeStations();
+          if (list.length === 0) return;
+
+          const currentIdx = state.activeStation
+            ? list.findIndex((s) => s.id === state.activeStation?.id)
+            : -1;
+          const nextIdx =
+            currentIdx < 0
+              ? direction > 0
+                ? 0
+                : list.length - 1
+              : (currentIdx + direction + list.length) % list.length;
+          const nextStation = list[nextIdx];
+          if (nextStation) {
+            await get().playStation(nextStation);
+          }
+        },
+
+        togglePlayPause: async (): Promise<void> => {
+          ensureEngineBinding();
+          const engine = getWebAudioEngine();
+          const state = get();
+          if (state.isPlaying) {
+            engine.pause();
+            return;
+          }
+          if (state.activeStation) {
+            await engine.resume();
+            return;
+          }
+          const firstStation = state.stations[0];
+          if (firstStation) {
+            await get().playStation(firstStation);
+          }
+        },
+
+        triggerManualAdSkip: (): void => {
+          ensureEngineBinding();
+          const engine = getWebAudioEngine();
+          engine.triggerAdBridge('Manual ad skip');
+          set((prev) => ({
+            adShieldActive: true,
+            adShieldReason: 'Manual ad skip',
+            dspActive: true,
+            blockedAdsCount: prev.blockedAdsCount + 1,
+          }));
+        },
+
+        restoreFromAdShield: (): void => {
+          ensureEngineBinding();
+          const engine = getWebAudioEngine();
+          engine.restoreFromBridge();
+          set((prev) => ({
+            adShieldActive: false,
+            adShieldReason: undefined,
+            dspActive: prev.activeStation?.providerId === 'soundscape',
+          }));
+        },
+
+        toggleLikeSong: (track?: NowPlayingTrack | null): void => {
+          const target = track ?? get().nowPlaying;
+          if (!target) return;
+
+          set((prev) => {
+            const exists = prev.likedSongs.some(
+              (item) => item.canonicalKey === target.canonicalKey,
+            );
+            if (exists) {
+              return {
+                likedSongs: prev.likedSongs.filter(
+                  (item) => item.canonicalKey !== target.canonicalKey,
+                ),
+              };
+            }
+            const nextSong: LikedSong = {
+              ...target,
+              likedAtIso: new Date().toISOString(),
+              userTags: [],
+            };
+            return {
+              likedSongs: dedupeLikedSongs([nextSong, ...prev.likedSongs]),
+            };
+          });
+        },
+
+        togglePinStation: (stationId: string): void => {
+          if (!stationId) return;
+          set((prev) => {
+            const exists = prev.pinnedStationIds.includes(stationId);
+            return {
+              pinnedStationIds: exists
+                ? prev.pinnedStationIds.filter((id) => id !== stationId)
+                : [...prev.pinnedStationIds, stationId],
+            };
+          });
+        },
+
+        setVolume: (v: number): void => {
+          const clamped = clamp(v, 0, 1);
+          getWebAudioEngine().setVolume(clamped);
+          set({ volume: clamped, muted: clamped === 0 ? true : get().muted });
+        },
+
+        toggleMute: (): void => {
+          const nextMuted = !get().muted;
+          getWebAudioEngine().setMuted(nextMuted);
+          set({ muted: nextMuted });
+        },
+
+        setStrictAdFreeOnly: (v: boolean): void => {
+          set({ strictAdFreeOnly: v });
+        },
+
+        setAdShieldMode: (mode: AdShieldMode): void => {
+          set({ adShieldMode: mode });
+        },
+
+        setEqPreset: (id: string): void => {
+          const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === id);
+          if (!preset) return;
+          const bands = preset.bands.map((b) => ({ ...b }));
+          getWebAudioEngine().setEqBands(bands, preset.preampDb);
+          set({
+            activeEqPresetId: preset.id,
+            eqBands: bands,
+          });
+        },
+
+        setEqBandGain: (freq: EqBandGain['frequencyHz'], gainDb: number): void => {
+          const clamped = clamp(gainDb, -12, 12);
+          const nextBands = get().eqBands.map((band) =>
+            band.frequencyHz === freq ? { ...band, gainDb: clamped } : band,
+          );
+          getWebAudioEngine().setEqBandGain(freq, clamped);
+          set({
+            activeEqPresetId: 'custom',
+            eqBands: nextBands,
+          });
+        },
+
+        setSleepTimer: (minutes: number | null): void => {
+          clearSleepTimerHandle();
+          getWebAudioEngine().cancelSleepFadeOut();
+
+          if (minutes === null || !Number.isFinite(minutes) || minutes <= 0) {
+            set({ sleepTimerMinutes: null, sleepTimerEndsAt: null, sleepEndsAtMs: null });
+            return;
+          }
+
+          const durationMs = Math.round(minutes * 60_000);
+          const endsAt = Date.now() + durationMs;
+          set({ sleepTimerMinutes: minutes, sleepTimerEndsAt: endsAt, sleepEndsAtMs: endsAt });
+
+          const fadeLead = Math.min(SLEEP_FADE_LEAD_MS, durationMs);
+          const waitMs = Math.max(0, durationMs - fadeLead);
+
+          sleepTimerHandle = setTimeout(() => {
+            sleepTimerHandle = null;
+            getWebAudioEngine().startSleepFadeOut(fadeLead);
+            sleepClearHandle = setTimeout(() => {
+              sleepClearHandle = null;
+              set({ sleepTimerMinutes: null, sleepTimerEndsAt: null, sleepEndsAtMs: null });
+            }, fadeLead);
+          }, waitMs);
+        },
+
+        playPreviewTrack: async (song: LikedSong | NowPlayingTrack): Promise<void> => {
+          ensureEngineBinding();
+          if (!song.previewUrl) return;
+          const engine = getWebAudioEngine();
+          if (get().previewingKey === song.canonicalKey) {
+            engine.stopPreview();
+            set({ previewingKey: null });
+            return;
+          }
+          set({ previewingKey: song.canonicalKey });
+          await engine.playPreview(song.previewUrl);
+        },
+
+        stopPreviewTrack: (): void => {
+          getWebAudioEngine().stopPreview();
+          set({ previewingKey: null });
+        },
+
+        refreshNowPlaying: async (): Promise<NowPlayingApiResponse | null> => {
+          const { activeStation, adShieldMode, adShieldActive } = get();
+          if (!activeStation) return null;
+
+          const primaryStream = activeStation.streams[0];
+          const query = new URLSearchParams({
+            stationId: activeStation.id,
+            providerId: activeStation.providerId,
+            stationName: activeStation.name,
+          });
+          if (primaryStream?.url) {
+            query.set('streamUrl', primaryStream.url);
+          }
+
+          try {
+            const response = await fetch(`/api/now-playing?${query.toString()}`);
+            if (!response.ok) return null;
+            const data = (await response.json()) as NowPlayingApiResponse;
+
+            if (data.isAdBreak && adShieldMode === 'music_bridge') {
+              if (!adShieldActive) {
+                getWebAudioEngine().triggerAdBridge(data.adReason ?? 'Commercial break detected');
+                set((prev) => ({
+                  adShieldActive: true,
+                  adShieldReason: data.adReason ?? 'Commercial break detected',
+                  dspActive: true,
+                  blockedAdsCount: prev.blockedAdsCount + 1,
+                }));
+              }
+            } else if (!data.isAdBreak && adShieldActive && data.track) {
+              getWebAudioEngine().restoreFromBridge();
+              set((prev) => ({
+                adShieldActive: false,
+                adShieldReason: undefined,
+                dspActive: prev.activeStation?.providerId === 'soundscape',
+              }));
+            }
+
+            if (data.track) {
+              set({ nowPlaying: data.track });
+              getWebAudioEngine().updateMediaSessionMetadata({
+                title: data.track.title || activeStation.name,
+                artist: data.track.artist || activeStation.name,
+                album: data.track.album ?? activeStation.name,
+                artworkUrl: data.track.artworkUrl ?? activeStation.artworkUrl,
+              });
+            }
+            return data;
+          } catch {
+            return null;
+          }
+        },
+      };
+    },
+    {
+      name: STORAGE_KEY,
+      storage: createJSONStorage(() => getSafeStorage()),
+      partialize: (state) => ({
+        likedSongs: state.likedSongs,
+        pinnedStationIds: state.pinnedStationIds,
+        volume: state.volume,
+        muted: state.muted,
+        strictAdFreeOnly: state.strictAdFreeOnly,
+        adShieldMode: state.adShieldMode,
+        activeEqPresetId: state.activeEqPresetId,
+        eqBands: state.eqBands,
+        blockedAdsCount: state.blockedAdsCount,
+      }),
+    },
+  ),
+);

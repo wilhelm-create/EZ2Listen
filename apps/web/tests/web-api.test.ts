@@ -1,0 +1,765 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NowPlayingTrack, Station } from '@ez2listen/core';
+import {
+  MAX_ICY_BURST_BYTES,
+  fetchLiveNowPlaying,
+  isSafePublicHttpsUrl,
+} from '../src/lib/now-playing-fetcher';
+import { GET as healthGet } from '../src/app/api/health/route';
+import { GET as stationsGet } from '../src/app/api/stations/route';
+import { GET as nowPlayingGet } from '../src/app/api/now-playing/route';
+import { GET as lyricsGet } from '../src/app/api/lyrics/route';
+import { useWebPlayerStore } from '../src/lib/web-store';
+import { WebAudioEngine, extractSoundscapeId } from '../src/lib/web-audio-engine';
+
+function buildIcyPayload(metaint: number, streamTitle: string): Uint8Array {
+  const metaString = `StreamTitle='${streamTitle}';`;
+  const encoder = new TextEncoder();
+  const metaBytes = encoder.encode(metaString);
+  const blocks = Math.ceil(metaBytes.byteLength / 16);
+  const paddedMetaLen = blocks * 16;
+
+  const total = metaint + 1 + paddedMetaLen;
+  const buf = new Uint8Array(total);
+  // Fill audio frames with dummy bytes
+  buf.fill(0x55, 0, metaint);
+  buf[metaint] = blocks;
+  buf.set(metaBytes, metaint + 1);
+  return buf;
+}
+
+describe('SSRF Guard (isSafePublicHttpsUrl)', () => {
+  it('rejects non-HTTPS, localhost, RFC1918, link-local, metadata IPs, and IPv6 loopback', () => {
+    const unsafeUrls = [
+      'http://stream.radioparadise.com/flac',
+      'ftp://stream.radioparadise.com/flac',
+      'https://127.0.0.1/stream',
+      'https://127.0.0.1:8000/live',
+      'https://localhost/stream',
+      'https://radio.local/stream',
+      'https://metadata.google.internal/computeMetadata/v1/',
+      'https://10.0.0.5/stream',
+      'https://172.16.0.1/stream',
+      'https://172.31.255.254/stream',
+      'https://192.168.1.1/stream',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://[::1]/stream',
+      'https://[fe80::1]/stream',
+      'https://user:pass@stream.radioparadise.com/flac',
+      'https://2130706433/stream',
+      'not-a-url',
+      '',
+    ];
+
+    for (const url of unsafeUrls) {
+      expect(isSafePublicHttpsUrl(url), `Expected ${url} to be rejected`).toBe(false);
+    }
+  });
+
+  it('allows valid public HTTPS radio stream URLs', () => {
+    const safeUrls = [
+      'https://stream.radioparadise.com/flac',
+      'https://ice1.somafm.com/groovesalad-128-aac',
+      'https://stream.srg-ssr.ch/m/rsj/mp3_128',
+      'https://stream.nightride.fm/nightride.m4a',
+    ];
+
+    for (const url of safeUrls) {
+      expect(isSafePublicHttpsUrl(url), `Expected ${url} to be allowed`).toBe(true);
+    }
+  });
+});
+
+describe('16 KB ICY Burst Metadata Reader (fetchLiveNowPlaying)', () => {
+  it('extracts StreamTitle and immediately aborts without downloading continuous stream', async () => {
+    const metaint = 4096;
+    const icyHeaderAndMeta = buildIcyPayload(metaint, 'Miles Davis - Blue in Green');
+    let chunksPulled = 0;
+    let totalBytesEmitted = 0;
+    let streamCancelled = false;
+    let capturedSignal: AbortSignal | undefined;
+    let capturedIcyHeader: string | null = null;
+
+    const mockFetch: typeof fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+      // Enrichment iTunes Search call
+      if (urlStr.includes('api.kexp.org/v2/plays')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                play_type: 'trackplay',
+                artist: 'Khruangbin',
+                song: 'Time (You and I)',
+                album: 'Mordechai',
+                release_date: '2020-06-26',
+                image_uri: 'https://ia800100.us.archive.org/cover.jpg',
+                airdate: '2026-04-01T12:00:00Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (urlStr.includes('itunes.apple.com')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                artworkUrl100: 'https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+                previewUrl: 'https://audio-ssl.itunes.apple.com/preview.m4a',
+                collectionName: 'Kind of Blue',
+                releaseDate: '1959-08-17T00:00:00Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      capturedSignal = init?.signal ?? undefined;
+      const headers = new Headers(init?.headers);
+      capturedIcyHeader = headers.get('Icy-MetaData');
+
+      // Simulate an infinite Icecast audio stream yielding 2048-byte chunks
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksPulled += 1;
+          const offset = (chunksPulled - 1) * 2048;
+          if (offset < icyHeaderAndMeta.byteLength) {
+            const end = Math.min(offset + 2048, icyHeaderAndMeta.byteLength);
+            const slice = icyHeaderAndMeta.subarray(offset, end);
+            totalBytesEmitted += slice.byteLength;
+            controller.enqueue(slice);
+          } else {
+            // Continuous audio after metadata block
+            const filler = new Uint8Array(2048).fill(0xaa);
+            totalBytesEmitted += filler.byteLength;
+            controller.enqueue(filler);
+          }
+        },
+        cancel() {
+          streamCancelled = true;
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/mpeg',
+          'icy-metaint': String(metaint),
+        },
+      });
+    });
+
+    const result = await fetchLiveNowPlaying({
+      stationId: 'swiss:jazz',
+      providerId: 'swiss',
+      streamUrl: 'https://stream.srg-ssr.ch/m/rsj/mp3_128',
+      stationName: 'Radio Swiss Jazz',
+      fetchImpl: mockFetch,
+    });
+
+    expect(capturedIcyHeader).toBe('1');
+    expect(result.source).toBe('icy');
+    expect(result.isAdBreak).toBe(false);
+    expect(result.track?.artist).toBe('Miles Davis');
+    expect(result.track?.title).toBe('Blue in Green');
+    expect(result.track?.artworkUrl).toContain('600x600bb');
+    expect(streamCancelled).toBe(true);
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(totalBytesEmitted).toBeLessThanOrEqual(MAX_ICY_BURST_BYTES);
+  });
+
+  it('caps reading strictly at 16384 bytes on infinite streams without icy-metaint', async () => {
+    let bytesDelivered = 0;
+    let cancelled = false;
+    let aborted = false;
+
+    const mockFetch: typeof fetch = vi.fn(async (_input, init) => {
+      init?.signal?.addEventListener('abort', () => {
+        aborted = true;
+      });
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          const chunk = new Uint8Array(4096).fill(0x11);
+          bytesDelivered += chunk.byteLength;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg' },
+      });
+    });
+
+    const result = await fetchLiveNowPlaying({
+      stationId: 'custom:test',
+      providerId: 'custom',
+      streamUrl: 'https://example.org/live.mp3',
+      fetchImpl: mockFetch,
+    });
+
+    expect(result.source).toBe('none');
+    expect(result.track).toBeNull();
+    expect(cancelled).toBe(true);
+    expect(aborted).toBe(true);
+    // Pull stops immediately upon reaching 16384 bytes (at most 4-5 pulls depending on ReadableStream queue)
+    expect(bytesDelivered).toBeLessThanOrEqual(MAX_ICY_BURST_BYTES + 4096);
+  });
+
+  it('detects ad breaks from ICY metadata and returns isAdBreak: true', async () => {
+    const metaint = 1024;
+    const payload = buildIcyPayload(metaint, 'Commercial Break - Sponsored by Acme');
+
+    const mockFetch: typeof fetch = vi.fn(async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(payload);
+          controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { 'icy-metaint': String(metaint) },
+      });
+    });
+
+    const result = await fetchLiveNowPlaying({
+      stationId: 'custom:ad-test',
+      providerId: 'custom',
+      streamUrl: 'https://example.org/radio.mp3',
+      fetchImpl: mockFetch,
+    });
+
+    expect(result.isAdBreak).toBe(true);
+    expect(result.track).toBeNull();
+    expect(result.source).toBe('icy');
+  });
+
+  it('returns procedural metadata without network calls for soundscape stations', async () => {
+    const mockFetch = vi.fn();
+    const result = await fetchLiveNowPlaying({
+      stationId: 'soundscape:brown-noise',
+      providerId: 'soundscape',
+      streamUrl: 'procedural://soundscape/brown-noise',
+      stationName: 'Brown Noise (Dorm Sleep Shield)',
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(result.source).toBe('procedural');
+    expect(result.isAdBreak).toBe(false);
+    expect(result.track?.title).toBe('Brown Noise (Dorm Sleep Shield)');
+  });
+});
+
+describe('Next.js API Route Handlers', () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+
+      if (urlStr.includes('api.somafm.com/channels.json')) {
+        return new Response(
+          JSON.stringify({
+            channels: [
+              {
+                id: 'groovesalad',
+                title: 'Groove Salad',
+                description: 'Chilled ambient/downtempo beats.',
+                genre: 'ambient|chill',
+                playlists: [],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (urlStr.includes('api.radioparadise.com')) {
+        return new Response(
+          JSON.stringify({
+            artist: 'Radiohead',
+            title: 'Everything In Its Right Place',
+            album: 'Kid A',
+            year: 2000,
+            cover: 'https://img.radioparadise.com/covers/l/12345.jpg',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (urlStr.includes('api.kexp.org/v2/plays')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                play_type: 'trackplay',
+                artist: 'Khruangbin',
+                song: 'Time (You and I)',
+                album: 'Mordechai',
+                release_date: '2020-06-26',
+                image_uri: 'https://ia800100.us.archive.org/cover.jpg',
+                airdate: '2026-04-01T12:00:00Z',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (urlStr.includes('itunes.apple.com')) {
+        return new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      if (urlStr.includes('lrclib.net')) {
+        return new Response(
+          JSON.stringify({
+            plainLyrics: 'Yesterday I woke up sucking a lemon',
+            syncedLyrics: '[00:15.00] Yesterday I woke up sucking a lemon',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+
+      if (urlStr.includes('radio-browser.info')) {
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it('GET /api/health returns ok: true and ez2listen-web service metadata', async () => {
+    const res = await healthGet();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean; service: string; timestamp: string };
+    expect(body.ok).toBe(true);
+    expect(body.service).toBe('ez2listen-web');
+    expect(Date.parse(body.timestamp)).not.toBeNaN();
+  });
+
+  it('GET /api/stations returns zero-ad stations with proper Cache-Control header', async () => {
+    const req = new Request('https://ez2listen.com/api/stations');
+    const res = await stationsGet(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe(
+      'public, s-maxage=300, stale-while-revalidate=600',
+    );
+    const body = (await res.json()) as { stations: Station[]; count: number };
+    expect(body.count).toBeGreaterThan(10);
+    expect(body.stations.length).toBe(body.count);
+    expect(body.stations.some((s) => s.providerId === 'soundscape')).toBe(true);
+    expect(body.stations.some((s) => s.providerId === 'radioparadise')).toBe(true);
+    expect(body.stations.some((s) => s.providerId === 'somafm')).toBe(true);
+    expect(body.stations.some((s) => s.providerId === 'motherearth')).toBe(true);
+    expect(body.stations.some((s) => s.providerId === 'jbradio2')).toBe(true);
+    expect(body.stations.some((s) => s.providerId === 'kexp')).toBe(true);
+    expect(body.stations.some((s) => s.providerId === 'wqxr')).toBe(true);
+    expect(body.stations.some((s) => s.providerId === 'dublab')).toBe(true);
+    expect(body.stations.every((s) => (s.providerId as string) !== 'youradio')).toBe(true);
+  });
+
+  it('GET /api/stations?preset=lobby-safe returns ONLY lobbySafe === true stations (all 8 soundscapes)', async () => {
+    const req = new Request('https://ez2listen.com/api/stations?preset=lobby-safe');
+    const res = await stationsGet(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { stations: Station[]; preset: string };
+    expect(body.preset).toBe('lobby-safe');
+    expect(body.stations.length).toBe(8);
+    for (const station of body.stations) {
+      expect(station.lobbySafe).toBe(true);
+      expect(station.adFreeTier).toBe('royalty_free_safe');
+    }
+    expect(body.stations.some((s) => s.id === 'soundscape:pink-noise')).toBe(true);
+    expect(body.stations.some((s) => s.id === 'soundscape:cabin-flight')).toBe(true);
+    expect(body.stations.some((s) => s.id === 'soundscape:mountain-creek')).toBe(true);
+  });
+
+  it('GET /api/stations?country=RO falls back cleanly to Romanian stations', async () => {
+    const req = new Request('https://ez2listen.com/api/stations?country=RO');
+    const res = await stationsGet(req);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { stations: Station[] };
+    expect(body.stations.length).toBeGreaterThan(0);
+    expect(body.stations.every((s) => s.countryCode === 'RO' || s.providerId === 'radiobrowser')).toBe(
+      true,
+    );
+  });
+
+  it('GET /api/now-playing rejects unsafe SSRF streamUrl with 400', async () => {
+    const req = new Request(
+      'https://ez2listen.com/api/now-playing?stationId=custom:1&providerId=custom&streamUrl=https://192.168.1.1/stream',
+    );
+    const res = await nowPlayingGet(req);
+    expect(res.status).toBe(400);
+
+    const reqHttp = new Request(
+      'https://ez2listen.com/api/now-playing?stationId=custom:2&providerId=custom&streamUrl=http://127.0.0.1/stream',
+    );
+    const resHttp = await nowPlayingGet(reqHttp);
+    expect(resHttp.status).toBe(400);
+  });
+
+  it('GET /api/now-playing resolves provider JSON API with Cache-Control', async () => {
+    const req = new Request(
+      'https://ez2listen.com/api/now-playing?stationId=radioparadise:main&providerId=radioparadise&stationName=Radio+Paradise',
+    );
+    const res = await nowPlayingGet(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe(
+      'public, s-maxage=10, stale-while-revalidate=20',
+    );
+    const body = (await res.json()) as {
+      stationId: string;
+      source: string;
+      track: NowPlayingTrack | null;
+    };
+    expect(body.stationId).toBe('radioparadise:main');
+    expect(body.source).toBe('json');
+    expect(body.track?.artist).toBe('Radiohead');
+  });
+
+  it('GET /api/now-playing resolves KEXP JSON API and rejects removed youradio provider', async () => {
+    const kexpReq = new Request(
+      'https://ez2listen.com/api/now-playing?stationId=kexp:seattle&providerId=kexp&stationName=KEXP+90.3+FM',
+    );
+    const kexpRes = await nowPlayingGet(kexpReq);
+    expect(kexpRes.status).toBe(200);
+    const kexpBody = (await kexpRes.json()) as {
+      source: string;
+      track: NowPlayingTrack | null;
+    };
+    expect(kexpBody.source).toBe('json');
+    expect(kexpBody.track?.artist).toBe('Khruangbin');
+    expect(kexpBody.track?.title).toBe('Time (You and I)');
+
+    const removedReq = new Request(
+      'https://ez2listen.com/api/now-playing?stationId=youradio:1&providerId=youradio',
+    );
+    const removedRes = await nowPlayingGet(removedReq);
+    expect(removedRes.status).toBe(400);
+  });
+
+  it('GET /api/lyrics validates inputs and proxies fetchLrclibLyrics with 3600s cache', async () => {
+    const badReq = new Request('https://ez2listen.com/api/lyrics?artist=Radiohead');
+    const badRes = await lyricsGet(badReq);
+    expect(badRes.status).toBe(400);
+
+    const req = new Request(
+      'https://ez2listen.com/api/lyrics?artist=Radiohead&title=Everything+In+Its+Right+Place',
+    );
+    const res = await lyricsGet(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Cache-Control')).toBe('public, s-maxage=3600');
+    const body = (await res.json()) as { plainLyrics?: string; source: string };
+    expect(body.source).toBe('lrclib');
+    expect(body.plainLyrics).toContain('Yesterday I woke up');
+  });
+});
+
+describe('useWebPlayerStore & WebAudioEngine', () => {
+  it('pre-seeds initial store state with all 8 offline procedural Soundscapes for Airplane Mode', () => {
+    const initialStations = useWebPlayerStore.getInitialState().stations;
+    expect(initialStations.length).toBeGreaterThanOrEqual(8);
+    expect(initialStations.some((s) => s.id === 'soundscape:pink-noise')).toBe(true);
+    expect(initialStations.some((s) => s.id === 'soundscape:cabin-flight')).toBe(true);
+    expect(initialStations.some((s) => s.id === 'soundscape:mountain-creek')).toBe(true);
+  });
+
+  beforeEach(() => {
+    useWebPlayerStore.setState({
+      stations: [],
+      activeStation: null,
+      nowPlaying: null,
+      isPlaying: false,
+      isBuffering: false,
+      dspActive: false,
+      adShieldActive: false,
+      adShieldReason: undefined,
+      blockedAdsCount: 0,
+      likedSongs: [],
+      pinnedStationIds: [],
+      volume: 0.85,
+      muted: false,
+      strictAdFreeOnly: true,
+      adShieldMode: 'music_bridge',
+      activeEqPresetId: 'flat',
+      sleepTimerMinutes: null,
+      sleepTimerEndsAt: null,
+      sleepEndsAtMs: null,
+      previewingKey: null,
+    });
+  });
+
+  it('handles like/unlike, pin/unpin, strictAdFreeOnly, and EQ presets', () => {
+    const sampleTrack: NowPlayingTrack = {
+      canonicalKey: 'radiohead::everything in its right place',
+      title: 'Everything In Its Right Place',
+      artist: 'Radiohead',
+      rawStreamTitle: 'Radiohead - Everything In Its Right Place',
+      stationId: 'radioparadise:main',
+      stationName: 'Radio Paradise — Main Mix',
+      providerId: 'radioparadise',
+      startedAtIso: '2026-01-01T00:00:00.000Z',
+    };
+
+    const store = useWebPlayerStore.getState();
+    expect(store.strictAdFreeOnly).toBe(true);
+
+    // Like & unlike
+    store.toggleLikeSong(sampleTrack);
+    expect(useWebPlayerStore.getState().likedSongs).toHaveLength(1);
+    expect(useWebPlayerStore.getState().likedSongs[0]?.canonicalKey).toBe(
+      sampleTrack.canonicalKey,
+    );
+
+    useWebPlayerStore.getState().toggleLikeSong(sampleTrack);
+    expect(useWebPlayerStore.getState().likedSongs).toHaveLength(0);
+
+    // Pin & unpin
+    useWebPlayerStore.getState().togglePinStation('radioparadise:main');
+    expect(useWebPlayerStore.getState().pinnedStationIds).toContain('radioparadise:main');
+
+    useWebPlayerStore.getState().togglePinStation('radioparadise:main');
+    expect(useWebPlayerStore.getState().pinnedStationIds).not.toContain('radioparadise:main');
+
+    // strictAdFreeOnly toggle
+    useWebPlayerStore.getState().setStrictAdFreeOnly(false);
+    expect(useWebPlayerStore.getState().strictAdFreeOnly).toBe(false);
+
+    // EQ preset & custom band adjustment
+    useWebPlayerStore.getState().setEqPreset('jazz-club');
+    expect(useWebPlayerStore.getState().activeEqPresetId).toBe('jazz-club');
+    const band64 = useWebPlayerStore
+      .getState()
+      .eqBands.find((b) => b.frequencyHz === 64);
+    expect(band64?.gainDb).toBe(2.5);
+
+    useWebPlayerStore.getState().setEqBandGain(64, 6);
+    expect(useWebPlayerStore.getState().activeEqPresetId).toBe('custom');
+    expect(
+      useWebPlayerStore.getState().eqBands.find((b) => b.frequencyHz === 64)?.gainDb,
+    ).toBe(6);
+
+    // Manual ad skip & restore
+    useWebPlayerStore.getState().triggerManualAdSkip();
+    expect(useWebPlayerStore.getState().adShieldActive).toBe(true);
+    expect(useWebPlayerStore.getState().blockedAdsCount).toBe(1);
+
+    useWebPlayerStore.getState().restoreFromAdShield();
+    expect(useWebPlayerStore.getState().adShieldActive).toBe(false);
+  });
+
+  it('reports dspActive=true on procedural soundscapes and dspActive=false without crossOrigin on external streams', async () => {
+    const engine = new WebAudioEngine();
+
+    const soundscapeStation: Station = {
+      id: 'soundscape:brown-noise',
+      providerId: 'soundscape',
+      remoteId: 'brown-noise',
+      name: 'Brown Noise',
+      adFreeTier: 'royalty_free_safe',
+      lobbySafe: true,
+      tags: ['sleep', 'lobby-safe'],
+      streams: [
+        {
+          url: 'procedural://soundscape/brown-noise',
+          protocol: 'procedural',
+          codec: 'WEBAUDIO',
+        },
+      ],
+    };
+
+    await engine.playStation(soundscapeStation);
+    expect(engine.getState().dspActive).toBe(true);
+    expect(engine.getState().isPlaying).toBe(true);
+    expect(engine.getFrequencyData()).toBeInstanceOf(Uint8Array);
+    expect(engine.getFrequencyData().length).toBeGreaterThan(0);
+
+    // External stream check: verify dspActive is false and no crossOrigin is set
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockImplementation(() => Promise.resolve());
+    const pauseSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'pause')
+      .mockImplementation(() => undefined);
+    const loadSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'load')
+      .mockImplementation(() => undefined);
+
+    const createdAudios: HTMLAudioElement[] = [];
+    const OriginalAudio = globalThis.Audio;
+    function TrackedAudio(src?: string): HTMLAudioElement {
+      const el = new OriginalAudio(src);
+      createdAudios.push(el);
+      return el;
+    }
+    globalThis.Audio = TrackedAudio as unknown as typeof Audio;
+
+    try {
+      const externalStation: Station = {
+        id: 'swiss:jazz',
+        providerId: 'swiss',
+        remoteId: 'rsj',
+        name: 'Radio Swiss Jazz',
+        adFreeTier: 'verified_zero_ads',
+        tags: ['jazz'],
+        streams: [
+          {
+            url: 'https://stream.srg-ssr.ch/m/rsj/mp3_128',
+            protocol: 'icecast',
+            codec: 'MP3',
+          },
+        ],
+      };
+
+      await engine.playStation(externalStation);
+      expect(engine.getState().dspActive).toBe(false);
+      expect(createdAudios.length).toBe(1);
+      expect(createdAudios[0]?.crossOrigin).toBeNull();
+
+      // 30s track preview check
+      await engine.playPreview('https://audio-ssl.itunes.apple.com/preview.m4a');
+      expect(engine.isPreviewPlaying()).toBe(true);
+      engine.stopPreview();
+      expect(engine.isPreviewPlaying()).toBe(false);
+    } finally {
+      globalThis.Audio = OriginalAudio;
+      engine.destroy();
+      playSpy.mockRestore();
+      pauseSpy.mockRestore();
+      loadSpy.mockRestore();
+    }
+  });
+
+  it('recognizes all 8 Soundscape IDs, sets sleepEndsAtMs, wires MediaSession, and fades out smoothly', async () => {
+    expect(extractSoundscapeId('procedural://soundscape/pink-noise')).toBe('pink-noise');
+    expect(extractSoundscapeId('procedural://soundscape/cabin-flight')).toBe('cabin-flight');
+    expect(extractSoundscapeId('soundscape:mountain-creek')).toBe('mountain-creek');
+
+    // Sleep timer sets sleepEndsAtMs and cancels cleanly
+    useWebPlayerStore.getState().setSleepTimer(30);
+    const afterSet = useWebPlayerStore.getState();
+    expect(afterSet.sleepTimerMinutes).toBe(30);
+    expect(afterSet.sleepEndsAtMs).not.toBeNull();
+    expect(afterSet.sleepEndsAtMs).toBe(afterSet.sleepTimerEndsAt);
+
+    useWebPlayerStore.getState().setSleepTimer(null);
+    expect(useWebPlayerStore.getState().sleepEndsAtMs).toBeNull();
+
+    // MediaSession wiring check
+    const registeredActions = new Map<string, MediaSessionActionHandler | null>();
+    const fakeMediaSession = {
+      metadata: null as MediaMetadata | null,
+      playbackState: 'none' as MediaSessionPlaybackState,
+      setActionHandler: vi.fn((action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+        registeredActions.set(action, handler);
+      }),
+    };
+    const originalMediaSessionDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      'mediaSession',
+    );
+    const originalMediaMetadata = globalThis.MediaMetadata;
+
+    Object.defineProperty(navigator, 'mediaSession', {
+      configurable: true,
+      value: fakeMediaSession,
+    });
+    class MockMediaMetadata {
+      public title: string;
+      public artist: string;
+      public album: string;
+      public artwork: MediaImage[];
+      constructor(init: MediaMetadataInit) {
+        this.title = init.title ?? '';
+        this.artist = init.artist ?? '';
+        this.album = init.album ?? '';
+        this.artwork = init.artwork ?? [];
+      }
+    }
+    globalThis.MediaMetadata = MockMediaMetadata as unknown as typeof MediaMetadata;
+
+    const engine = new WebAudioEngine();
+    const onPrev = vi.fn();
+    const onNext = vi.fn();
+    engine.setMediaSessionNavigationHandlers({
+      onPreviousTrack: onPrev,
+      onNextTrack: onNext,
+    });
+
+    try {
+      const soundscape: Station = {
+        id: 'soundscape:cabin-flight',
+        providerId: 'soundscape',
+        remoteId: 'cabin-flight',
+        name: 'Airplane Cabin Mask',
+        adFreeTier: 'royalty_free_safe',
+        lobbySafe: true,
+        tags: ['flight', 'sleep'],
+        streams: [
+          {
+            url: 'procedural://soundscape/cabin-flight',
+            protocol: 'procedural',
+            codec: 'WEBAUDIO',
+          },
+        ],
+      };
+
+      await engine.playStation(soundscape);
+      expect(fakeMediaSession.metadata?.title).toBe('Airplane Cabin Mask');
+      expect(fakeMediaSession.metadata?.artwork.some((a) => a.src === '/icons/icon-512.png')).toBe(
+        true,
+      );
+      expect(fakeMediaSession.playbackState).toBe('playing');
+      expect(registeredActions.has('play')).toBe(true);
+      expect(registeredActions.has('pause')).toBe(true);
+      expect(registeredActions.has('stop')).toBe(true);
+      expect(registeredActions.has('previoustrack')).toBe(true);
+      expect(registeredActions.has('nexttrack')).toBe(true);
+
+      // Trigger previoustrack / nexttrack action handlers
+      registeredActions.get('previoustrack')?.({ action: 'previoustrack' });
+      registeredActions.get('nexttrack')?.({ action: 'nexttrack' });
+      expect(onPrev).toHaveBeenCalledTimes(1);
+      expect(onNext).toHaveBeenCalledTimes(1);
+
+      // Sleep fade-out pauses cleanly and preserves user volume on resume
+      vi.useFakeTimers();
+      engine.setVolume(0.7);
+      engine.startSleepFadeOut(200);
+      vi.advanceTimersByTime(260);
+      expect(engine.getState().isPlaying).toBe(false);
+      expect(engine.getState().status).toBe('paused');
+      expect(engine.getState().volume).toBe(0.7);
+      vi.useRealTimers();
+    } finally {
+      vi.useRealTimers();
+      engine.destroy();
+      globalThis.MediaMetadata = originalMediaMetadata;
+      if (originalMediaSessionDescriptor) {
+        Object.defineProperty(navigator, 'mediaSession', originalMediaSessionDescriptor);
+      }
+    }
+  });
+});
