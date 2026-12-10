@@ -39,7 +39,7 @@ export const ALL_TARGET_LOCALES = [
 
 export type TargetLocale = (typeof ALL_TARGET_LOCALES)[number];
 
-export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl', 'hu', 'bg', 'ru', 'tr', 'uk', 'sv', 'da', 'fi', 'sk'] as const;
+export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl', 'hu', 'bg', 'ru', 'tr', 'uk', 'sv', 'da', 'fi', 'sk', 'sr'] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
@@ -206,6 +206,13 @@ export const LOCALE_META: Record<Locale, LocaleMeta> = {
     shortLabel: 'SK',
     intlTag: 'sk-SK',
     ogLocale: 'sk_SK',
+  },
+  sr: {
+    code: 'sr',
+    nativeName: 'Српски',
+    shortLabel: 'SR',
+    intlTag: 'sr-Cyrl-RS',
+    ogLocale: 'sr_RS',
   },
 };
 

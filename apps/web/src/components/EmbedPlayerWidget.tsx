@@ -275,6 +275,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Naskenujte pre bezplatné počúvanie na spánok aj na cesty',
     localBadgePrefix: 'Miestne',
   },
+  sr: {
+    proBadge: '100% без ауторских накнада · Без SOKOJ/OFPS',
+    proPopoverTitle: 'Зашто процедурални звучни пејзажи не захтевају лиценцу',
+    proPopoverBody:
+      'Свих 8 звучних пејзажа синтетизује се математички у реалном времену директно у вашем прегледачу помоћу Web Audio API-ја. Нула заштићених снимака, нула преноса трећих страна и нула репертоара организација за колективно остваривање права (SOKOJ, OFPS, PI).',
+    proPopoverClose: 'Затвори информације о лиценци',
+    receptionLabel: 'Киоск за рецепцију и лоби',
+    qrToggleLabel: 'QR за госте',
+    qrCaption: 'Скенирајте за бесплатан звук за спавање и путовање',
+    localBadgePrefix: 'Локално',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
