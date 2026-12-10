@@ -11,11 +11,41 @@ import {
   type CountryMusicGuide,
   type Station,
 } from '@ez2listen/core';
-import { getCountryName, normalizeCountryCode } from '../../../../lib/countries';
+import { getCountryMetrics, getCountryName, normalizeCountryCode } from '../../../../lib/countries';
 import { filterOnlineStations } from '../../../../lib/station-health';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const TALK_OR_NEWS_TAGS = new Set([
+  'news',
+  'talk',
+  'sports',
+  'sport',
+  'politics',
+  'speech',
+  'religion',
+  'sermon',
+  'weather',
+]);
+
+const MUSIC_BOOST_TAGS = [
+  'music',
+  'folk',
+  'traditional',
+  'local',
+  'indie',
+  'pop',
+  'jazz',
+  'rock',
+  'chillout',
+  'lounge',
+  'electronic',
+  'classical',
+  'world',
+  'hits',
+  'acoustic',
+];
 
 function buildFallbackGuide(code: string): CountryMusicGuide {
   const name = getCountryName(code);
@@ -27,6 +57,63 @@ function buildFallbackGuide(code: string): CountryMusicGuide {
     curatedStationHints: [],
     representativeTags: ['music', 'jazz', 'indie', 'chillout'],
   };
+}
+
+function scoreLocalMusicStation(
+  station: Station,
+  guide: CountryMusicGuide,
+  countryNameLower: string,
+): number {
+  const tagsLower = station.tags.map((t) => t.toLowerCase());
+  const nameLower = station.name.toLowerCase();
+  let score = 0;
+
+  const hasMusicTag = tagsLower.some((t) =>
+    MUSIC_BOOST_TAGS.some((boost) => t.includes(boost)),
+  );
+  const hasTalkTag = tagsLower.some((t) => TALK_OR_NEWS_TAGS.has(t));
+
+  if (hasTalkTag && !hasMusicTag) {
+    score -= 40;
+  } else if (hasMusicTag) {
+    score += 20;
+  }
+
+  for (const repTag of guide.representativeTags) {
+    const repLower = repTag.toLowerCase();
+    if (tagsLower.some((t) => t.includes(repLower)) || nameLower.includes(repLower)) {
+      score += 12;
+    }
+  }
+
+  if (
+    tagsLower.some((t) => t.includes(countryNameLower)) ||
+    nameLower.includes(countryNameLower)
+  ) {
+    score += 10;
+  }
+
+  const maxBitrate = station.streams.reduce(
+    (best, s) => Math.max(best, s.bitrateKbps ?? 0),
+    0,
+  );
+  if (maxBitrate >= 192) score += 8;
+  else if (maxBitrate >= 128) score += 4;
+
+  return score;
+}
+
+function rankLocalMusicStations(
+  stations: readonly Station[],
+  guide: CountryMusicGuide,
+  countryName: string,
+): Station[] {
+  const countryNameLower = countryName.toLowerCase();
+  return [...stations].sort((a, b) => {
+    const scoreA = scoreLocalMusicStation(a, guide, countryNameLower);
+    const scoreB = scoreLocalMusicStation(b, guide, countryNameLower);
+    return scoreB - scoreA;
+  });
 }
 
 function dedupeStations(stations: readonly Station[], limit: number): Station[] {
@@ -52,6 +139,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   const guide = getCountryMusicGuide(code) ?? buildFallbackGuide(code);
   const countryName = getCountryName(code);
+  const metrics = getCountryMetrics(code);
 
   const curatedPool: Station[] = [
     ...getCuratedZeroAdStations(),
@@ -65,25 +153,27 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   let liveMatches: Station[] = [];
   try {
     const fetched = await Promise.race([
-      fetchRadioBrowserStations({ countryCode: code, limit: 8 }),
+      fetchRadioBrowserStations({ countryCode: code, limit: 14 }),
       new Promise<Station[]>((resolve) => setTimeout(() => resolve([]), 3500)),
     ]);
     if (fetched.length > 0) {
-      liveMatches = await Promise.race([
+      const online = await Promise.race([
         filterOnlineStations(fetched),
-        new Promise<Station[]>((resolve) => setTimeout(() => resolve(fetched.slice(0, 4)), 2500)),
+        new Promise<Station[]>((resolve) => setTimeout(() => resolve(fetched.slice(0, 8)), 2500)),
       ]);
+      liveMatches = rankLocalMusicStations(online, guide, countryName);
     }
   } catch {
     liveMatches = [];
   }
 
-  const stations = dedupeStations([...curatedMatches, ...liveMatches], 6);
+  const stations = dedupeStations([...curatedMatches, ...liveMatches], 8);
 
   return NextResponse.json(
     {
       countryCode: code,
       countryName,
+      metrics,
       guide,
       stations,
     },

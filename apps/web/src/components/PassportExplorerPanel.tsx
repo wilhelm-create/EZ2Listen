@@ -10,7 +10,12 @@ import {
   type Station,
 } from '@ez2listen/core';
 import { CheckCircle2, Globe, Loader2, Play, Radio } from 'lucide-react';
-import { countryCodeToFlag, getCountryName } from '../lib/countries';
+import {
+  countryCodeToFlag,
+  getCountryName,
+  sortCountryOptions,
+  type CountrySortMode,
+} from '../lib/countries';
 import { useI18n } from '../lib/i18n/context';
 import { formatTemplate } from '../lib/i18n/locales';
 
@@ -40,7 +45,9 @@ export function PassportExplorerPanel({
 }: PassportExplorerPanelProps): React.ReactElement {
   const { dict } = useI18n();
   const c = dict.passportModal.competition;
+  const w = dict.worldLocalRadio;
   const [selectedRegion, setSelectedRegion] = useState<'ALL' | GuideRegion>('ALL');
+  const [sortMode, setSortMode] = useState<CountrySortMode>('alphabetical');
   const [unvisitedOnly, setUnvisitedOnly] = useState<boolean>(false);
   const [selectedCountry, setSelectedCountry] = useState<string>('RO');
   const [loading, setLoading] = useState<boolean>(false);
@@ -51,12 +58,18 @@ export function PassportExplorerPanel({
       selectedRegion === 'ALL'
         ? listCountryMusicGuides()
         : listCountryMusicGuides(selectedRegion);
-    if (!unvisitedOnly) return base;
-    return base.filter((guide) => {
-      const mins = stats.countryMinutes?.[guide.countryCode] ?? 0;
-      return mins < EXPLORER_MIN_COUNTRY_MINUTES;
-    });
-  }, [selectedRegion, unvisitedOnly, stats.countryMinutes]);
+    const filtered = !unvisitedOnly
+      ? base
+      : base.filter((guide) => {
+          const mins = stats.countryMinutes?.[guide.countryCode] ?? 0;
+          return mins < EXPLORER_MIN_COUNTRY_MINUTES;
+        });
+    const sorted = sortCountryOptions(
+      filtered.map((g) => ({ ...g, code: g.countryCode, name: getCountryName(g.countryCode) })),
+      sortMode,
+    );
+    return sorted;
+  }, [selectedRegion, unvisitedOnly, stats.countryMinutes, sortMode]);
 
   useEffect(() => {
     if (!selectedCountry || cache[selectedCountry]) return;
@@ -138,6 +151,30 @@ export function PassportExplorerPanel({
           />
           <span>{c.unvisitedOnly}</span>
         </label>
+      </div>
+
+      {/* Country Sort Pills (A-Z / Tourism / Population) */}
+      <div className="flex flex-wrap gap-1.5">
+        {(
+          [
+            { mode: 'alphabetical' as const, label: w.sortAlphabetical },
+            { mode: 'tourism' as const, label: w.sortTourism },
+            { mode: 'population' as const, label: w.sortPopulation },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.mode}
+            type="button"
+            onClick={() => setSortMode(item.mode)}
+            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+              sortMode === item.mode
+                ? 'bg-[#3b6df6] text-white shadow-sm'
+                : 'apple-glass-pill text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {/* Country Grid */}

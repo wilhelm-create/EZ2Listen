@@ -586,3 +586,163 @@ export function resolveFallbackWeatherCoordinates(
 
   return { ...DEFAULT_FALLBACK_COORDINATES };
 }
+
+export type CountrySortMode = 'alphabetical' | 'tourism' | 'population';
+
+export interface CountryMetrics {
+  annualTouristsMillions: number;
+  populationMillions: number;
+}
+
+export const COUNTRY_METRICS_BY_CODE: Readonly<Record<string, CountryMetrics>> = {
+  // Europe
+  RO: { annualTouristsMillions: 13.0, populationMillions: 19.0 },
+  MD: { annualTouristsMillions: 0.4, populationMillions: 2.5 },
+  DE: { annualTouristsMillions: 35.0, populationMillions: 84.0 },
+  FR: { annualTouristsMillions: 100.0, populationMillions: 68.0 },
+  GB: { annualTouristsMillions: 37.0, populationMillions: 68.0 },
+  IT: { annualTouristsMillions: 57.0, populationMillions: 59.0 },
+  ES: { annualTouristsMillions: 85.0, populationMillions: 48.0 },
+  NL: { annualTouristsMillions: 20.0, populationMillions: 18.0 },
+  BE: { annualTouristsMillions: 9.0, populationMillions: 11.7 },
+  CH: { annualTouristsMillions: 12.0, populationMillions: 8.9 },
+  AT: { annualTouristsMillions: 31.0, populationMillions: 9.1 },
+  PL: { annualTouristsMillions: 19.0, populationMillions: 37.0 },
+  CZ: { annualTouristsMillions: 14.0, populationMillions: 10.9 },
+  HU: { annualTouristsMillions: 13.0, populationMillions: 9.6 },
+  BG: { annualTouristsMillions: 12.0, populationMillions: 6.4 },
+  GR: { annualTouristsMillions: 33.0, populationMillions: 10.4 },
+  PT: { annualTouristsMillions: 22.0, populationMillions: 10.5 },
+  SE: { annualTouristsMillions: 7.5, populationMillions: 10.5 },
+  NO: { annualTouristsMillions: 5.7, populationMillions: 5.5 },
+  DK: { annualTouristsMillions: 15.0, populationMillions: 5.9 },
+  FI: { annualTouristsMillions: 3.3, populationMillions: 5.6 },
+  IE: { annualTouristsMillions: 10.5, populationMillions: 5.3 },
+  UA: { annualTouristsMillions: 4.0, populationMillions: 37.0 },
+  RS: { annualTouristsMillions: 2.1, populationMillions: 6.6 },
+  HR: { annualTouristsMillions: 17.0, populationMillions: 3.9 },
+  SK: { annualTouristsMillions: 5.5, populationMillions: 5.4 },
+  SI: { annualTouristsMillions: 5.0, populationMillions: 2.1 },
+  LT: { annualTouristsMillions: 2.5, populationMillions: 2.9 },
+  LV: { annualTouristsMillions: 2.0, populationMillions: 1.9 },
+  EE: { annualTouristsMillions: 3.2, populationMillions: 1.4 },
+  IS: { annualTouristsMillions: 2.2, populationMillions: 0.4 },
+  LU: { annualTouristsMillions: 1.1, populationMillions: 0.67 },
+  CY: { annualTouristsMillions: 3.8, populationMillions: 1.3 },
+  MT: { annualTouristsMillions: 3.0, populationMillions: 0.54 },
+  AL: { annualTouristsMillions: 10.1, populationMillions: 2.8 },
+  BA: { annualTouristsMillions: 1.7, populationMillions: 3.2 },
+  MK: { annualTouristsMillions: 0.7, populationMillions: 1.8 },
+  ME: { annualTouristsMillions: 2.5, populationMillions: 0.62 },
+  GE: { annualTouristsMillions: 6.2, populationMillions: 3.7 },
+  AM: { annualTouristsMillions: 2.3, populationMillions: 2.8 },
+
+  // Americas
+  US: { annualTouristsMillions: 66.0, populationMillions: 340.0 },
+  CA: { annualTouristsMillions: 18.0, populationMillions: 41.0 },
+  MX: { annualTouristsMillions: 42.0, populationMillions: 129.0 },
+  BR: { annualTouristsMillions: 6.0, populationMillions: 212.0 },
+  AR: { annualTouristsMillions: 7.3, populationMillions: 46.0 },
+  CL: { annualTouristsMillions: 3.7, populationMillions: 19.6 },
+  CO: { annualTouristsMillions: 5.8, populationMillions: 52.0 },
+  PE: { annualTouristsMillions: 2.5, populationMillions: 34.0 },
+  UY: { annualTouristsMillions: 3.8, populationMillions: 3.4 },
+  EC: { annualTouristsMillions: 1.4, populationMillions: 18.0 },
+  VE: { annualTouristsMillions: 1.2, populationMillions: 28.0 },
+  CR: { annualTouristsMillions: 2.5, populationMillions: 5.2 },
+  PA: { annualTouristsMillions: 1.9, populationMillions: 4.5 },
+  DO: { annualTouristsMillions: 10.3, populationMillions: 11.3 },
+  PR: { annualTouristsMillions: 5.1, populationMillions: 3.2 },
+  JM: { annualTouristsMillions: 2.9, populationMillions: 2.8 },
+  CU: { annualTouristsMillions: 2.4, populationMillions: 11.0 },
+  BO: { annualTouristsMillions: 1.0, populationMillions: 12.4 },
+  PY: { annualTouristsMillions: 1.2, populationMillions: 6.9 },
+  GT: { annualTouristsMillions: 2.6, populationMillions: 18.1 },
+
+  // Asia & Pacific
+  JP: { annualTouristsMillions: 25.0, populationMillions: 124.0 },
+  KR: { annualTouristsMillions: 11.0, populationMillions: 52.0 },
+  AU: { annualTouristsMillions: 7.2, populationMillions: 27.0 },
+  NZ: { annualTouristsMillions: 3.0, populationMillions: 5.2 },
+  IN: { annualTouristsMillions: 9.2, populationMillions: 1442.0 },
+  SG: { annualTouristsMillions: 13.6, populationMillions: 5.9 },
+  TH: { annualTouristsMillions: 28.0, populationMillions: 72.0 },
+  ID: { annualTouristsMillions: 11.7, populationMillions: 280.0 },
+  PH: { annualTouristsMillions: 5.4, populationMillions: 118.0 },
+  VN: { annualTouristsMillions: 12.6, populationMillions: 100.0 },
+  MY: { annualTouristsMillions: 20.0, populationMillions: 34.0 },
+  TW: { annualTouristsMillions: 6.5, populationMillions: 23.4 },
+  HK: { annualTouristsMillions: 17.0, populationMillions: 7.5 },
+  PK: { annualTouristsMillions: 1.5, populationMillions: 245.0 },
+  LK: { annualTouristsMillions: 1.5, populationMillions: 22.0 },
+  NP: { annualTouristsMillions: 1.0, populationMillions: 31.0 },
+  BD: { annualTouristsMillions: 0.6, populationMillions: 173.0 },
+  CN: { annualTouristsMillions: 35.0, populationMillions: 1410.0 },
+
+  // Middle East & Africa
+  TR: { annualTouristsMillions: 55.0, populationMillions: 85.0 },
+  IL: { annualTouristsMillions: 3.0, populationMillions: 9.8 },
+  AE: { annualTouristsMillions: 24.0, populationMillions: 9.6 },
+  SA: { annualTouristsMillions: 17.0, populationMillions: 37.0 },
+  QA: { annualTouristsMillions: 4.0, populationMillions: 2.7 },
+  KW: { annualTouristsMillions: 0.3, populationMillions: 4.3 },
+  OM: { annualTouristsMillions: 4.0, populationMillions: 4.6 },
+  JO: { annualTouristsMillions: 5.3, populationMillions: 11.3 },
+  LB: { annualTouristsMillions: 1.7, populationMillions: 5.4 },
+  EG: { annualTouristsMillions: 15.0, populationMillions: 114.0 },
+  MA: { annualTouristsMillions: 14.0, populationMillions: 38.0 },
+  TN: { annualTouristsMillions: 9.4, populationMillions: 12.5 },
+  DZ: { annualTouristsMillions: 2.5, populationMillions: 46.0 },
+  ZA: { annualTouristsMillions: 8.5, populationMillions: 61.0 },
+  NG: { annualTouristsMillions: 0.5, populationMillions: 229.0 },
+  KE: { annualTouristsMillions: 2.1, populationMillions: 56.0 },
+  GH: { annualTouristsMillions: 1.1, populationMillions: 34.0 },
+  ET: { annualTouristsMillions: 0.9, populationMillions: 129.0 },
+  SN: { annualTouristsMillions: 1.7, populationMillions: 18.0 },
+  TZ: { annualTouristsMillions: 1.8, populationMillions: 68.0 },
+};
+
+const DEFAULT_COUNTRY_METRICS: CountryMetrics = {
+  annualTouristsMillions: 1.0,
+  populationMillions: 5.0,
+};
+
+export function getCountryMetrics(code: string | null | undefined): CountryMetrics {
+  const normalized = normalizeCountryCode(code);
+  if (!normalized) return DEFAULT_COUNTRY_METRICS;
+  return COUNTRY_METRICS_BY_CODE[normalized] ?? DEFAULT_COUNTRY_METRICS;
+}
+
+export function formatCompactMillions(millions: number): string {
+  if (!Number.isFinite(millions) || millions <= 0) return '0';
+  if (millions >= 1000) {
+    return `${(millions / 1000).toFixed(2).replace(/\.?0+$/, '')}B`;
+  }
+  if (millions >= 10) {
+    return `${Math.round(millions)}M`;
+  }
+  if (millions >= 1) {
+    return `${Number(millions.toFixed(1))}M`;
+  }
+  return `${Math.round(millions * 1000)}K`;
+}
+
+export function sortCountryOptions<T extends { code: string; name: string }>(
+  countries: readonly T[],
+  mode: CountrySortMode,
+): T[] {
+  const copy = [...countries];
+  if (mode === 'alphabetical') {
+    return copy.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  return copy.sort((a, b) => {
+    const metricsA = getCountryMetrics(a.code);
+    const metricsB = getCountryMetrics(b.code);
+    const valueA =
+      mode === 'tourism' ? metricsA.annualTouristsMillions : metricsA.populationMillions;
+    const valueB =
+      mode === 'tourism' ? metricsB.annualTouristsMillions : metricsB.populationMillions;
+    if (valueB !== valueA) return valueB - valueA;
+    return a.name.localeCompare(b.name);
+  });
+}

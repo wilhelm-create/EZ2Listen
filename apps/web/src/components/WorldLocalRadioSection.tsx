@@ -1,0 +1,346 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import type { CountryMusicGuide, Station } from '@ez2listen/core';
+import { Globe, Loader2, Music2, Plane, Play, Radio, Search, Users } from 'lucide-react';
+import {
+  COUNTRY_OPTIONS,
+  countryCodeToFlag,
+  formatCompactMillions,
+  getCountryMetrics,
+  getCountryName,
+  sortCountryOptions,
+  type CountryMetrics,
+  type CountrySortMode,
+} from '../lib/countries';
+import { useI18n } from '../lib/i18n/context';
+import { formatTemplate } from '../lib/i18n/locales';
+
+interface RecommendationsApiResponse {
+  countryCode: string;
+  countryName: string;
+  metrics?: CountryMetrics;
+  guide: CountryMusicGuide;
+  stations: Station[];
+}
+
+export interface WorldLocalRadioSectionProps {
+  initialCountryCode: string;
+  activeStationId: string | null;
+  isPlaying: boolean;
+  onPlayStation: (station: Station) => void;
+  onSelectCountry?: (countryCode: string) => void;
+}
+
+export function WorldLocalRadioSection({
+  initialCountryCode,
+  activeStationId,
+  isPlaying,
+  onPlayStation,
+  onSelectCountry,
+}: WorldLocalRadioSectionProps): React.ReactElement {
+  const { dict } = useI18n();
+  const w = dict.worldLocalRadio;
+  const [sortMode, setSortMode] = useState<CountrySortMode>('tourism');
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [selectedCountry, setSelectedCountry] = useState<string>(
+    initialCountryCode?.trim().toUpperCase() || 'RO',
+  );
+  const [loading, setLoading] = useState<boolean>(false);
+  const [cache, setCache] = useState<Record<string, RecommendationsApiResponse>>({});
+
+  const sortedCountries = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    const filtered = query
+      ? COUNTRY_OPTIONS.filter(
+          (c) =>
+            c.name.toLowerCase().includes(query) ||
+            c.code.toLowerCase().includes(query) ||
+            c.region.toLowerCase().includes(query),
+        )
+      : COUNTRY_OPTIONS;
+    return sortCountryOptions(filtered, sortMode);
+  }, [searchTerm, sortMode]);
+
+  useEffect(() => {
+    if (!selectedCountry || cache[selectedCountry]) return;
+    let cancelled = false;
+    setLoading(true);
+    fetch(`/api/passport/recommendations?country=${encodeURIComponent(selectedCountry)}`)
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as RecommendationsApiResponse;
+      })
+      .then((data) => {
+        if (cancelled || !data) return;
+        setCache((prev) => ({ ...prev, [selectedCountry]: data }));
+      })
+      .catch(() => {
+        // Ignore transient fetch errors
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCountry, cache]);
+
+  const activeData = cache[selectedCountry];
+  const activeCountryName = activeData?.countryName ?? getCountryName(selectedCountry);
+  const activeMetrics = activeData?.metrics ?? getCountryMetrics(selectedCountry);
+
+  const handleSelectCountry = (code: string): void => {
+    setSelectedCountry(code);
+    onSelectCountry?.(code);
+  };
+
+  return (
+    <section
+      data-testid="world-local-radio-section"
+      aria-label={w.heading}
+      className="apple-glass mt-6 rounded-3xl p-4 sm:p-6"
+    >
+      {/* Header + 3-way Country Sort Controls */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h2 className="flex items-center gap-2 text-base font-bold tracking-tight text-slate-900 dark:text-white sm:text-lg">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#3b6df6] to-emerald-500 text-white shadow-sm">
+              <Globe className="h-4 w-4" />
+            </span>
+            <span>{w.heading}</span>
+          </h2>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">{w.subtitle}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              {
+                mode: 'alphabetical' as const,
+                label: w.sortAlphabetical,
+                icon: <Globe className="h-3.5 w-3.5" />,
+              },
+              {
+                mode: 'tourism' as const,
+                label: w.sortTourism,
+                icon: <Plane className="h-3.5 w-3.5" />,
+              },
+              {
+                mode: 'population' as const,
+                label: w.sortPopulation,
+                icon: <Users className="h-3.5 w-3.5" />,
+              },
+            ] as const
+          ).map((item) => {
+            const active = sortMode === item.mode;
+            return (
+              <button
+                key={item.mode}
+                type="button"
+                data-testid={`country-sort-${item.mode}`}
+                aria-pressed={active}
+                onClick={() => setSortMode(item.mode)}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-[#3b6df6] text-white shadow-sm'
+                    : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/80'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Country Search */}
+      <div className="mt-3 flex items-center gap-2">
+        <div className="relative flex-1 sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            data-testid="world-country-search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder={w.searchPlaceholder}
+            aria-label={w.searchPlaceholder}
+            className="w-full rounded-full border border-slate-300/70 bg-white/80 py-1.5 pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-[#3b6df6] dark:border-white/15 dark:bg-slate-900/60 dark:text-white"
+          />
+        </div>
+      </div>
+
+      {/* Ordered Country Pills */}
+      <div
+        data-testid="world-country-list"
+        className="mt-3 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto pr-1"
+      >
+        {sortedCountries.map((country) => {
+          const isSelected = selectedCountry === country.code;
+          const metrics = getCountryMetrics(country.code);
+          const metricBadge =
+            sortMode === 'tourism'
+              ? formatTemplate(w.touristsBadgeTemplate, {
+                  value: formatCompactMillions(metrics.annualTouristsMillions),
+                })
+              : sortMode === 'population'
+                ? formatTemplate(w.populationBadgeTemplate, {
+                    value: formatCompactMillions(metrics.populationMillions),
+                  })
+                : null;
+
+          return (
+            <button
+              key={country.code}
+              type="button"
+              data-testid={`world-country-btn-${country.code}`}
+              aria-pressed={isSelected}
+              onClick={() => handleSelectCountry(country.code)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                isSelected
+                  ? 'bg-[#3b6df6] text-white shadow-sm'
+                  : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/80'
+              }`}
+            >
+              <span aria-hidden="true">{countryCodeToFlag(country.code)}</span>
+              <span>{country.name}</span>
+              {metricBadge && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                    isSelected
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-900/8 text-slate-500 dark:bg-white/10 dark:text-slate-300'
+                  }`}
+                >
+                  {metricBadge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Selected Country Local Music Showcase */}
+      <div className="apple-glass-card mt-4 rounded-2xl p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+              <span aria-hidden="true">{countryCodeToFlag(selectedCountry)}</span>
+              <span>
+                {formatTemplate(w.recommendedHeadingTemplate, { country: activeCountryName })}
+              </span>
+            </h3>
+            {activeData?.guide?.editorialTagline && (
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                {activeData.guide.editorialTagline}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="apple-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+              <Plane className="h-3 w-3 text-[#3b6df6] dark:text-sky-400" />
+              <span>
+                {formatTemplate(w.touristsBadgeTemplate, {
+                  value: formatCompactMillions(activeMetrics.annualTouristsMillions),
+                })}
+              </span>
+            </span>
+            <span className="apple-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+              <Users className="h-3 w-3 text-emerald-500" />
+              <span>
+                {formatTemplate(w.populationBadgeTemplate, {
+                  value: formatCompactMillions(activeMetrics.populationMillions),
+                })}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        {activeData?.guide?.signatureGenres && activeData.guide.signatureGenres.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {activeData.guide.signatureGenres.map((genre) => (
+              <span
+                key={genre}
+                className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#2563eb] dark:bg-sky-400/15 dark:text-sky-300"
+              >
+                <Music2 className="h-3 w-3" />
+                <span>{genre}</span>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {loading && !activeData ? (
+          <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>{w.loadingStations}</span>
+          </div>
+        ) : activeData && activeData.stations.length > 0 ? (
+          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {activeData.stations.map((station) => {
+              const isCurrent = activeStationId === station.id && isPlaying;
+              const topBitrate = station.streams.reduce(
+                (best, s) => Math.max(best, s.bitrateKbps ?? 0),
+                0,
+              );
+              return (
+                <div
+                  key={station.id}
+                  className={`flex flex-col justify-between gap-2 rounded-2xl border p-3 transition ${
+                    isCurrent
+                      ? 'border-[#3b6df6]/50 bg-[#3b6df6]/10 dark:border-sky-400/50 dark:bg-sky-500/15'
+                      : 'border-slate-900/8 bg-white/70 dark:border-white/10 dark:bg-slate-900/50'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Radio className="h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+                      <span className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                        {station.name}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-[10px] text-slate-500 dark:text-slate-400">
+                      {station.tags.length > 0
+                        ? station.tags.slice(0, 3).join(' · ')
+                        : w.localMusicBadge}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    {topBitrate > 0 ? (
+                      <span className="font-mono text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                        {topBitrate} kbps
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                        {w.localMusicBadge}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      data-testid={`world-local-play-${station.id}`}
+                      onClick={() => onPlayStation(station)}
+                      className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition ${
+                        isCurrent
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-[#3b6df6] text-white hover:bg-blue-600'
+                      }`}
+                    >
+                      <Play className="h-3 w-3" />
+                      <span>{isCurrent ? w.playingBadge : w.listenButton}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{w.noStations}</p>
+        )}
+      </div>
+    </section>
+  );
+}

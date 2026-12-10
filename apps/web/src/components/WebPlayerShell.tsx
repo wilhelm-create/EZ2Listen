@@ -96,6 +96,7 @@ import { MixBuilderModal } from './MixBuilderModal';
 import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
 import { ListeningPassportModal } from './ListeningPassportModal';
 import { PassportBadgeShield } from './PassportBadgeShield';
+import { WorldLocalRadioSection } from './WorldLocalRadioSection';
 import { PomodoroPanel } from './PomodoroPanel';
 import { AlarmModal, AlarmRingingBanner } from './AlarmModal';
 import { BedsideModeOverlay } from './BedsideModeOverlay';
@@ -1649,6 +1650,16 @@ export function WebPlayerShell({
           onAddCustomStations={isLobbySafeLocked ? undefined : addCustomStations}
           onRemoveCustomStation={isLobbySafeLocked ? undefined : removeCustomStation}
         />
+
+        {!isLobbySafeLocked && !isOffline ? (
+          <WorldLocalRadioSection
+            initialCountryCode={activeCountryCode}
+            activeStationId={activeStation?.id ?? null}
+            isPlaying={isPlaying}
+            onPlayStation={handlePlayStation}
+            onSelectCountry={(code) => setPreferredCountryCode(code)}
+          />
+        ) : null}
       </main>
 
       {beforeFooter}
@@ -2441,6 +2452,7 @@ export function WebPlayerShell({
         track={nowPlaying}
         station={activeStation}
         activeMixLayers={activeMixLayers}
+        overlayLayers={overlayLayers}
         blockedAdsCount={blockedAdsCount}
         ambassadorCode={ambassadorCode}
         lobbySafeLocked={isLobbySafeLocked}

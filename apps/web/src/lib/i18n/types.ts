@@ -789,4 +789,20 @@ export interface SiteDictionary {
     tunerSoundOffAria: string;
     moods: Record<TeleportMood, string>;
   };
+  worldLocalRadio: {
+    heading: string;
+    subtitle: string;
+    sortAlphabetical: string;
+    sortTourism: string;
+    sortPopulation: string;
+    searchPlaceholder: string;
+    touristsBadgeTemplate: string;
+    populationBadgeTemplate: string;
+    recommendedHeadingTemplate: string;
+    loadingStations: string;
+    noStations: string;
+    listenButton: string;
+    playingBadge: string;
+    localMusicBadge: string;
+  };
 }
