@@ -737,6 +737,7 @@ export function MusicVisualizerOverlay({
       : dict.visualizer.ambientSync;
 
   const handlePointerActivity = (): void => {
+    if (gameOpen) return;
     if (!hudManuallyHidden) {
       wakeHud();
     }

@@ -300,7 +300,7 @@ const RO_COPY: CosmicRunnerCopy = {
   pauseAria: 'Pune jocul în pauză',
   resumeAria: 'Reia jocul',
   playMusicAria: 'Pornește muzica',
-  pauseMusicAria: 'Pune muzica în pauză',
+  pauseMusicAria: 'Pauză muzică',
   closeAria: 'Închide Cosmic Beat Runner',
   livesAria: 'Vieți rămase',
 

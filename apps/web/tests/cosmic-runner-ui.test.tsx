@@ -758,4 +758,121 @@ describe('CosmicBeatGameOverlay v2 UI', () => {
     expect(screen.getByTestId('cosmic-game-overlay')).toBeTruthy();
     expect(screen.getByTestId('cosmic-theme-chip').textContent).toContain('Lo-fi');
   });
+
+  it('allows wheel and touch scrolling inside Hangar and Leaderboard without preventDefault and labels music toggle clearly', async () => {
+    const onTogglePlayPause = vi.fn();
+    const { rerender } = render(
+      <I18nProvider locale="en">
+        <CosmicBeatGameOverlay
+          open
+          onClose={vi.fn()}
+          palette={DEFAULT_PALETTE}
+          isPlaying={false}
+          onTogglePlayPause={onTogglePlayPause}
+        />
+      </I18nProvider>,
+    );
+
+    const musicBtn = screen.getByTestId('cosmic-music-toggle-button');
+    expect(musicBtn.textContent).toContain('Play music');
+    expect(musicBtn.textContent).not.toContain('DEMO');
+    expect(musicBtn.getAttribute('aria-label')).toBe('Play music');
+
+    fireEvent.click(musicBtn);
+    expect(onTogglePlayPause).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <I18nProvider locale="en">
+        <CosmicBeatGameOverlay
+          open
+          onClose={vi.fn()}
+          palette={DEFAULT_PALETTE}
+          isPlaying
+          onTogglePlayPause={onTogglePlayPause}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId('cosmic-music-toggle-button').textContent).toContain('Pause music');
+    expect(screen.getByTestId('cosmic-music-toggle-button').getAttribute('aria-label')).toBe(
+      'Pause music',
+    );
+
+    // Romanian labels
+    rerender(
+      <I18nProvider locale="ro">
+        <CosmicBeatGameOverlay
+          open
+          onClose={vi.fn()}
+          palette={DEFAULT_PALETTE}
+          isPlaying={false}
+          onTogglePlayPause={onTogglePlayPause}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId('cosmic-music-toggle-button').textContent).toContain(
+      'Pornește muzica',
+    );
+
+    rerender(
+      <I18nProvider locale="ro">
+        <CosmicBeatGameOverlay
+          open
+          onClose={vi.fn()}
+          palette={DEFAULT_PALETTE}
+          isPlaying
+          onTogglePlayPause={onTogglePlayPause}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId('cosmic-music-toggle-button').textContent).toContain('Pauză muzică');
+
+    // Hangar wheel + touch scrollability
+    fireEvent.click(screen.getByTestId('cosmic-open-hangar-button'));
+    const hangarPanel = screen.getByTestId('cosmic-hangar-panel');
+    const hangarScroll = screen.getByTestId('hangar-scroll-body');
+    expect(hangarScroll.style.touchAction).toBe('pan-y');
+
+    Object.defineProperty(hangarScroll, 'scrollHeight', { value: 900, configurable: true });
+    Object.defineProperty(hangarScroll, 'clientHeight', { value: 400, configurable: true });
+    hangarScroll.scrollTop = 0;
+
+    const bodyWheel = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
+    hangarScroll.dispatchEvent(bodyWheel);
+    expect(bodyWheel.defaultPrevented).toBe(false);
+
+    const bodyTouchMove = new Event('touchmove', { bubbles: true, cancelable: true });
+    hangarScroll.dispatchEvent(bodyTouchMove);
+    expect(bodyTouchMove.defaultPrevented).toBe(false);
+
+    // Wheel over panel backdrop/header forwards scroll cleanly without preventDefault
+    const backdropWheel = new WheelEvent('wheel', { deltaY: 150, bubbles: true, cancelable: true });
+    hangarPanel.dispatchEvent(backdropWheel);
+    expect(backdropWheel.defaultPrevented).toBe(false);
+    expect(hangarScroll.scrollTop).toBe(150);
+
+    fireEvent.click(screen.getByTestId('hangar-close-button'));
+
+    // Leaderboard wheel + touch scrollability
+    fireEvent.click(screen.getByTestId('cosmic-open-leaderboard-button'));
+    const lbPanel = screen.getByTestId('cosmic-leaderboard-panel');
+    const lbScroll = screen.getByTestId('leaderboard-scroll-body');
+    expect(lbScroll.style.touchAction).toBe('pan-y');
+
+    Object.defineProperty(lbScroll, 'scrollHeight', { value: 800, configurable: true });
+    Object.defineProperty(lbScroll, 'clientHeight', { value: 350, configurable: true });
+    lbScroll.scrollTop = 0;
+
+    const lbBodyWheel = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
+    lbScroll.dispatchEvent(lbBodyWheel);
+    expect(lbBodyWheel.defaultPrevented).toBe(false);
+
+    const lbBackdropWheel = new WheelEvent('wheel', {
+      deltaY: 90,
+      bubbles: true,
+      cancelable: true,
+    });
+    lbPanel.dispatchEvent(lbBackdropWheel);
+    expect(lbBackdropWheel.defaultPrevented).toBe(false);
+    expect(lbScroll.scrollTop).toBe(90);
+  });
 });

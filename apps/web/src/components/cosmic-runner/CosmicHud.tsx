@@ -89,12 +89,7 @@ export function CosmicHud({
         ? copy.dailySignalBadge
         : copy.demoSignalBadge;
 
-  const signalShort =
-    signalSource === 'live'
-      ? copy.liveSignalShort
-      : signalSource === 'daily'
-        ? copy.dailySignalShort
-        : copy.demoSignalShort;
+  const musicToggleLabel = isPlaying ? copy.pauseMusicAria : copy.playMusicAria;
 
   const dotColorClass =
     signalSource === 'live'
@@ -298,16 +293,17 @@ export function CosmicHud({
           <button
             type="button"
             onClick={onTogglePlayPause}
-            aria-label={isPlaying ? copy.pauseMusicAria : copy.playMusicAria}
-            title={isPlaying ? copy.pauseMusicAria : copy.playMusicAria}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/15 bg-[#0a1024]/70 px-3 text-xs font-semibold text-slate-100 backdrop-blur-2xl transition hover:border-cyan-400/40 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-sky-400"
+            aria-label={musicToggleLabel}
+            title={musicToggleLabel}
+            data-testid="cosmic-music-toggle-button"
+            className="inline-flex h-10 w-10 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#0a1024]/70 text-xs font-semibold text-slate-100 backdrop-blur-2xl transition hover:border-cyan-400/40 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-sky-400 sm:w-auto sm:px-3"
           >
             {isPlaying ? (
               <Pause className="h-3.5 w-3.5 text-cyan-300" />
             ) : (
               <Play className="h-3.5 w-3.5 fill-current text-violet-300" />
             )}
-            <span className="hidden sm:inline">{signalShort}</span>
+            <span className="hidden sm:inline">{musicToggleLabel}</span>
           </button>
 
           <button

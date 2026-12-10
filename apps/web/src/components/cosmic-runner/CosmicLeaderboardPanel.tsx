@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Crosshair,
   Crown,
@@ -78,6 +78,7 @@ export function CosmicLeaderboardPanel({
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<FetchCosmicLeaderboardResult | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -125,17 +126,28 @@ export function CosmicLeaderboardPanel({
 
   const pulseClass = reducedMotion ? '' : 'animate-pulse';
 
+  const handlePanelWheel = (event: React.WheelEvent<HTMLDivElement>): void => {
+    const body = scrollBodyRef.current;
+    if (!body || body.scrollHeight <= body.clientHeight) return;
+    if (event.target instanceof Node && body.contains(event.target)) return;
+    const multiplier =
+      event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? body.clientHeight : 1;
+    body.scrollTop += event.deltaY * multiplier;
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={copy.leaderboardTitle}
       data-testid="cosmic-leaderboard-panel"
+      onWheel={handlePanelWheel}
+      style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
       className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 p-3 backdrop-blur-md sm:p-6"
     >
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0a1024]/92 shadow-[0_28px_80px_-15px_rgba(0,0,0,0.95)]">
+      <div className="flex max-h-[90vh] max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0a1024]/92 shadow-[0_28px_80px_-15px_rgba(0,0,0,0.95)]">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-6">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-6">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-500/20 text-amber-300">
               <Trophy className="h-4.5 w-4.5" />
@@ -163,7 +175,7 @@ export function CosmicLeaderboardPanel({
         </div>
 
         {/* Board Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-3 sm:px-6">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-3 sm:px-6">
           <div role="tablist" aria-label={copy.leaderboardTitle} className="inline-flex gap-1.5 rounded-full border border-white/10 bg-white/5 p-1">
             {BOARD_TABS.map((tab) => {
               const active = board === tab;
@@ -199,7 +211,12 @@ export function CosmicLeaderboardPanel({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-3 sm:p-6">
+        <div
+          ref={scrollBodyRef}
+          data-testid="leaderboard-scroll-body"
+          style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y p-5 space-y-3 sm:p-6"
+        >
           {showPassportHint ? (
             <div
               data-testid="leaderboard-passport-hint"

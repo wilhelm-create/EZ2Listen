@@ -107,8 +107,11 @@ export function CosmicModeSelect({
         : copy.demoSignalBadge;
 
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto px-3 pt-20 pb-6 sm:p-6">
-      <div className="w-full max-w-3xl rounded-3xl border border-white/15 bg-[#0a1024]/80 p-5 text-center backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(0,0,0,0.92)] sm:p-7">
+    <div
+      style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
+      className="absolute inset-0 z-20 flex overflow-y-auto overscroll-contain touch-pan-y px-3 pt-20 pb-6 sm:p-6"
+    >
+      <div className="m-auto w-full max-w-3xl rounded-3xl border border-white/15 bg-[#0a1024]/80 p-5 text-center backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(0,0,0,0.92)] sm:p-7">
         {/* Top Meta Chips: Signal, Theme, Orb Bank */}
         <div className="mb-3 flex flex-wrap items-center justify-center gap-2">
           <div className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/35 bg-cyan-500/12 px-3 py-1 text-xs font-semibold text-cyan-200">

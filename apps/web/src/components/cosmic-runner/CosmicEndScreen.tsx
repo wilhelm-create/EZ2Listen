@@ -170,9 +170,10 @@ export function CosmicEndScreen({
   return (
     <div
       data-testid={isZenSummary ? 'cosmic-zen-summary' : 'cosmic-gameover-panel'}
-      className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto p-4"
+      style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
+      className="absolute inset-0 z-20 flex overflow-y-auto overscroll-contain touch-pan-y p-4"
     >
-      <div className="w-full max-w-md rounded-3xl border border-white/15 bg-[#0a1024]/88 p-6 text-center backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(0,0,0,0.9)] sm:p-7">
+      <div className="m-auto w-full max-w-md rounded-3xl border border-white/15 bg-[#0a1024]/88 p-6 text-center backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(0,0,0,0.9)] sm:p-7">
         {!isZenSummary && snapshot.isNewRecord ? (
           <div className="mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-300/45 bg-amber-400/20 px-3 py-1 text-xs font-bold text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.35)]">
             <Trophy className="h-3.5 w-3.5" />

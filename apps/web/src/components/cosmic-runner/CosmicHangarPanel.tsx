@@ -46,6 +46,7 @@ export function CosmicHangarPanel({
 }: CosmicHangarPanelProps): React.ReactElement | null {
   const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null);
   const canvasRefs = useRef<Map<string, HTMLCanvasElement>>(new Map());
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -253,17 +254,28 @@ export function CosmicHangarPanel({
     );
   };
 
+  const handlePanelWheel = (event: React.WheelEvent<HTMLDivElement>): void => {
+    const body = scrollBodyRef.current;
+    if (!body || body.scrollHeight <= body.clientHeight) return;
+    if (event.target instanceof Node && body.contains(event.target)) return;
+    const multiplier =
+      event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? body.clientHeight : 1;
+    body.scrollTop += event.deltaY * multiplier;
+  };
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={copy.hangarTitle}
       data-testid="cosmic-hangar-panel"
+      onWheel={handlePanelWheel}
+      style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
       className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 p-3 backdrop-blur-md sm:p-6"
     >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0a1024]/92 shadow-[0_28px_80px_-15px_rgba(0,0,0,0.95)]">
+      <div className="flex max-h-[90vh] max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-white/15 bg-[#0a1024]/92 shadow-[0_28px_80px_-15px_rgba(0,0,0,0.95)]">
         {/* Panel Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-6">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-6">
           <div>
             <h3 className="bg-gradient-to-r from-cyan-300 via-violet-300 to-fuchsia-300 bg-clip-text text-xl font-black text-transparent sm:text-2xl">
               {copy.hangarTitle}
@@ -302,7 +314,12 @@ export function CosmicHangarPanel({
         </div>
 
         {/* Scrollable Content */}
-        <div className="overflow-y-auto p-5 space-y-6 sm:p-6">
+        <div
+          ref={scrollBodyRef}
+          data-testid="hangar-scroll-body"
+          style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y p-5 space-y-6 sm:p-6"
+        >
           <section aria-labelledby="hangar-ships-heading">
             <h4
               id="hangar-ships-heading"
