@@ -319,6 +319,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: '스캔하여 무료 수면 및 여행 오디오 듣기',
     localBadgePrefix: '로컬',
   },
+  vi: {
+    proBadge: '100% Miễn bản quyền · Miễn phí tác quyền PRO',
+    proPopoverTitle: 'Vì sao âm thanh tạo sinh không cần giấy phép bản quyền PRO',
+    proPopoverBody:
+      'Cả 8 không gian âm thanh đều được tổng hợp bằng toán học theo thời gian thực ngay trong trình duyệt của bạn qua Web Audio API. Hoàn toàn không có bản ghi âm có bản quyền, không phát sóng lại từ bên thứ ba và không thuộc danh mục bản quyền của các tổ chức quản lý tập thể (VCPMC / PRO).',
+    proPopoverClose: 'Đóng thông tin bản quyền',
+    receptionLabel: 'Ki-ốt Lễ tân & Sảnh chờ',
+    qrToggleLabel: 'QR cho khách',
+    qrCaption: 'Quét để nghe âm thanh ngủ & du lịch miễn phí',
+    localBadgePrefix: 'Địa phương',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
