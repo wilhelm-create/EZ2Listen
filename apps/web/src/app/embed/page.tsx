@@ -39,8 +39,10 @@ function parseTheme(value?: string, mode?: EmbedConfig['mode']): EmbedConfig['th
 function parseLang(value?: string): EmbedConfig['lang'] {
   if (!value) return 'en';
   const normalized = value.trim().toLowerCase();
-  if (isLocale(normalized)) return normalized;
-  const base = normalized.split('-')[0];
+  const alias = normalized === 'in' ? 'id' : normalized === 'ua' ? 'uk' : normalized;
+  if (isLocale(alias)) return alias;
+  const rawBase = normalized.split(/[-_]/)[0] ?? '';
+  const base = rawBase === 'in' ? 'id' : rawBase === 'ua' ? 'uk' : rawBase;
   if (base && isLocale(base)) return base;
   return 'en';
 }

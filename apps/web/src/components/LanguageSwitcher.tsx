@@ -89,7 +89,7 @@ export function LanguageSwitcher({
         <div
           role="menu"
           aria-label={dict.common.languageLabel}
-          className="apple-glass absolute right-0 top-full z-50 mt-2 min-w-[11.5rem] rounded-2xl p-1.5 shadow-xl"
+          className="apple-glass absolute right-0 top-full z-50 mt-2 max-h-[70vh] min-w-[11.5rem] overflow-y-auto rounded-2xl p-1.5 shadow-xl"
         >
           {LOCALES.map((target) => {
             const meta = LOCALE_META[target];

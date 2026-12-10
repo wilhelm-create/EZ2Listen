@@ -4,6 +4,7 @@ import { SetHtmlLang } from '../../components/SetHtmlLang';
 import { I18nProvider } from '../../lib/i18n/context';
 import {
   DEFAULT_LOCALE,
+  getLocaleDirection,
   isLocale,
   NON_DEFAULT_LOCALES,
 } from '../../lib/i18n/locales';
@@ -30,10 +31,12 @@ export default async function LocaleLayout({
     notFound();
   }
 
+  const dir = getLocaleDirection(rawLocale);
+
   return (
     <I18nProvider locale={rawLocale}>
-      <SetHtmlLang lang={rawLocale} />
-      <div lang={rawLocale} className="contents">
+      <SetHtmlLang lang={rawLocale} dir={dir} />
+      <div lang={rawLocale} dir={dir} className="contents">
         {children}
       </div>
     </I18nProvider>

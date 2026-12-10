@@ -14,6 +14,27 @@ export const ALL_TARGET_LOCALES = [
   'el',
   'cs',
   'hr',
+  'nl',
+  'hu',
+  'bg',
+  'ru',
+  'tr',
+  'uk',
+  'sv',
+  'da',
+  'fi',
+  'sk',
+  'sr',
+  'ja',
+  'zh',
+  'ko',
+  'vi',
+  'id',
+  'hi',
+  'bn',
+  'ar',
+  'he',
+  'fa',
 ] as const;
 
 export type TargetLocale = (typeof ALL_TARGET_LOCALES)[number];
@@ -136,8 +157,29 @@ export function absoluteSiteUrl(locale: Locale, pagePath: SitePagePath = ''): st
   return path === '/' ? SITE_BASE_URL : `${SITE_BASE_URL}${path}`;
 }
 
+const RTL_LOCALES: ReadonlySet<string> = new Set(['ar', 'he', 'fa']);
+
+export function getLocaleDirection(locale: string): 'ltr' | 'rtl' {
+  return RTL_LOCALES.has(locale) ? 'rtl' : 'ltr';
+}
+
+const EZ2STAY_MARKETING_LOCALES: ReadonlySet<string> = new Set([
+  'ro',
+  'es',
+  'de',
+  'fr',
+  'it',
+  'pt',
+  'pl',
+  'el',
+  'cs',
+  'hr',
+]);
+
 export function ez2stayUrl(locale: Locale): string {
-  return locale === 'en' ? 'https://ez2stay.com' : `https://ez2stay.com/${locale}`;
+  return EZ2STAY_MARKETING_LOCALES.has(locale)
+    ? `https://ez2stay.com/${locale}`
+    : 'https://ez2stay.com';
 }
 
 export function buildLanguageAlternatesMap(

@@ -1,6 +1,6 @@
 # EZ2Listen i18n Sequential Rollout Specification
 
-This document is the standalone, zero-context specification for adding each target language to EZ2Listen (`apps/web`), one language per chat, until all **11 locales** (`en` + 10 target languages) are live in production.
+This document is the standalone, zero-context specification for adding each target language to EZ2Listen (`apps/web`), one language per chat/workflow step, until all **32 locales** (`en` + 10 Wave 1 + 21 Wave 2 EZ2Stay guidebook languages) are live in production.
 
 ---
 
@@ -17,7 +17,7 @@ This document is the standalone, zero-context specification for adding each targ
 
 ---
 
-## 2. Exact 10-Language Rollout Queue
+## 2. Exact 31-Language Rollout Queue (Wave 1 + Wave 2 EZ2Stay Guidebook Parity)
 
 Process **strictly one language per conversation** in this exact order:
 
@@ -33,6 +33,27 @@ Process **strictly one language per conversation** in this exact order:
 | 8 | `el` | `Ελληνικά` | `EL` | `el-GR` | `el_GR` | Natural modern Greek (`α-ω` with monotonic tonos), concise product UI, clear formal legal/privacy phrasing. |
 | 9 | `cs` | `Čeština` | `CS` | `cs-CZ` | `cs_CZ` | Natural Czech with full diacritics (`á č ď é ě í ň ó ř š ť ú ů ý ž`), concise modern UI, clear formal legal/privacy phrasing. |
 | 10 | `hr` | `Hrvatski` | `HR` | `hr-HR` | `hr_HR` | Natural Croatian with full diacritics (`č ć đ š ž`), concise modern UI, clear formal legal/privacy phrasing. |
+| 11 | `nl` | `Nederlands` | `NL` | `nl-NL` | `nl_NL` | Natural, idiomatic Dutch, concise modern UI (`je`/`u` consistently), clear formal legal/privacy phrasing. |
+| 12 | `hu` | `Magyar` | `HU` | `hu-HU` | `hu_HU` | Natural Hungarian with full diacritics (`á é í ó ö ő ú ü ű`), concise UI, clear formal legal/privacy phrasing. |
+| 13 | `bg` | `Български` | `BG` | `bg-BG` | `bg_BG` | Natural Bulgarian in Cyrillic script, concise modern UI, clear formal legal/privacy phrasing. |
+| 14 | `ru` | `Русский` | `RU` | `ru-RU` | `ru_RU` | Natural Russian in Cyrillic script, concise UI (`вы` / infinitives), clear formal legal/privacy phrasing. |
+| 15 | `tr` | `Türkçe` | `TR` | `tr-TR` | `tr_TR` | Natural Turkish with full diacritics (`ç ğ ı İ ö ş ü`), concise UI, clear formal legal/privacy phrasing. |
+| 16 | `uk` | `Українська` | `UK` | `uk-UA` | `uk_UA` | Natural Ukrainian in Cyrillic script (`є і ї ґ`), concise UI, clear formal legal/privacy phrasing. |
+| 17 | `sv` | `Svenska` | `SV` | `sv-SE` | `sv_SE` | Natural Swedish (`å ä ö`), concise modern UI, clear formal legal/privacy phrasing. |
+| 18 | `da` | `Dansk` | `DA` | `da-DK` | `da_DK` | Natural Danish (`æ ø å`), concise modern UI, clear formal legal/privacy phrasing. |
+| 19 | `fi` | `Suomi` | `FI` | `fi-FI` | `fi_FI` | Natural Finnish (`ä ö`), concise modern UI, clear formal legal/privacy phrasing. |
+| 20 | `sk` | `Slovenčina` | `SK` | `sk-SK` | `sk_SK` | Natural Slovak with full diacritics (`á ä č ď é í ĺ ľ ň ó ô ŕ š ť ú ý ž`), concise UI, clear formal legal/privacy phrasing. |
+| 21 | `sr` | `Српски` | `SR` | `sr-Cyrl-RS` | `sr_RS` | Natural Serbian in Cyrillic script (`Српски`, `ђ ј љ њ ћ џ`), concise UI, clear formal legal/privacy phrasing. |
+| 22 | `ja` | `日本語` | `JA` | `ja-JP` | `ja_JP` | Natural polite Japanese (`です/ます`), concise modern UI, clear formal legal/privacy phrasing. |
+| 23 | `zh` | `中文` | `ZH` | `zh-CN` | `zh_CN` | Natural Simplified Chinese (`简体中文`), concise modern UI, clear formal legal/privacy phrasing. |
+| 24 | `ko` | `한국어` | `KO` | `ko-KR` | `ko_KR` | Natural polite Korean (`해요체/합니다체`), concise modern UI, clear formal legal/privacy phrasing. |
+| 25 | `vi` | `Tiếng Việt` | `VI` | `vi-VN` | `vi_VN` | Natural Vietnamese with full tone/vowel diacritics, concise UI, clear formal legal/privacy phrasing. |
+| 26 | `id` | `Bahasa Indonesia` | `ID` | `id-ID` | `id_ID` | Natural, idiomatic Indonesian, concise modern UI, clear formal legal/privacy phrasing. |
+| 27 | `hi` | `हिन्दी` | `HI` | `hi-IN` | `hi_IN` | Natural Hindi in Devanagari script, concise modern UI, clear formal legal/privacy phrasing. |
+| 28 | `bn` | `বাংলা` | `BN` | `bn-BD` | `bn_BD` | Natural Bengali in Bengali script, concise modern UI, clear formal legal/privacy phrasing. |
+| 29 | `ar` | `العربية` | `AR` | `ar-u-nu-latn` | `ar_AR` | Natural Modern Standard Arabic (RTL) with Western digits `0-9` for numbers/versions, concise UI, clear formal legal/privacy phrasing. |
+| 30 | `he` | `עברית` | `HE` | `he-IL` | `he_IL` | Natural modern Hebrew (RTL), concise UI, clear formal legal/privacy phrasing. |
+| 31 | `fa` | `فارسی` | `FA` | `fa-IR` | `fa_IR` | Natural modern Persian (RTL) with Western digits `0-9` for numbers/versions, concise UI, clear formal legal/privacy phrasing. |
 
 ---
 
