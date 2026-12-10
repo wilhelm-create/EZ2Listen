@@ -602,23 +602,27 @@ function main() {
   }
 
   if (opts.verifyFull) {
-    const runSuite = (cwd) => {
+    const runSuite = (cwd, inWorktree = false) => {
+      const vitestExtra = inWorktree ? ' --pool=forks' : '';
       runCommandOrThrow('npm run typecheck', cwd);
       runCommandOrThrow(
-        'npm test --workspace=apps/web -- tests/i18n.test.ts tests/seo-aeo-analytics.test.ts',
+        `npm test --workspace=apps/web -- tests/i18n.test.ts tests/seo-aeo-analytics.test.ts${vitestExtra}`,
         cwd,
       );
-      runCommandOrThrow('npm test --workspace=packages/core', cwd);
+      runCommandOrThrow(`npm test --workspace=packages/core${vitestExtra ? ' -- --pool=forks' : ''}`, cwd);
       runCommandOrThrow('npm run build:web', cwd);
     };
 
-    if (hasUnrelatedDirtyFiles(opts.locale)) {
-      console.log(
-        '[verify-i18n-rollout] Detected unrelated dirty working-tree files; running --verify-full in clean isolated HEAD worktree.',
+    try {
+      runSuite(ROOT, false);
+    } catch (rootErr) {
+      if (!hasUnrelatedDirtyFiles(opts.locale)) {
+        throw rootErr;
+      }
+      console.warn(
+        `[verify-i18n-rollout] Root check failed while unrelated dirty files exist (${rootErr.message}); retrying --verify-full in clean isolated HEAD worktree.`,
       );
-      runInCleanWorktree(opts.locale, runSuite);
-    } else {
-      runSuite(ROOT);
+      runInCleanWorktree(opts.locale, (wt) => runSuite(wt, true));
     }
   }
 }
