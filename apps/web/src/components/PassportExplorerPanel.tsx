@@ -130,7 +130,7 @@ export function PassportExplorerPanel({
                 key={region}
                 type="button"
                 onClick={() => setSelectedRegion(region)}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                className={`min-h-[44px] rounded-full px-3 py-1.5 text-[11px] font-semibold transition motion-reduce:transition-none ${
                   active
                     ? 'bg-[#3b6df6] text-white shadow-sm'
                     : 'apple-glass-pill text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
@@ -142,12 +142,12 @@ export function PassportExplorerPanel({
           })}
         </div>
 
-        <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+        <label className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center gap-2 px-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
           <input
             type="checkbox"
             checked={unvisitedOnly}
             onChange={(e) => setUnvisitedOnly(e.target.checked)}
-            className="h-3.5 w-3.5 rounded border-slate-300 accent-[#3b6df6]"
+            className="h-4 w-4 rounded border-slate-300 accent-[#3b6df6]"
           />
           <span>{c.unvisitedOnly}</span>
         </label>
@@ -166,7 +166,7 @@ export function PassportExplorerPanel({
             key={item.mode}
             type="button"
             onClick={() => setSortMode(item.mode)}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+            className={`min-h-[44px] rounded-full px-3 py-1.5 text-[11px] font-semibold transition motion-reduce:transition-none ${
               sortMode === item.mode
                 ? 'bg-[#3b6df6] text-white shadow-sm'
                 : 'apple-glass-pill text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
@@ -190,14 +190,14 @@ export function PassportExplorerPanel({
               type="button"
               data-testid={`explorer-country-${guide.countryCode}`}
               onClick={() => setSelectedCountry(guide.countryCode)}
-              className={`apple-glass-card flex flex-col justify-between rounded-2xl p-3 text-left transition ${
+              className={`apple-glass-card flex min-h-[44px] flex-col justify-between rounded-2xl p-3 text-left transition motion-reduce:transition-none ${
                 isSelected
                   ? 'ring-2 ring-[#3b6df6] dark:ring-sky-400'
                   : 'hover:bg-slate-900/5 dark:hover:bg-white/5'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
                   <span>{countryCodeToFlag(guide.countryCode)}</span>
                   <span className="truncate">{getCountryName(guide.countryCode)}</span>
                 </span>
@@ -250,7 +250,7 @@ export function PassportExplorerPanel({
 
           {loading && !activeData ? (
             <div className="mt-3 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
               <span>{c.loadingChannels}</span>
             </div>
           ) : activeData && activeData.stations.length > 0 ? (
@@ -277,7 +277,7 @@ export function PassportExplorerPanel({
                     type="button"
                     data-testid={`explorer-play-${station.id}`}
                     onClick={() => onPlayStation?.(station)}
-                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl bg-[#3b6df6] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-blue-600"
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl bg-[#3b6df6] px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-blue-600 motion-reduce:transition-none"
                   >
                     <Play className="h-3 w-3" />
                     <span>{c.listenNow}</span>

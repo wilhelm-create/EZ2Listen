@@ -168,16 +168,16 @@ export function PassportDuelPanel({
                 : c.verdictTie}
           </p>
 
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-3 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
             {duelComparison.metrics.map((m) => (
               <div
                 key={m.key}
-                className="rounded-xl bg-slate-900/5 p-2.5 dark:bg-white/5"
+                className="min-w-0 rounded-xl bg-slate-900/5 p-2.5 dark:bg-white/5"
               >
                 <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   {metricLabel(m.key)}
                 </div>
-                <div className="mt-1 flex items-baseline justify-between gap-2 text-xs font-bold">
+                <div className="mt-1 flex flex-wrap items-baseline justify-between gap-1 text-xs font-bold">
                   <span
                     className={
                       m.winner === 'local'
@@ -206,7 +206,7 @@ export function PassportDuelPanel({
               type="button"
               onClick={() => void handleCopyChallenge()}
               disabled={creating}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#3b6df6] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-600 disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#3b6df6] px-3 py-1.5 text-xs font-semibold text-white transition motion-reduce:transition-none hover:bg-blue-600 disabled:opacity-60"
             >
               {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               <span>{copied ? c.challengeCopied : c.sendScoreBack}</span>
@@ -215,7 +215,7 @@ export function PassportDuelPanel({
               <button
                 type="button"
                 onClick={onClearIncomingChallenge}
-                className="apple-glass-pill inline-flex min-h-[38px] items-center rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
+                className="apple-glass-pill inline-flex min-h-[44px] items-center rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 transition motion-reduce:transition-none hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
               >
                 {c.dismissDuel}
               </button>
@@ -246,7 +246,7 @@ export function PassportDuelPanel({
             value={nickname}
             onChange={(e) => setNickname(e.target.value)}
             placeholder={c.nicknamePlaceholder}
-            className="mt-1 w-full rounded-xl border border-slate-300/70 bg-white/80 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#3b6df6] dark:border-white/15 dark:bg-slate-900/60 dark:text-white"
+            className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300/70 bg-white/80 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#3b6df6] dark:border-white/15 dark:bg-slate-900/60 dark:text-white"
           />
         </div>
 
@@ -256,7 +256,7 @@ export function PassportDuelPanel({
             data-testid="copy-challenge-link-btn"
             onClick={() => void handleCopyChallenge()}
             disabled={creating}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#3b6df6] to-indigo-500 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-60"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#3b6df6] to-indigo-500 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition motion-reduce:transition-none hover:brightness-105 disabled:opacity-60"
           >
             {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copied ? c.challengeCopied : c.copyChallengeLink}</span>
@@ -266,7 +266,7 @@ export function PassportDuelPanel({
             type="button"
             onClick={() => void handleShareChallenge()}
             disabled={creating}
-            className="apple-glass-pill inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
+            className="apple-glass-pill inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 transition motion-reduce:transition-none hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10"
           >
             <Share2 className="h-3.5 w-3.5" />
             <span>{c.shareChallengeBtn}</span>
@@ -419,7 +419,7 @@ export function PassportLeaderboardPanel({
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
                 placeholder={c.nicknamePlaceholder}
-                className="mt-1 w-full rounded-xl border border-slate-300/70 bg-white/80 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#3b6df6] dark:border-white/15 dark:bg-slate-900/60 dark:text-white"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300/70 bg-white/80 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#3b6df6] dark:border-white/15 dark:bg-slate-900/60 dark:text-white"
               />
             </div>
 
@@ -434,7 +434,7 @@ export function PassportLeaderboardPanel({
                 id="leaderboard-country"
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300/70 bg-white/80 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#3b6df6] dark:border-white/15 dark:bg-slate-900/60 dark:text-white"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300/70 bg-white/80 px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#3b6df6] dark:border-white/15 dark:bg-slate-900/60 dark:text-white"
               >
                 <option value="">—</option>
                 {COUNTRY_OPTIONS.map((opt) => (
@@ -454,7 +454,7 @@ export function PassportLeaderboardPanel({
             type="submit"
             data-testid="join-competition-btn"
             disabled={submitting}
-            className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#3b6df6] to-indigo-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-60"
+            className="mt-3 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#3b6df6] to-indigo-500 px-4 py-2 text-xs font-semibold text-white shadow-sm transition motion-reduce:transition-none hover:brightness-105 disabled:opacity-60"
           >
             <Trophy className="h-3.5 w-3.5" />
             <span>{submitting ? c.joiningLabel : c.joinCompetitionBtn}</span>
@@ -473,7 +473,7 @@ export function PassportLeaderboardPanel({
                 type="button"
                 data-testid={`leaderboard-board-${tab.id}`}
                 onClick={() => setBoard(tab.id)}
-                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                className={`inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold transition motion-reduce:transition-none ${
                   active
                     ? 'bg-[#3b6df6] text-white shadow-sm'
                     : 'apple-glass-pill text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
@@ -561,7 +561,7 @@ export function PassportLeaderboardPanel({
             <button
               type="button"
               onClick={() => setConfirmingLeave(true)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 transition hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+              className="inline-flex min-h-[44px] items-center gap-1 px-2 text-xs font-medium text-slate-500 transition motion-reduce:transition-none hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>{c.leaveLeaderboardBtn}</span>
@@ -572,14 +572,14 @@ export function PassportLeaderboardPanel({
                 type="button"
                 onClick={() => void handleLeave()}
                 disabled={submitting}
-                className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-700"
+                className="inline-flex min-h-[44px] items-center rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition motion-reduce:transition-none hover:bg-rose-700"
               >
                 {c.confirmLeaveBtn}
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmingLeave(false)}
-                className="apple-glass-pill rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                className="apple-glass-pill inline-flex min-h-[44px] items-center rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 transition motion-reduce:transition-none dark:text-slate-200"
               >
                 {c.cancelLeaveBtn}
               </button>

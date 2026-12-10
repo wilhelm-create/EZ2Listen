@@ -229,7 +229,7 @@ export function ListeningPassportModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-3 backdrop-blur-sm dark:bg-slate-950/65 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/25 p-0 backdrop-blur-sm dark:bg-slate-950/65 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={dict.passportModal.dialogAria}
@@ -240,7 +240,10 @@ export function ListeningPassportModal({
         }
       }}
     >
-      <div className="apple-glass max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl p-4 sm:p-6">
+      <div
+        data-testid="listening-passport-sheet"
+        className="apple-glass max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto rounded-t-3xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6"
+      >
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
@@ -265,7 +268,7 @@ export function ListeningPassportModal({
             type="button"
             onClick={onClose}
             aria-label={dict.passportModal.closeAria}
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-slate-500 transition motion-reduce:transition-none hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -293,7 +296,7 @@ export function ListeningPassportModal({
                 aria-selected={isActive}
                 data-testid={`passport-tab-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                className={`relative inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition motion-reduce:transition-none ${
                   isActive
                     ? 'bg-[#3b6df6] text-white shadow-sm'
                     : 'apple-glass-pill text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
@@ -344,9 +347,9 @@ export function ListeningPassportModal({
               className="apple-glass-card mt-4 rounded-2xl p-3.5 sm:p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   <PassportBadgeShield badgeId={activeShieldId} size="lg" />
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-xs font-bold text-slate-900 dark:text-white">
                       {activeShieldMeta.title} ·{' '}
                       {formatTemplate(c.levelLabel, { level: competitionProfile.level.level })} (
@@ -365,7 +368,7 @@ export function ListeningPassportModal({
                 <button
                   type="button"
                   onClick={() => setActiveTab('duel')}
-                  className="apple-glass-pill inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold text-[#2563eb] transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800"
+                  className="apple-glass-pill inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-semibold text-[#2563eb] transition motion-reduce:transition-none hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800"
                 >
                   <Swords className="h-3 w-3" />
                   <span>{c.challengeFriendBtn}</span>
@@ -373,7 +376,7 @@ export function ListeningPassportModal({
               </div>
               <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#3b6df6] via-violet-500 to-pink-500 transition-all duration-300"
+                  className="h-full rounded-full bg-gradient-to-r from-[#3b6df6] via-violet-500 to-pink-500 transition-all duration-300 motion-reduce:transition-none"
                   style={{ width: `${competitionProfile.level.progressPct}%` }}
                 />
               </div>
@@ -384,7 +387,7 @@ export function ListeningPassportModal({
           {/* Tile 1: Ad-Free Hours */}
           <div
             data-testid="passport-tile-hours"
-            className="apple-glass-card flex flex-col justify-between rounded-2xl p-3.5 sm:p-4"
+            className="apple-glass-card flex min-w-0 flex-col justify-between rounded-2xl p-3.5 sm:p-4"
           >
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
               <Clock className="h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400" />
@@ -407,7 +410,7 @@ export function ListeningPassportModal({
           {/* Tile 2: Countries Visited */}
           <div
             data-testid="passport-tile-countries"
-            className="apple-glass-card flex flex-col justify-between rounded-2xl p-3.5 sm:p-4"
+            className="apple-glass-card flex min-w-0 flex-col justify-between rounded-2xl p-3.5 sm:p-4"
           >
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
               <Globe className="h-3.5 w-3.5 shrink-0 text-indigo-500 dark:text-indigo-400" />
@@ -444,7 +447,7 @@ export function ListeningPassportModal({
           {/* Tile 3: Data Saved (MB via 0-MB audio) */}
           <div
             data-testid="passport-tile-data-saved"
-            className="apple-glass-card flex flex-col justify-between rounded-2xl p-3.5 sm:p-4"
+            className="apple-glass-card flex min-w-0 flex-col justify-between rounded-2xl p-3.5 sm:p-4"
           >
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
               <WifiOff className="h-3.5 w-3.5 shrink-0 text-violet-500 dark:text-violet-400" />
@@ -466,7 +469,7 @@ export function ListeningPassportModal({
           {/* Tile 4: Current Streak */}
           <div
             data-testid="passport-tile-streak"
-            className="apple-glass-card flex flex-col justify-between rounded-2xl p-3.5 sm:p-4"
+            className="apple-glass-card flex min-w-0 flex-col justify-between rounded-2xl p-3.5 sm:p-4"
           >
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-pink-500 dark:text-pink-400" />
@@ -505,7 +508,7 @@ export function ListeningPassportModal({
                     <div
                       key={badge.id}
                       data-testid={`passport-badge-${badge.id}`}
-                      className={`flex flex-col items-center rounded-2xl border p-3 text-center transition ${
+                      className={`flex flex-col items-center rounded-2xl border p-3 text-center transition motion-reduce:transition-none ${
                         badge.unlocked
                           ? 'border-amber-400/45 bg-gradient-to-b from-amber-500/12 to-transparent shadow-sm dark:bg-amber-400/10'
                           : 'border-slate-900/8 bg-slate-900/5 opacity-80 dark:border-white/10 dark:bg-white/5'
@@ -548,7 +551,7 @@ export function ListeningPassportModal({
         {/* Top Stations + Live 1080x1080 Canvas Passport Card */}
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
           {/* Top Stations List */}
-          <div className="apple-glass-card flex flex-col rounded-2xl p-4">
+          <div className="apple-glass-card flex min-w-0 flex-col rounded-2xl p-4">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
               <Radio className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
               <h3>{dict.passportModal.topStationsHeading}</h3>
@@ -594,7 +597,7 @@ export function ListeningPassportModal({
           </div>
 
           {/* Live 1080x1080 Share Card Preview + Download & Share */}
-          <div className="apple-glass-card flex flex-col items-center rounded-2xl p-4">
+          <div className="apple-glass-card flex min-w-0 flex-col items-center rounded-2xl p-4">
             <h3 className="self-start text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
               {dict.passportModal.cardPreviewHeading}
             </h3>
@@ -611,7 +614,7 @@ export function ListeningPassportModal({
               <button
                 type="button"
                 onClick={handleDownloadPng}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition motion-reduce:transition-none hover:bg-[#2b5ce6]"
               >
                 <Download className="h-4 w-4 shrink-0" />
                 <span>{dict.passportModal.downloadPng}</span>
@@ -622,7 +625,7 @@ export function ListeningPassportModal({
                 onClick={() => {
                   void handleShare();
                 }}
-                className="apple-glass-pill inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-white dark:text-slate-100 dark:hover:bg-slate-800/80"
+                className="apple-glass-pill inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-slate-800 transition motion-reduce:transition-none hover:bg-white dark:text-slate-100 dark:hover:bg-slate-800/80"
               >
                 {shareCopied ? (
                   <Check className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
@@ -643,7 +646,7 @@ export function ListeningPassportModal({
             <button
               type="button"
               onClick={() => setConfirmingReset(true)}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-500 transition motion-reduce:transition-none hover:bg-rose-500/10 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
             >
               <RotateCcw className="h-3.5 w-3.5 shrink-0" />
               <span>{dict.passportModal.resetStats}</span>
@@ -660,14 +663,14 @@ export function ListeningPassportModal({
                     onResetStats();
                     setConfirmingReset(false);
                   }}
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-700"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition motion-reduce:transition-none hover:bg-rose-700"
                 >
                   {dict.passportModal.confirmReset}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmingReset(false)}
-                  className="apple-glass-pill inline-flex min-h-[44px] items-center justify-center rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="apple-glass-pill inline-flex min-h-[44px] items-center justify-center rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition motion-reduce:transition-none hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   {dict.passportModal.cancelReset}
                 </button>

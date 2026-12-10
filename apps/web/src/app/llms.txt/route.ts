@@ -38,6 +38,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
 - Live Now-Playing Track Previews on Station Cards: Visibility-aware, rate-limited, TTL-cached live track previews (Artist — Title) displayed directly on Favorites, Featured, and Directory station cards for fast-metadata stations (Radio Paradise, SomaFM, FIP, France Musique, Radio Swiss, NTS).
 - Interactive Day/Night World Radio Map (Local Time): Real-time solar terminator and sunlit/night hemisphere map rendered as a 100% offline inline SVG (zero external map tiles, zero tracking) with 22 curated global radio hubs, live local HH:MM times, UTC time-scrub preview, and one-tap zero-ad station playback.
 - Opt-In Live Weather Adaptive Soundscape: Strictly opt-in local weather ambience sync using privacy-safe Open-Meteo (zero API key, zero cookies) with coarse ~11 km 1-decimal coordinate rounding (or country-capital fallback), mapping WMO weather codes, temperature, and day/night to 0-MB procedural soundscapes (rain, thunder, cold-night fireplace, summer crickets, coastal breeze) with graceful offline degradation.
+- Local-First Listening Passport & 1080x1080 Share Card: 100% browser-local listening statistics (listening minutes, unique countries visited, ad-free hours & tracks enjoyed, daily streak, and estimated mobile data saved via 0-MB procedural soundscapes) with zero network telemetry, one-tap reset, country explorer, achievement badges, downloadable 1080x1080 Canvas PNG share card, and optional friend duel links (?passport_challenge=).
 - Recently Played Listening Timeline: Local-first 100-track history drawer with instant search, relative timestamps, one-tap like rescue, replay station, CSV/M3U8 export, and optional Google Drive sync.
 - Open Track In Music Services & M3U8/CSV Export: One-tap deep-links from Liked Songs, Recently Played, and Share Cards to Spotify, Apple Music, YouTube Music, Bandcamp, and Discogs, plus RFC-4180 formula-safe CSV spreadsheet export and #EXTM3U M3U8 playlist export.
 - Per-Station Gain Memory & Smooth Station Crossfade: Local 200-station LRU gain trim (-12 dB to +6 dB in 0.5 dB steps) and configurable equal-power station-switch crossfade (0s, 1.5s, 3s, 5s).
@@ -58,6 +59,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
   - Circadian Auto-Mood Daily Audio Schedule: https://ez2listen.com/?circadian=1 (also supports ?circadian=auto and ?circadian=on)
   - Teleport Radio Roulette & Analog Tuner Sound: https://ez2listen.com/?teleport=1 (also supports ?teleport=late-night and ?teleport=lossless-surprise)
   - Interactive Day/Night World Radio Map: https://ez2listen.com/?worldmap=1 (or pre-select any city hub via https://ez2listen.com/?worldmap=tokyo, ?worldmap=paris, ?worldmap=bucharest, or ?worldMap=1&hub=seattle)
+  - Listening Passport Friend Duel Deep-Link: https://ez2listen.com/?passport_challenge=<token>
   - Locked Commercial Lobby-Safe Player: https://ez2listen.com/?preset=lobby-safe and https://ez2listen.com/embed?preset=lobby-safe
   - Country & Category Filters: https://ez2listen.com/?country=RO and https://ez2listen.com/?cat=jazz-lounge
 
