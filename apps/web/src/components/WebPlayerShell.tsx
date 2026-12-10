@@ -87,6 +87,7 @@ import {
 import { sanitizeStayName } from '../lib/stay-params';
 import { StationBrowser } from './StationBrowser';
 import { LikedSongsDrawer } from './LikedSongsDrawer';
+import { RecentlyPlayedDrawer } from './RecentlyPlayedDrawer';
 import { TravelPacksDrawer } from './TravelPacksDrawer';
 import { WebShareModal } from './WebShareModal';
 import { InstallAppModal, useInstallPwa } from './InstallAppModal';
@@ -342,6 +343,7 @@ export function WebPlayerShell({
   const [searchQuery, setSearchQuery] = useState('');
   const [stayName, setStayName] = useState<string | null>(sanitizeStayName(initialStayName));
   const [likedDrawerOpen, setLikedDrawerOpen] = useState(false);
+  const [recentDrawerOpen, setRecentDrawerOpen] = useState(false);
   const [travelDrawerOpen, setTravelDrawerOpen] = useState(false);
   const [eqDrawerOpen, setEqDrawerOpen] = useState(false);
   const [mixModalOpen, setMixModalOpen] = useState(false);
@@ -1005,6 +1007,20 @@ export function WebPlayerShell({
     void playStation(station);
   };
 
+  const handleReplayStationFromHistory = (stationId: string): void => {
+    const candidates = [
+      ...stations,
+      ...favoriteStations,
+      ...customStations,
+      ...getSoundscapeStations(),
+    ];
+    const matched = candidates.find((station) => station.id === stationId);
+    if (matched) {
+      void playStation(matched);
+      setRecentDrawerOpen(false);
+    }
+  };
+
   const handleSelectCategory = (categoryId: CategoryId | null): void => {
     setSelectedCategoryId(categoryId);
     setSearchQuery('');
@@ -1246,6 +1262,17 @@ export function WebPlayerShell({
               <span className="hidden rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 text-[10px] font-bold text-[#2563eb] dark:bg-sky-400/15 dark:text-sky-300 md:inline">
                 Lv.{passportCompetitionProfile.level.level}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setRecentDrawerOpen(true)}
+              aria-label={dict.likedDrawer.tabRecent}
+              data-testid="open-recently-played-button"
+              className="apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+            >
+              <Clock className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span>{recentlyPlayed.length}</span>
             </button>
 
             <button
@@ -2416,6 +2443,16 @@ export function WebPlayerShell({
         onStopPreview={stopPreviewTrack}
         onRemoveSong={(song) => toggleLikeSong(song)}
         onToggleLikeTrack={(track) => toggleLikeSong(track)}
+        onClearRecentlyPlayed={clearRecentlyPlayed}
+      />
+
+      <RecentlyPlayedDrawer
+        open={recentDrawerOpen}
+        onClose={() => setRecentDrawerOpen(false)}
+        recentlyPlayed={recentlyPlayed}
+        likedSongs={likedSongs}
+        onToggleLikeTrack={(track) => toggleLikeSong(track)}
+        onReplayStation={handleReplayStationFromHistory}
         onClearRecentlyPlayed={clearRecentlyPlayed}
       />
 

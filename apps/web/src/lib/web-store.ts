@@ -21,6 +21,7 @@ import {
   getSoundscapeStations,
   historyEntryToNowPlayingTrack,
   isTeleportMood,
+  mergeRecentlyPlayedEntries,
   parsePomodoroParam,
   parseSoundscapeMix,
   pickTeleportStation,
@@ -1684,6 +1685,9 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             deletedStationIds: { ...state.deletedStationIds },
             likedSongs: dedupeLikedSongs([...state.likedSongs]),
             deletedSongKeys: { ...state.deletedSongKeys },
+            ...(state.recentlyPlayed.length > 0
+              ? { recentlyPlayed: state.recentlyPlayed.slice(0, MAX_RECENTLY_PLAYED_ENTRIES) }
+              : {}),
             preferences: {
               volume: state.volume,
               muted: state.muted,
@@ -1719,13 +1723,22 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             }
           }
 
-          set({
+          set((prev) => ({
             likedSongs: dedupeLikedSongs([...profile.likedSongs]),
             pinnedStationIds: [...profile.pinnedStationIds],
             favoriteStations: [...profile.favoriteStations],
             pinnedStationTimestamps: { ...profile.pinnedStationTimestamps },
             deletedStationIds: { ...profile.deletedStationIds },
             deletedSongKeys: { ...profile.deletedSongKeys },
+            ...(profile.recentlyPlayed !== undefined
+              ? {
+                  recentlyPlayed: mergeRecentlyPlayedEntries(
+                    prev.recentlyPlayed,
+                    profile.recentlyPlayed,
+                    MAX_RECENTLY_PLAYED_ENTRIES,
+                  ),
+                }
+              : {}),
             profileUpdatedAtIso: profile.updatedAtIso,
             volume: profile.preferences.volume,
             muted: profile.preferences.muted,
@@ -1733,7 +1746,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             adShieldMode: profile.preferences.adShieldMode,
             activeEqPresetId: profile.preferences.activeEqPresetId,
             eqBands,
-          });
+          }));
         },
 
         setLobbySafeLocked: (locked: boolean): void => {

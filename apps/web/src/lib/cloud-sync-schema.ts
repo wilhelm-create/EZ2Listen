@@ -1,13 +1,16 @@
 import { z } from 'zod';
 import {
   BUILTIN_EQ_PRESETS,
+  MAX_RECENTLY_PLAYED_ENTRIES,
   dedupeLikedSongs,
+  mergeRecentlyPlayedEntries,
   type AdFreeTier,
   type AdShieldMode,
   type AudioCodec,
   type EqBandGain,
   type LikedSong,
   type ProviderId,
+  type RecentlyPlayedEntry,
   type Station,
   type StreamProtocol,
 } from '@ez2listen/core';
@@ -144,6 +147,19 @@ export const LikedSongSnapshotSchema: z.ZodType<LikedSong> = z.object({
   userTags: z.array(z.string().max(100)).max(50),
 });
 
+export const RecentlyPlayedEntrySchema: z.ZodType<RecentlyPlayedEntry> = z.object({
+  canonicalKey: z.string().min(1).max(512),
+  title: z.string().min(1).max(512),
+  artist: z.string().max(512),
+  album: z.string().max(512).optional(),
+  artworkUrl: z.string().max(2048).optional(),
+  stationId: z.string().min(1).max(256),
+  stationName: z.string().min(1).max(256),
+  providerId: z.enum(PROVIDER_IDS),
+  playedAtIso: z.string().min(1).max(64),
+  durationSec: z.number().positive().optional(),
+});
+
 export const CloudSyncProfileSchema = z.object({
   version: z.literal(CLOUD_SYNC_SCHEMA_VERSION),
   updatedAtIso: z.string().min(1).max(64),
@@ -153,6 +169,7 @@ export const CloudSyncProfileSchema = z.object({
   deletedStationIds: z.record(z.string(), z.string()).default({}),
   likedSongs: z.array(LikedSongSnapshotSchema).max(MAX_LIKED_SONGS),
   deletedSongKeys: z.record(z.string(), z.string()).default({}),
+  recentlyPlayed: z.array(RecentlyPlayedEntrySchema).max(MAX_RECENTLY_PLAYED_ENTRIES).optional(),
   preferences: CloudSyncPreferencesSchema,
 });
 
@@ -299,6 +316,13 @@ export function mergeCloudSyncProfiles(
   const preferences = remoteIsNewer ? remote.preferences : local.preferences;
   const newestMs = Math.max(localUpdatedMs, remoteUpdatedMs);
   const updatedAtIso = newestMs > 0 ? new Date(newestMs).toISOString() : new Date().toISOString();
+  const hasRecentlyPlayedField =
+    local.recentlyPlayed !== undefined || remote.recentlyPlayed !== undefined;
+  const mergedRecentlyPlayed = mergeRecentlyPlayedEntries(
+    local.recentlyPlayed ?? [],
+    remote.recentlyPlayed ?? [],
+    MAX_RECENTLY_PLAYED_ENTRIES,
+  );
 
   return {
     version: CLOUD_SYNC_SCHEMA_VERSION,
@@ -309,6 +333,9 @@ export function mergeCloudSyncProfiles(
     deletedStationIds,
     likedSongs: mergedSongs,
     deletedSongKeys,
+    ...(hasRecentlyPlayedField || mergedRecentlyPlayed.length > 0
+      ? { recentlyPlayed: mergedRecentlyPlayed }
+      : {}),
     preferences: {
       ...preferences,
       eqBands: preferences.eqBands.map((band) => ({ ...band })),

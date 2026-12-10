@@ -1,6 +1,8 @@
 import { buildCanonicalTrackKey } from './track-parser';
 import type { HistoryTrackEntry, NowPlayingTrack } from './types';
 
+export type RecentlyPlayedEntry = HistoryTrackEntry;
+
 export const MAX_RECENTLY_PLAYED_ENTRIES = 100;
 export const RECENTLY_PLAYED_DEDUPE_WINDOW_MS = 10 * 60 * 1000;
 
@@ -164,4 +166,95 @@ export function historyEntryToNowPlayingTrack(
     providerId: track.providerId,
     startedAtIso: track.playedAtIso,
   };
+}
+
+export function filterRecentlyPlayedEntries(
+  entries: readonly RecentlyPlayedEntry[],
+  query: string,
+): RecentlyPlayedEntry[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) {
+    return entries.slice();
+  }
+
+  return entries.filter((entry) => {
+    const title = entry.title.toLowerCase();
+    const artist = entry.artist.toLowerCase();
+    const album = (entry.album ?? '').toLowerCase();
+    const stationName = entry.stationName.toLowerCase();
+    return (
+      title.includes(normalized) ||
+      artist.includes(normalized) ||
+      album.includes(normalized) ||
+      stationName.includes(normalized)
+    );
+  });
+}
+
+function mergeTwoHistoryEntries(
+  newer: RecentlyPlayedEntry,
+  older: RecentlyPlayedEntry,
+): RecentlyPlayedEntry {
+  return {
+    ...newer,
+    ...(newer.album ? {} : older.album ? { album: older.album } : {}),
+    ...(newer.artworkUrl ? {} : older.artworkUrl ? { artworkUrl: older.artworkUrl } : {}),
+    ...(newer.durationSec !== undefined
+      ? {}
+      : older.durationSec !== undefined
+        ? { durationSec: older.durationSec }
+        : {}),
+  };
+}
+
+export function mergeRecentlyPlayedEntries(
+  left: readonly RecentlyPlayedEntry[],
+  right: readonly RecentlyPlayedEntry[],
+  maxEntries: number = MAX_RECENTLY_PLAYED_ENTRIES,
+): RecentlyPlayedEntry[] {
+  const safeLimit =
+    Number.isFinite(maxEntries) && maxEntries >= 0
+      ? Math.min(Math.floor(maxEntries), MAX_RECENTLY_PLAYED_ENTRIES)
+      : MAX_RECENTLY_PLAYED_ENTRIES;
+
+  if (safeLimit === 0) {
+    return [];
+  }
+
+  const combined = [...left, ...right].filter((entry) => isMeaningfulHistoryTrack(entry));
+
+  combined.sort((a, b) => {
+    const aMs = Date.parse(a.playedAtIso);
+    const bMs = Date.parse(b.playedAtIso);
+    const safeA = Number.isFinite(aMs) ? aMs : 0;
+    const safeB = Number.isFinite(bMs) ? bMs : 0;
+    return safeB - safeA;
+  });
+
+  const merged: RecentlyPlayedEntry[] = [];
+  for (const entry of combined) {
+    const prev = merged[merged.length - 1];
+    if (
+      prev &&
+      prev.canonicalKey.trim().toLowerCase() === entry.canonicalKey.trim().toLowerCase()
+    ) {
+      const prevMs = Date.parse(prev.playedAtIso);
+      const entryMs = Date.parse(entry.playedAtIso);
+      if (
+        Number.isFinite(prevMs) &&
+        Number.isFinite(entryMs) &&
+        Math.abs(prevMs - entryMs) < RECENTLY_PLAYED_DEDUPE_WINDOW_MS
+      ) {
+        merged[merged.length - 1] = mergeTwoHistoryEntries(prev, entry);
+        continue;
+      }
+    }
+
+    merged.push(entry);
+    if (merged.length >= safeLimit) {
+      break;
+    }
+  }
+
+  return merged;
 }

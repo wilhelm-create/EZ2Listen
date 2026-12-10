@@ -99,6 +99,7 @@ ${SOUNDSCAPES_SECTION}
 - Integrated Focus Pomodoro Audio Timer: Classic 25/5, Deep Work 50/10, Sprint 15/3, and custom 1–180m focus intervals with automatic 40Hz Binaural + Soft Rain focus layering, break easing, and 2.5s offline Web Audio Tibetan singing bowl chimes.
 - Custom stream URLs & M3U/OPML playlist import/export stored locally in the browser, plus live Archive.org Creative Commons (CC0/CC-BY) offline pack discovery.
 - Local-first favorites and liked songs exportable as JSON, CSV, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
+- Recently Played Listening Timeline: Local-first 100-track listening history with search filtering, relative timestamps, one-tap like rescue, replay station, CSV/M3U8 export, and optional Google Drive sync.
 
 ## Windows 11 Native Desktop Studio (EZ2Listen.exe v1.2.0)
 - Winget Package: winget install EchipaDeTocilari.EZ2Listen
