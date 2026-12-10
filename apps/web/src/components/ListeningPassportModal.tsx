@@ -2,11 +2,15 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  computePassportCompetitionProfile,
   computePassportSummary,
   renderListeningPassportCard,
   type ListeningPassportStats,
+  type PassportChallengeSnapshot,
+  type Station,
 } from '@ez2listen/core';
 import {
+  Award,
   Check,
   Clock,
   Compass,
@@ -17,12 +21,21 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  Swords,
+  Trophy,
   WifiOff,
   X,
 } from 'lucide-react';
 import { countryCodeToFlag } from '../lib/countries';
 import { useI18n } from '../lib/i18n/context';
 import { SITE_BASE_URL, formatTemplate } from '../lib/i18n/locales';
+import {
+  PassportDuelPanel,
+  PassportLeaderboardPanel,
+} from './PassportCompetitionPanels';
+import { PassportExplorerPanel } from './PassportExplorerPanel';
+
+export type PassportModalTab = 'overview' | 'explore' | 'duel' | 'leaderboard';
 
 export interface ListeningPassportModalProps {
   open: boolean;
@@ -30,6 +43,19 @@ export interface ListeningPassportModalProps {
   stats: ListeningPassportStats;
   onResetStats: () => void;
   nowDate?: Date;
+  onPlayStation?: (station: Station) => void;
+  initialTab?: PassportModalTab;
+  incomingChallenge?: PassportChallengeSnapshot | null;
+  incomingChallengeVerified?: boolean;
+  onClearIncomingChallenge?: () => void;
+  competitionOptIn?: boolean;
+  competitionNickname?: string;
+  competitionCountryCode?: string | null;
+  onCompetitionStateChange?: (patch: {
+    optedIn?: boolean;
+    nickname?: string;
+    countryCode?: string | null;
+  }) => void;
 }
 
 export function ListeningPassportModal({
@@ -38,17 +64,38 @@ export function ListeningPassportModal({
   stats,
   onResetStats,
   nowDate,
+  onPlayStation,
+  initialTab = 'overview',
+  incomingChallenge = null,
+  incomingChallengeVerified = false,
+  onClearIncomingChallenge,
+  competitionOptIn = false,
+  competitionNickname = '',
+  competitionCountryCode = null,
+  onCompetitionStateChange,
 }: ListeningPassportModalProps): React.ReactElement | null {
   const { dict } = useI18n();
+  const c = dict.passportModal.competition;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [dataUrl, setDataUrl] = useState<string>('');
   const [confirmingReset, setConfirmingReset] = useState<boolean>(false);
   const [shareCopied, setShareCopied] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<PassportModalTab>(initialTab);
 
+  const competitionProfile = useMemo(
+    () => computePassportCompetitionProfile(stats, nowDate ?? new Date()),
+    [stats, nowDate],
+  );
   const summary = useMemo(
     () => computePassportSummary(stats, nowDate ?? new Date()),
     [stats, nowDate],
   );
+
+  useEffect(() => {
+    if (open) {
+      setActiveTab(incomingChallenge ? 'duel' : initialTab);
+    }
+  }, [open, initialTab, incomingChallenge]);
 
   const shareSummaryText = useMemo(
     () =>
@@ -86,7 +133,7 @@ export function ListeningPassportModal({
   }, [open, onClose]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || activeTab !== 'overview') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     try {
@@ -99,7 +146,7 @@ export function ListeningPassportModal({
     } catch {
       setDataUrl('');
     }
-  }, [open, summary, dict.passportModal.cardBrandTitle]);
+  }, [open, activeTab, summary, dict.passportModal.cardBrandTitle]);
 
   if (!open) return null;
 
@@ -216,6 +263,115 @@ export function ListeningPassportModal({
           </button>
         </div>
 
+        {/* Navigation Tabs */}
+        <div
+          role="tablist"
+          className="mt-3 flex flex-wrap gap-1.5 border-b border-slate-900/10 pb-3 dark:border-white/10"
+        >
+          {(
+            [
+              { id: 'overview', label: c.tabOverview, icon: <Compass className="h-3.5 w-3.5" /> },
+              { id: 'explore', label: c.tabExplore, icon: <Globe className="h-3.5 w-3.5" /> },
+              { id: 'duel', label: c.tabDuel, icon: <Swords className="h-3.5 w-3.5" />, badge: Boolean(incomingChallenge) },
+              { id: 'leaderboard', label: c.tabLeaderboard, icon: <Trophy className="h-3.5 w-3.5" /> },
+            ] as const
+          ).map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                data-testid={`passport-tab-${tab.id}`}
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  isActive
+                    ? 'bg-[#3b6df6] text-white shadow-sm'
+                    : 'apple-glass-pill text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                {'badge' in tab && tab.badge && (
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 rounded-full bg-amber-400"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeTab === 'explore' && (
+          <PassportExplorerPanel stats={stats} onPlayStation={onPlayStation} />
+        )}
+
+        {activeTab === 'duel' && (
+          <PassportDuelPanel
+            stats={stats}
+            defaultNickname={competitionNickname}
+            incomingChallenge={incomingChallenge}
+            incomingChallengeVerified={incomingChallengeVerified}
+            onClearIncomingChallenge={onClearIncomingChallenge}
+            nowDate={nowDate}
+          />
+        )}
+
+        {activeTab === 'leaderboard' && (
+          <PassportLeaderboardPanel
+            optedIn={competitionOptIn}
+            savedNickname={competitionNickname}
+            savedCountryCode={competitionCountryCode}
+            onCompetitionStateChange={onCompetitionStateChange}
+          />
+        )}
+
+        {activeTab === 'overview' && (
+          <>
+            {/* Level & XP Progress */}
+            <div
+              data-testid="passport-level-banner"
+              className="apple-glass-card mt-4 rounded-2xl p-3.5 sm:p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-xs font-bold text-white shadow-sm">
+                    {competitionProfile.level.level}
+                  </span>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      {formatTemplate(c.levelLabel, { level: competitionProfile.level.level })} ·{' '}
+                      {c.levels[competitionProfile.level.id]}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {competitionProfile.level.nextLevelXp !== null
+                        ? formatTemplate(c.xpProgressTemplate, {
+                            xp: competitionProfile.level.xp,
+                            next: competitionProfile.level.nextLevelXp,
+                          })
+                        : formatTemplate(c.maxLevelLabel, { xp: competitionProfile.level.xp })}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('duel')}
+                  className="apple-glass-pill inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold text-[#2563eb] transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800"
+                >
+                  <Swords className="h-3 w-3" />
+                  <span>{c.challengeFriendBtn}</span>
+                </button>
+              </div>
+              <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#3b6df6] via-violet-500 to-pink-500 transition-all duration-300"
+                  style={{ width: `${competitionProfile.level.progressPct}%` }}
+                />
+              </div>
+            </div>
+
         {/* 4 Stat Tiles */}
         <div className="mt-4 grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
           {/* Tile 1: Ad-Free Hours */}
@@ -324,6 +480,48 @@ export function ListeningPassportModal({
             </p>
           </div>
         </div>
+
+            {/* Achievements / Badges Grid */}
+            <div className="apple-glass-card mt-4 rounded-2xl p-4" data-testid="passport-badges-grid">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                <Award className="h-3.5 w-3.5 text-amber-500" />
+                <h3>{c.badgesHeading}</h3>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {competitionProfile.badges.map((badge) => {
+                  const meta = c.badges[badge.id];
+                  return (
+                    <div
+                      key={badge.id}
+                      data-testid={`passport-badge-${badge.id}`}
+                      className={`rounded-xl border p-2.5 text-left transition ${
+                        badge.unlocked
+                          ? 'border-amber-400/40 bg-amber-500/10 dark:bg-amber-400/10'
+                          : 'border-slate-900/8 bg-slate-900/5 opacity-70 dark:border-white/10 dark:bg-white/5'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate text-[11px] font-bold text-slate-900 dark:text-white">
+                          {meta.title}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+                            badge.unlocked
+                              ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {badge.unlocked ? c.badgeUnlocked : `${badge.progress}/${badge.target}`}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate text-[10px] text-slate-500 dark:text-slate-400">
+                        {meta.hint}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
 
         {/* Top Stations + Live 1080x1080 Canvas Passport Card */}
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -455,6 +653,8 @@ export function ListeningPassportModal({
             </div>
           )}
         </div>
+          </>
+        )}
       </div>
     </div>
   );

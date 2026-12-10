@@ -350,4 +350,109 @@ describe('ListeningPassportModal mobile-first UI & interactions', () => {
 
     vi.useRealTimers();
   });
+
+  it('renders level & badges on overview, country explorer channels, and incoming duel comparison', async () => {
+    installMockCanvas2d();
+    const stations = getCuratedZeroAdStations();
+    const sampleStation = stations[0]!;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/passport/recommendations')) {
+        return new Response(
+          JSON.stringify({
+            countryCode: 'FR',
+            countryName: 'France',
+            guide: {
+              countryCode: 'FR',
+              region: 'Europe',
+              signatureGenres: ['Eclectic FIP', 'French Chanson', 'Classical'],
+              editorialTagline: 'Parisian genre-hopping curation.',
+              curatedStationHints: ['fip'],
+              representativeTags: ['eclectic'],
+            },
+            stations: [sampleStation],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/passport/leaderboard')) {
+        return new Response(
+          JSON.stringify({
+            board: 'weekly',
+            periodKey: '2026-W50',
+            totalParticipants: 1,
+            entries: [],
+            currentUser: null,
+            persistence: 'memory',
+            configured: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const onPlayStation = vi.fn();
+    const nowDate = new Date('2026-12-10T12:00:00Z');
+    const stats = {
+      ...createEmptyPassportStats(nowDate),
+      totalListeningMinutes: 90,
+      countryMinutes: { RO: 60, FR: 30 },
+      activeDays: ['2026-12-09', '2026-12-10'],
+    };
+
+    render(
+      <I18nProvider locale="en">
+        <ListeningPassportModal
+          open
+          onClose={() => {}}
+          stats={stats}
+          onResetStats={() => {}}
+          onPlayStation={onPlayStation}
+          nowDate={nowDate}
+          incomingChallenge={{
+            v: 1,
+            name: 'Elena',
+            minutes: 30,
+            hours: '0.5',
+            countries: 1,
+            streak: 1,
+            mbSaved: 0,
+            xp: 45,
+            level: 1,
+            levelId: 'listener',
+            badges: [],
+            createdAt: nowDate.toISOString(),
+          }}
+          incomingChallengeVerified
+          initialTab="overview"
+        />
+      </I18nProvider>,
+    );
+
+    // Incoming challenge opens directly on Duel tab with Head-to-Head comparison
+    expect(screen.getByTestId('passport-incoming-duel')).toBeTruthy();
+    expect(screen.getByTestId('duel-verdict').textContent).toContain('You lead this duel!');
+
+    // Switch to Overview tab and verify Level & Badges
+    fireEvent.click(screen.getByTestId('passport-tab-overview'));
+    expect(screen.getByTestId('passport-level-banner')).toBeTruthy();
+    expect(screen.getByTestId('passport-badges-grid')).toBeTruthy();
+    expect(screen.getByTestId('passport-badge-first_hour').textContent).toContain('Unlocked');
+
+    // Switch to By Country Explorer tab and click Listen on representative channel
+    fireEvent.click(screen.getByTestId('passport-tab-explore'));
+    expect(screen.getByTestId('passport-explorer-panel')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('explorer-country-FR'));
+    const playBtn = await screen.findByTestId(`explorer-play-${sampleStation.id}`);
+    fireEvent.click(playBtn);
+    expect(onPlayStation).toHaveBeenCalledWith(sampleStation);
+
+    // Switch to Leaderboard tab and verify opt-in form
+    fireEvent.click(screen.getByTestId('passport-tab-leaderboard'));
+    expect(screen.getByTestId('leaderboard-optin-form')).toBeTruthy();
+
+    vi.unstubAllGlobals();
+  });
 });
