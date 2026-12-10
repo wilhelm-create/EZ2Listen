@@ -220,6 +220,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Ücretsiz uyku ve seyahat sesi için okutun',
     localBadgePrefix: 'Yerel',
   },
+  uk: {
+    proBadge: '100% без роялті · Без зборів ОКУ',
+    proPopoverTitle: 'Чому процедурні звукові пейзажі не потребують ліцензії',
+    proPopoverBody:
+      'Усі 8 звукових пейзажів синтезуються математично в реальному часі безпосередньо у вашому браузері через Web Audio API. Жодних записів, захищених авторським правом, жодних сторонніх трансляцій і жодного репертуару організацій колективного управління правами (ОКУ).',
+    proPopoverClose: 'Закрити інформацію про ліцензію',
+    receptionLabel: 'Кіоск для рецепції та холу',
+    qrToggleLabel: 'QR для гостей',
+    qrCaption: 'Відскануйте: безкоштовне аудіо для сну та подорожей',
+    localBadgePrefix: 'Місцеве',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
