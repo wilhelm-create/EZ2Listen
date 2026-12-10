@@ -5,6 +5,8 @@ import {
   MAX_SOUNDSCAPE_MIX_LAYERS,
   SoundscapeGenerator,
   VALID_SOUNDSCAPE_IDS,
+  computeSunriseFadeGain,
+  getSoundscapeStations,
   parseSoundscapeMix,
   serializeSoundscapeMix,
   type EqBandGain,
@@ -225,6 +227,11 @@ export class WebAudioEngine {
   private bridgeFadeTimer: ReturnType<typeof setInterval> | null = null;
   private bridgeCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   private sleepFadeTimer: ReturnType<typeof setInterval> | null = null;
+  private sunriseFadeTimer: ReturnType<typeof setInterval> | null = null;
+  private isApplyingSunriseStep = false;
+  private alarmFallbackSoundscapeId: SoundscapeId | null = null;
+  private alarmFallbackHandler: ((fallbackStation: Station) => void) | null = null;
+  private isTriggeringAlarmFallback = false;
   private crossfadeInTimer: ReturnType<typeof setInterval> | null = null;
   private crossfadeOutCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   private fadingOutSoundscapes: Array<{
@@ -392,6 +399,13 @@ export class WebAudioEngine {
       } catch {
         // Isolate subscriber errors so engine stays stable.
       }
+    }
+    if (
+      patch.status === 'error' &&
+      this.alarmFallbackSoundscapeId !== null &&
+      !this.isTriggeringAlarmFallback
+    ) {
+      void this.activateAlarmFallbackNow();
     }
   }
 
@@ -1643,6 +1657,8 @@ export class WebAudioEngine {
 
   public pause(): void {
     this.cancelSleepFadeOut();
+    this.cancelSunriseFadeIn();
+    this.disarmAlarmFallback();
     if (this.currentMode === 'procedural') {
       if (this.audioCtx && this.audioCtx.state === 'running') {
         void this.audioCtx.suspend();
@@ -1786,6 +1802,8 @@ export class WebAudioEngine {
   public stop(): void {
     this.playRequestSeq += 1;
     this.cancelSleepFadeOut();
+    this.cancelSunriseFadeIn();
+    this.disarmAlarmFallback();
     this.cancelStationCrossfade();
     this.stopPreview();
     this.stopBridgeSoundscapeImmediate();
@@ -1983,6 +2001,9 @@ export class WebAudioEngine {
   }
 
   public setVolume(volume: number): void {
+    if (!this.isApplyingSunriseStep) {
+      this.cancelSunriseFadeIn();
+    }
     const next = clamp(volume, 0, 1);
     this.volume = next;
     if (this.previewAudioEl) {
@@ -1993,6 +2014,9 @@ export class WebAudioEngine {
   }
 
   public setMuted(muted: boolean): void {
+    if (muted) {
+      this.cancelSunriseFadeIn();
+    }
     this.muted = muted;
     if (this.previewAudioEl) {
       this.previewAudioEl.muted = muted;
@@ -2091,6 +2115,7 @@ export class WebAudioEngine {
   }
 
   public startSleepFadeOut(durationMs = DEFAULT_SLEEP_FADE_MS): void {
+    this.cancelSunriseFadeIn();
     this.cancelSleepFadeOut();
     const safeDuration = Math.max(200, durationMs);
     const startedAt = Date.now();
@@ -2150,6 +2175,168 @@ export class WebAudioEngine {
       this.sleepFadeMultiplier = 1;
       this.applyOutputVolumes();
     }
+  }
+
+  /**
+   * Starts playback softly at 0 volume and smoothly ramps master gain up to
+   * `targetVolumeNormalized` (0..1) over `durationMs` using `computeSunriseFadeGain`.
+   * Cancels cleanly if the user pauses, stops, mutes, or changes volume manually.
+   */
+  public startSunriseFadeIn(targetVolumeNormalized: number, durationMs: number): void {
+    this.cancelSleepFadeOut();
+    this.cancelSunriseFadeIn();
+
+    const target = clamp(
+      Number.isFinite(targetVolumeNormalized) ? targetVolumeNormalized : 0.7,
+      0,
+      1,
+    );
+    const safeDurationMs = Math.max(0, Number.isFinite(durationMs) ? durationMs : 0);
+    this.muted = false;
+
+    if (safeDurationMs <= 0) {
+      this.volume = target;
+      this.applyOutputVolumes();
+      this.updateState({ volume: target, muted: false });
+      return;
+    }
+
+    this.volume = 0;
+    if (this.masterGain && this.audioCtx) {
+      if (typeof this.masterGain.gain.cancelScheduledValues === 'function') {
+        this.masterGain.gain.cancelScheduledValues(this.audioCtx.currentTime);
+      }
+      if (typeof this.masterGain.gain.setValueAtTime === 'function') {
+        this.masterGain.gain.setValueAtTime(0, this.audioCtx.currentTime);
+      } else {
+        this.masterGain.gain.value = 0;
+      }
+    }
+    this.applyOutputVolumes();
+    this.updateState({ volume: 0, muted: false });
+
+    const startedAt = Date.now();
+    this.sunriseFadeTimer = setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      const nextVol = computeSunriseFadeGain(elapsed, safeDurationMs, target);
+      this.isApplyingSunriseStep = true;
+      this.volume = nextVol;
+      this.applyOutputVolumes();
+      this.updateState({ volume: nextVol });
+      this.isApplyingSunriseStep = false;
+
+      if (elapsed >= safeDurationMs && this.sunriseFadeTimer !== null) {
+        clearInterval(this.sunriseFadeTimer);
+        this.sunriseFadeTimer = null;
+      }
+    }, FADE_TICK_MS);
+  }
+
+  public cancelSunriseFadeIn(): void {
+    if (this.sunriseFadeTimer !== null) {
+      clearInterval(this.sunriseFadeTimer);
+      this.sunriseFadeTimer = null;
+    }
+  }
+
+  public isSunriseFadeActive(): boolean {
+    return this.sunriseFadeTimer !== null;
+  }
+
+  public armAlarmFallback(
+    fallbackSoundscapeId: SoundscapeId = 'mountain-creek',
+    onFallback?: (fallbackStation: Station) => void,
+  ): void {
+    this.alarmFallbackSoundscapeId = VALID_SOUNDSCAPE_IDS.has(fallbackSoundscapeId)
+      ? fallbackSoundscapeId
+      : 'mountain-creek';
+    this.alarmFallbackHandler = onFallback ?? null;
+  }
+
+  public disarmAlarmFallback(): void {
+    this.alarmFallbackSoundscapeId = null;
+    this.alarmFallbackHandler = null;
+  }
+
+  private resolveProceduralFallbackStation(soundscapeId: SoundscapeId): Station {
+    const soundscapes = getSoundscapeStations();
+    return (
+      soundscapes.find((s) => s.id === `soundscape:${soundscapeId}` || s.remoteId === soundscapeId) ??
+      soundscapes.find((s) => s.id === 'soundscape:mountain-creek') ??
+      soundscapes[0]!
+    );
+  }
+
+  private async activateAlarmFallbackNow(): Promise<{ usedFallback: boolean; station: Station }> {
+    const fallbackId = this.alarmFallbackSoundscapeId ?? 'mountain-creek';
+    const callback = this.alarmFallbackHandler;
+    this.disarmAlarmFallback();
+
+    const fallbackStation = this.resolveProceduralFallbackStation(fallbackId);
+    this.isTriggeringAlarmFallback = true;
+    try {
+      await this.playStation(fallbackStation);
+    } finally {
+      this.isTriggeringAlarmFallback = false;
+    }
+    callback?.(fallbackStation);
+    return { usedFallback: true, station: fallbackStation };
+  }
+
+  /**
+   * Triggers wake-up alarm playback with sunrise fade-in and automatic 0-MB procedural
+   * Web Audio fallback whenever `navigator.onLine === false` or the live radio stream fails.
+   */
+  public async playWakeAlarmStation(
+    station: Station,
+    options?: {
+      fallbackSoundscapeId?: SoundscapeId;
+      targetVolumeNormalized?: number;
+      fadeDurationMs?: number;
+      onFallback?: (fallbackStation: Station) => void;
+    },
+  ): Promise<{ usedFallback: boolean; station: Station }> {
+    const fallbackId: SoundscapeId =
+      options?.fallbackSoundscapeId && VALID_SOUNDSCAPE_IDS.has(options.fallbackSoundscapeId)
+        ? options.fallbackSoundscapeId
+        : 'mountain-creek';
+    const targetVolume = clamp(options?.targetVolumeNormalized ?? 0.7, 0, 1);
+    const fadeDurationMs = Math.max(0, options?.fadeDurationMs ?? 180_000);
+
+    const isProcedural =
+      station.providerId === 'soundscape' ||
+      station.streams.some((endpoint) => endpoint.protocol === 'procedural');
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+    this.cancelStationCrossfade();
+    this.startSunriseFadeIn(targetVolume, fadeDurationMs);
+
+    if (!isProcedural && (isOffline || station.streams.length === 0)) {
+      this.disarmAlarmFallback();
+      const fallbackStation = this.resolveProceduralFallbackStation(fallbackId);
+      await this.playStation(fallbackStation);
+      options?.onFallback?.(fallbackStation);
+      return { usedFallback: true, station: fallbackStation };
+    }
+
+    if (isProcedural) {
+      this.disarmAlarmFallback();
+      await this.playStation(station);
+      return { usedFallback: false, station };
+    }
+
+    this.armAlarmFallback(fallbackId, options?.onFallback);
+    try {
+      await this.playStation(station);
+    } catch {
+      return this.activateAlarmFallbackNow();
+    }
+
+    if (this.state.status === 'error') {
+      return this.activateAlarmFallbackNow();
+    }
+
+    return { usedFallback: false, station };
   }
 
   public getActiveEndpoint(): StreamEndpoint | null {

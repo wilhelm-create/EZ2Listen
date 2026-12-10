@@ -12,6 +12,7 @@ import {
   parsePomodoroParam,
 } from '@ez2listen/core';
 import {
+  AlarmClock,
   Clock,
   Compass,
   Gift,
@@ -76,6 +77,7 @@ import { MixBuilderModal } from './MixBuilderModal';
 import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
 import { ListeningPassportModal } from './ListeningPassportModal';
 import { PomodoroPanel } from './PomodoroPanel';
+import { AlarmModal, AlarmRingingBanner } from './AlarmModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
@@ -216,6 +218,10 @@ export function WebPlayerShell({
     pomodoro,
     pomodoroAutoFocusAmbience,
     pomodoroChimeEnabled,
+    wakeAlarm,
+    alarmRinging,
+    alarmSnoozedUntilMs,
+    alarmFallbackActive,
     loadStations,
     playStation,
     playAdjacentStation,
@@ -269,6 +275,11 @@ export function WebPlayerShell({
     tickPomodoro,
     setPomodoroAutoFocusAmbience,
     setPomodoroChimeEnabled,
+    updateWakeAlarm,
+    checkWakeAlarmTick,
+    triggerWakeAlarmNow,
+    snoozeWakeAlarm,
+    dismissWakeAlarm,
   } = useWebPlayerStore();
 
   const [activePreset, setActivePreset] = useState<ExtendedWelcomePreset | null>(initialPreset);
@@ -293,6 +304,7 @@ export function WebPlayerShell({
   const [pomodoroPanelOpen, setPomodoroPanelOpen] = useState(
     () => parsePomodoroParam(initialPomodoroParam) !== null,
   );
+  const [alarmModalOpen, setAlarmModalOpen] = useState(false);
   const [visualizerOpen, setVisualizerOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
 
@@ -786,6 +798,22 @@ export function WebPlayerShell({
     return () => window.clearInterval(intervalId);
   }, [pomodoro.isActive, pomodoro.isRunning, tickPomodoro]);
 
+  // Sunrise Wake-Up Radio Alarm 1-second schedule & snooze ticker
+  useEffect(() => {
+    if (!wakeAlarm.enabled && alarmSnoozedUntilMs === null) return;
+    void checkWakeAlarmTick();
+    const intervalId = window.setInterval(() => {
+      void checkWakeAlarmTick();
+    }, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [
+    wakeAlarm.enabled,
+    wakeAlarm.timeHHMM,
+    wakeAlarm.daysOfWeek,
+    alarmSnoozedUntilMs,
+    checkWakeAlarmTick,
+  ]);
+
   useEffect(() => {
     if (!sleepEndsAtMs) return;
     setNowMs(Date.now());
@@ -961,6 +989,35 @@ export function WebPlayerShell({
               {pomodoro.isActive ? (
                 <span className="rounded-full bg-[#3b6df6] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white dark:bg-sky-500 dark:text-slate-950">
                   {formatPomodoroCountdown(pomodoro.remainingSeconds)}
+                </span>
+              ) : null}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAlarmModalOpen(true)}
+              aria-label={
+                wakeAlarm.enabled || alarmSnoozedUntilMs !== null
+                  ? formatTemplate(dict.alarm.activePillAria, { time: wakeAlarm.timeHHMM })
+                  : dict.alarm.triggerAria
+              }
+              title={
+                wakeAlarm.enabled || alarmSnoozedUntilMs !== null
+                  ? formatTemplate(dict.alarm.activePillAria, { time: wakeAlarm.timeHHMM })
+                  : dict.alarm.triggerAria
+              }
+              data-testid="open-alarm-button"
+              className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                wakeAlarm.enabled || alarmSnoozedUntilMs !== null || alarmRinging
+                  ? 'border-[#3b6df6]/40 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
+              }`}
+            >
+              <AlarmClock className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="hidden sm:inline">{dict.alarm.triggerLabel}</span>
+              {wakeAlarm.enabled || alarmSnoozedUntilMs !== null ? (
+                <span className="rounded-full bg-[#3b6df6] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white dark:bg-sky-500 dark:text-slate-950">
+                  {wakeAlarm.timeHHMM}
                 </span>
               ) : null}
             </button>
@@ -2048,6 +2105,28 @@ export function WebPlayerShell({
         onClose={() => setPassportModalOpen(false)}
         stats={listeningPassport}
         onResetStats={resetListeningPassport}
+      />
+
+      <AlarmRingingBanner
+        open={alarmRinging}
+        wakeAlarm={wakeAlarm}
+        activeStation={activeStation}
+        fallbackActive={alarmFallbackActive}
+        onSnooze={() => snoozeWakeAlarm()}
+        onDismiss={() => dismissWakeAlarm()}
+      />
+
+      <AlarmModal
+        open={alarmModalOpen}
+        onClose={() => setAlarmModalOpen(false)}
+        wakeAlarm={wakeAlarm}
+        stations={stations}
+        alarmSnoozedUntilMs={alarmSnoozedUntilMs}
+        lobbySafeLocked={isLobbySafeLocked}
+        onUpdateWakeAlarm={updateWakeAlarm}
+        onTestFade={() => {
+          void triggerWakeAlarmNow();
+        }}
       />
 
       <PomodoroPanel

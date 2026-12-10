@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import {
   BUILTIN_EQ_PRESETS,
+  DEFAULT_WAKE_ALARM_CONFIG,
   MAX_RECENTLY_PLAYED_ENTRIES,
   MAX_SOUNDSCAPE_MIX_LAYERS,
   VALID_SOUNDSCAPE_IDS,
@@ -10,6 +11,7 @@ import {
   createEmptyPassportStats,
   createInitialPomodoroState,
   dedupeLikedSongs,
+  formatAlarmMinuteKey,
   getCuratedZeroAdStations,
   getOfflinePackById,
   getRadioParadiseStations,
@@ -21,7 +23,9 @@ import {
   recordHistoryTrackEntry,
   recordListeningMinute,
   sanitizePomodoroConfig,
+  sanitizeWakeAlarmConfig,
   serializeSoundscapeMix,
+  shouldTriggerWakeAlarmAt,
   type AdShieldMode,
   type DownloadedOfflinePack,
   type EmbedPreset,
@@ -41,6 +45,7 @@ import {
   type SoundscapeId,
   type SoundscapeMixLayer,
   type Station,
+  type WakeAlarmConfig,
 } from '@ez2listen/core';
 import {
   getWebAudioEngine,
@@ -271,6 +276,11 @@ export interface WebPlayerState {
   pomodoroPreFocusVolume: number | null;
   pomodoroPreFocusOverlayVolume: number | null;
   pomodoroManagedOverlay: boolean;
+  wakeAlarm: WakeAlarmConfig;
+  alarmRinging: boolean;
+  alarmSnoozedUntilMs: number | null;
+  alarmFallbackActive: boolean;
+  lastAlarmTriggeredMinuteKey: string | null;
 
   setStations: (stations: Station[]) => void;
   markStationOffline: (stationId: string) => void;
@@ -345,6 +355,11 @@ export interface WebPlayerState {
   tickPomodoro: (elapsedSeconds?: number) => void;
   setPomodoroAutoFocusAmbience: (enabled: boolean) => void;
   setPomodoroChimeEnabled: (enabled: boolean) => void;
+  updateWakeAlarm: (patch: Partial<WakeAlarmConfig>) => void;
+  checkWakeAlarmTick: (nowMs?: number) => Promise<void>;
+  triggerWakeAlarmNow: () => Promise<void>;
+  snoozeWakeAlarm: (nowMs?: number) => void;
+  dismissWakeAlarm: () => void;
 }
 
 const STORAGE_KEY = 'ez2listen-web-v1';
@@ -636,6 +651,11 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         pomodoroPreFocusVolume: null,
         pomodoroPreFocusOverlayVolume: null,
         pomodoroManagedOverlay: false,
+        wakeAlarm: sanitizeWakeAlarmConfig(DEFAULT_WAKE_ALARM_CONFIG),
+        alarmRinging: false,
+        alarmSnoozedUntilMs: null,
+        alarmFallbackActive: false,
+        lastAlarmTriggeredMinuteKey: null,
 
         setStations: (stations: Station[]) => {
           set({ stations });
@@ -1979,6 +1999,220 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         setPomodoroChimeEnabled: (enabled: boolean): void => {
           set({ pomodoroChimeEnabled: enabled });
         },
+
+        updateWakeAlarm: (patch: Partial<WakeAlarmConfig>): void => {
+          set((prev) => {
+            const current = sanitizeWakeAlarmConfig(prev.wakeAlarm);
+            const next = sanitizeWakeAlarmConfig({
+              ...current,
+              ...patch,
+            });
+            const scheduleChanged =
+              next.timeHHMM !== current.timeHHMM ||
+              next.daysOfWeek.join(',') !== current.daysOfWeek.join(',');
+            return {
+              wakeAlarm: next,
+              alarmSnoozedUntilMs: next.enabled ? prev.alarmSnoozedUntilMs : null,
+              lastAlarmTriggeredMinuteKey: scheduleChanged
+                ? null
+                : prev.lastAlarmTriggeredMinuteKey,
+            };
+          });
+        },
+
+        checkWakeAlarmTick: async (nowMs?: number): Promise<void> => {
+          const ts = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+          const state = get();
+          if (state.alarmRinging) {
+            return;
+          }
+
+          if (state.alarmSnoozedUntilMs !== null) {
+            if (ts >= state.alarmSnoozedUntilMs) {
+              set({
+                alarmSnoozedUntilMs: null,
+                lastAlarmTriggeredMinuteKey: formatAlarmMinuteKey(ts),
+              });
+              await get().triggerWakeAlarmNow();
+            }
+            return;
+          }
+
+          const config = sanitizeWakeAlarmConfig(state.wakeAlarm);
+          if (!shouldTriggerWakeAlarmAt(config, ts, state.lastAlarmTriggeredMinuteKey)) {
+            return;
+          }
+
+          set({
+            lastAlarmTriggeredMinuteKey: formatAlarmMinuteKey(ts),
+          });
+          await get().triggerWakeAlarmNow();
+        },
+
+        triggerWakeAlarmNow: async (): Promise<void> => {
+          ensureEngineBinding();
+          const state = get();
+          const config = sanitizeWakeAlarmConfig(state.wakeAlarm);
+          const engine = getWebAudioEngine();
+
+          const soundscapes = getSoundscapeStations();
+          const fallbackStation =
+            soundscapes.find(
+              (s) =>
+                s.id === `soundscape:${config.fallbackSoundscapeId}` ||
+                s.remoteId === config.fallbackSoundscapeId,
+            ) ??
+            soundscapes.find((s) => s.id === 'soundscape:mountain-creek') ??
+            soundscapes[0]!;
+
+          const catalog = [
+            ...state.stations,
+            ...state.favoriteStations,
+            ...state.customStations,
+            ...buildFallbackStations(),
+          ];
+          const targetLower = config.stationId.trim().toLowerCase();
+          const configuredStation =
+            catalog.find(
+              (s) =>
+                s.id.toLowerCase() === targetLower ||
+                (s.slug && s.slug.toLowerCase() === targetLower) ||
+                s.remoteId.toLowerCase() === targetLower,
+            ) ?? null;
+
+          const isConfiguredProcedural =
+            configuredStation !== null &&
+            (configuredStation.providerId === 'soundscape' ||
+              configuredStation.streams.some((ep) => ep.protocol === 'procedural'));
+
+          const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+          const blockedByLobbySafe =
+            state.lobbySafeLocked &&
+            configuredStation !== null &&
+            configuredStation.lobbySafe !== true;
+
+          const mustUseImmediateFallback =
+            configuredStation === null ||
+            blockedByLobbySafe ||
+            (!isConfiguredProcedural && (isOffline || configuredStation.streams.length === 0));
+
+          const stationToStart = mustUseImmediateFallback ? fallbackStation : configuredStation;
+          const targetVolumeNormalized = clamp(config.targetVolume / 100, 0, 1);
+          const fadeDurationMs = config.fadeInMinutes * 60_000;
+
+          const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
+          engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
+          engine.setStationGainDb?.(state.stationVolumeOffsets[stationToStart.id] ?? 0);
+          engine.setMuted(false);
+
+          set({
+            alarmRinging: true,
+            alarmSnoozedUntilMs: null,
+            alarmFallbackActive: mustUseImmediateFallback,
+            activeStation: stationToStart,
+            isPlaying: true,
+            nowPlaying: null,
+            adShieldActive: false,
+            adShieldReason: undefined,
+            activeOfflinePackId: null,
+            activeOfflineTrackIndex: 0,
+            offlineCurrentTimeSec: 0,
+            offlineDurationSec: 0,
+            activeMixLayers: [],
+            activeMixName: null,
+            muted: false,
+            volume: targetVolumeNormalized,
+          });
+
+          engine.startSunriseFadeIn?.(targetVolumeNormalized, fadeDurationMs);
+
+          let activePlayedStation = stationToStart;
+          if (mustUseImmediateFallback) {
+            engine.disarmAlarmFallback?.();
+            await engine.playStation(fallbackStation);
+          } else {
+            engine.armAlarmFallback?.(config.fallbackSoundscapeId, (autoFallbackStation) => {
+              set({
+                activeStation: autoFallbackStation,
+                alarmFallbackActive: true,
+                isPlaying: true,
+              });
+            });
+            let streamFailed = false;
+            try {
+              await engine.playStation(stationToStart);
+              const currentEngineState = engine.getState?.();
+              if (currentEngineState?.status === 'error') {
+                streamFailed = true;
+              }
+            } catch {
+              streamFailed = true;
+            }
+
+            if (streamFailed && get().alarmRinging && !get().alarmFallbackActive) {
+              engine.disarmAlarmFallback?.();
+              activePlayedStation = fallbackStation;
+              set({
+                activeStation: fallbackStation,
+                alarmFallbackActive: true,
+                isPlaying: true,
+              });
+              await engine.playStation(fallbackStation);
+            }
+          }
+
+          clearNowPlayingPoll();
+          if (activePlayedStation.providerId !== 'soundscape') {
+            void get().refreshNowPlaying();
+            if (typeof window !== 'undefined') {
+              nowPlayingPollTimer = setInterval(() => {
+                const current = get();
+                if (current.activeStation && current.isPlaying) {
+                  void current.refreshNowPlaying();
+                }
+              }, NOW_PLAYING_POLL_MS);
+            }
+          }
+        },
+
+        snoozeWakeAlarm: (nowMs?: number): void => {
+          const state = get();
+          const config = sanitizeWakeAlarmConfig(state.wakeAlarm);
+          const baseNow = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+          const snoozedUntilMs = baseNow + config.snoozeMinutes * 60_000;
+          const engine = getWebAudioEngine();
+          engine.cancelSunriseFadeIn?.();
+          engine.disarmAlarmFallback?.();
+          engine.pause();
+          clearNowPlayingPoll();
+          set({
+            alarmRinging: false,
+            alarmSnoozedUntilMs: snoozedUntilMs,
+            alarmFallbackActive: false,
+            isPlaying: false,
+            isBuffering: false,
+          });
+        },
+
+        dismissWakeAlarm: (): void => {
+          const state = get();
+          const config = sanitizeWakeAlarmConfig(state.wakeAlarm);
+          const restoredVol = clamp(config.targetVolume / 100, 0, 1);
+          const engine = getWebAudioEngine();
+          engine.cancelSunriseFadeIn?.();
+          engine.disarmAlarmFallback?.();
+          engine.pause();
+          engine.setVolume(restoredVol);
+          clearNowPlayingPoll();
+          set({
+            alarmRinging: false,
+            alarmSnoozedUntilMs: null,
+            alarmFallbackActive: false,
+            isPlaying: false,
+            isBuffering: false,
+            volume: restoredVol,
+          });
+        },
       };
     },
     {
@@ -2016,7 +2250,18 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         listeningPassport: state.listeningPassport,
         pomodoroAutoFocusAmbience: state.pomodoroAutoFocusAmbience,
         pomodoroChimeEnabled: state.pomodoroChimeEnabled,
+        wakeAlarm: state.wakeAlarm,
       }),
+      merge: (persistedState, currentState) => {
+        const merged = {
+          ...currentState,
+          ...(persistedState as Partial<WebPlayerState>),
+        };
+        return {
+          ...merged,
+          wakeAlarm: sanitizeWakeAlarmConfig(merged.wakeAlarm),
+        };
+      },
     },
   ),
 );
