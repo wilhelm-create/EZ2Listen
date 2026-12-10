@@ -308,6 +308,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: '扫码收听免费助眠与旅行音频',
     localBadgePrefix: '本地',
   },
+  ko: {
+    proBadge: '100% 로열티 프리 · 저작권료 면제',
+    proPopoverTitle: '프로시저럴 사운드스케이프에 음악 저작권 라이선스가 필요 없는 이유',
+    proPopoverBody:
+      '8가지 사운드스케이프는 모두 Web Audio API를 통해 브라우저 내부에서 실시간으로 수학적으로 합성됩니다. 저작권 보호 녹음 음원, 제3자 방송 송출, 한국음악저작권협회(KOMCA) 등 신탁관리단체 레퍼토리가 전혀 포함되지 않습니다.',
+    proPopoverClose: '라이선스 정보 닫기',
+    receptionLabel: '리셉션 & 로비 키오스크',
+    qrToggleLabel: '투숙객 QR',
+    qrCaption: '스캔하여 무료 수면 및 여행 오디오 듣기',
+    localBadgePrefix: '로컬',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;

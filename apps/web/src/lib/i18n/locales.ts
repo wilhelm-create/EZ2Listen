@@ -39,7 +39,7 @@ export const ALL_TARGET_LOCALES = [
 
 export type TargetLocale = (typeof ALL_TARGET_LOCALES)[number];
 
-export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl', 'hu', 'bg', 'ru', 'tr', 'uk', 'sv', 'da', 'fi', 'sk', 'sr', 'ja', 'zh'] as const;
+export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl', 'hu', 'bg', 'ru', 'tr', 'uk', 'sv', 'da', 'fi', 'sk', 'sr', 'ja', 'zh', 'ko'] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
@@ -227,6 +227,13 @@ export const LOCALE_META: Record<Locale, LocaleMeta> = {
     shortLabel: 'ZH',
     intlTag: 'zh-CN',
     ogLocale: 'zh_CN',
+  },
+  ko: {
+    code: 'ko',
+    nativeName: '한국어',
+    shortLabel: 'KO',
+    intlTag: 'ko-KR',
+    ogLocale: 'ko_KR',
   },
 };
 

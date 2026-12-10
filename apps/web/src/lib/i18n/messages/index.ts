@@ -13,6 +13,7 @@ import { HR_DICTIONARY } from './hr';
 import { HU_DICTIONARY } from './hu';
 import { IT_DICTIONARY } from './it';
 import { JA_DICTIONARY } from './ja';
+import { KO_DICTIONARY } from './ko';
 import { NL_DICTIONARY } from './nl';
 import { PL_DICTIONARY } from './pl';
 import { PT_DICTIONARY } from './pt';
@@ -50,6 +51,7 @@ export const DICTIONARIES: Record<Locale, SiteDictionary> = {
   sr: SR_DICTIONARY,
   ja: JA_DICTIONARY,
   zh: ZH_DICTIONARY,
+  ko: KO_DICTIONARY,
 };
 
 export function getDictionary(locale: Locale = DEFAULT_LOCALE): SiteDictionary {
