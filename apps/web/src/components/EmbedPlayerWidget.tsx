@@ -132,6 +132,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Zeskanuj, aby włączyć darmowe audio do snu i podróży',
     localBadgePrefix: 'Lokalne',
   },
+  el: {
+    proBadge: '100% ελεύθερο δικαιωμάτων · Χωρίς τέλη PRO',
+    proPopoverTitle: 'Γιατί τα διαδικαστικά ηχοτοπία δεν απαιτούν άδεια PRO',
+    proPopoverBody:
+      'Και τα 8 ηχοτοπία συντίθενται μαθηματικά σε πραγματικό χρόνο μέσα στο πρόγραμμα περιήγησής σας μέσω του Web Audio API. Μηδενικές ηχογραφήσεις με πνευματικά δικαιώματα, μηδενικές αναμεταδόσεις τρίτων και μηδενικό ρεπερτόριο οργανισμών συλλογικής διαχείρισης.',
+    proPopoverClose: 'Κλείσιμο πληροφοριών αδειοδότησης',
+    receptionLabel: 'Κιόσκι Υποδοχής & Λόμπι',
+    qrToggleLabel: 'QR Επισκεπτών',
+    qrCaption: 'Σαρώστε για δωρεάν ήχο ύπνου & ταξιδιού',
+    localBadgePrefix: 'Τοπικό',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
