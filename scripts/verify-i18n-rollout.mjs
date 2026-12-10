@@ -508,6 +508,10 @@ function setupWorktreeNodeModules(wtDir) {
       }
       continue;
     }
+    if (entry.name === 'vitest' || entry.name === '@vitest') {
+      fs.cpSync(src, dst, { recursive: true });
+      continue;
+    }
     if (entry.isDirectory() || entry.isSymbolicLink()) {
       fs.symlinkSync(src, dst, 'junction');
       createdJunctions.push(dst);
@@ -602,19 +606,18 @@ function main() {
   }
 
   if (opts.verifyFull) {
-    const runSuite = (cwd, inWorktree = false) => {
-      const vitestExtra = inWorktree ? ' --pool=forks' : '';
+    const runSuite = (cwd) => {
       runCommandOrThrow('npm run typecheck', cwd);
       runCommandOrThrow(
-        `npm test --workspace=apps/web -- tests/i18n.test.ts tests/seo-aeo-analytics.test.ts${vitestExtra}`,
+        'npm test --workspace=apps/web -- tests/i18n.test.ts tests/seo-aeo-analytics.test.ts',
         cwd,
       );
-      runCommandOrThrow(`npm test --workspace=packages/core${vitestExtra ? ' -- --pool=forks' : ''}`, cwd);
+      runCommandOrThrow('npm test --workspace=packages/core', cwd);
       runCommandOrThrow('npm run build:web', cwd);
     };
 
     try {
-      runSuite(ROOT, false);
+      runSuite(ROOT);
     } catch (rootErr) {
       if (!hasUnrelatedDirtyFiles(opts.locale)) {
         throw rootErr;
@@ -622,7 +625,7 @@ function main() {
       console.warn(
         `[verify-i18n-rollout] Root check failed while unrelated dirty files exist (${rootErr.message}); retrying --verify-full in clean isolated HEAD worktree.`,
       );
-      runInCleanWorktree(opts.locale, (wt) => runSuite(wt, true));
+      runInCleanWorktree(opts.locale, (wt) => runSuite(wt));
     }
   }
 }
