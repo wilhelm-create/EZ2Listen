@@ -399,7 +399,7 @@ export function WebShareModal({
             type="button"
             onClick={onClose}
             aria-label={dict.shareModal.closeAria}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 motion-reduce:transition-none dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -419,7 +419,7 @@ export function WebShareModal({
         </p>
 
         {/* Opt-in (default OFF) Host €50 Gift QR toggle */}
-        <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-900/10 bg-white/65 px-3.5 py-2.5 text-xs text-slate-700 dark:border-white/10 dark:bg-slate-900/55 dark:text-slate-200">
+        <label className="mt-3 flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-900/10 bg-white/65 px-3.5 py-2.5 text-xs text-slate-700 dark:border-white/10 dark:bg-slate-900/55 dark:text-slate-200">
           <span className="inline-flex items-center gap-2 font-medium">
             <Gift className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
             <span>
@@ -451,7 +451,7 @@ export function WebShareModal({
                 }).catch(() => {});
               }
             }}
-            className="apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-white dark:text-slate-100 dark:hover:bg-slate-800/80"
+            className="apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-white motion-reduce:transition-none dark:text-slate-100 dark:hover:bg-slate-800/80"
           >
             {copiedUrl ? <Check className="h-3.5 w-3.5 text-[#3b6df6]" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copiedUrl ? (isRo ? 'Copiat!' : 'Copied!') : (isRo ? 'Copiază link' : 'Copy Link')}</span>
@@ -464,7 +464,7 @@ export function WebShareModal({
             onClick={() => {
               void handleCopyPng();
             }}
-            className="inline-flex items-center justify-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#2b5ce6]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#2b5ce6] motion-reduce:transition-none"
           >
             {copyStatus !== 'idle' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
             <span>
@@ -480,7 +480,7 @@ export function WebShareModal({
             type="button"
             onClick={handleDownloadPng}
             disabled={!dataUrl}
-            className="apple-glass-pill inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-white disabled:opacity-40 dark:text-slate-100 dark:hover:bg-slate-800/80"
+            className="apple-glass-pill inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold text-slate-800 transition hover:bg-white disabled:opacity-40 motion-reduce:transition-none dark:text-slate-100 dark:hover:bg-slate-800/80"
           >
             <Download className="h-4 w-4" />
             <span>{dict.shareModal.downloadPng}</span>
@@ -493,7 +493,7 @@ export function WebShareModal({
             onClick={() => {
               void handleNativeShareImage();
             }}
-            className="mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-full border border-[#3b6df6]/25 bg-blue-50/75 px-4 py-2 text-xs font-semibold text-[#2563eb] transition hover:bg-blue-100/75 dark:border-sky-400/25 dark:bg-sky-950/40 dark:text-sky-300"
+            className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-full border border-[#3b6df6]/25 bg-blue-50/75 px-4 py-2 text-xs font-semibold text-[#2563eb] transition hover:bg-blue-100/75 motion-reduce:transition-none dark:border-sky-400/25 dark:bg-sky-950/40 dark:text-sky-300"
           >
             <Share2 className="h-3.5 w-3.5" />
             <span>{isRo ? 'Trimite Cardul PNG Direct' : 'Share Image Card'}</span>
@@ -543,7 +543,7 @@ export function WebShareModal({
                 href={item.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="apple-glass-pill rounded-full px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-[#3b6df6] dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-sky-400"
+                className="apple-glass-pill inline-flex min-h-[44px] items-center rounded-full px-3 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-[#3b6df6] motion-reduce:transition-none dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-sky-400"
               >
                 {item.label}
               </a>

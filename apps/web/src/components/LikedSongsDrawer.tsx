@@ -227,7 +227,7 @@ export function LikedSongsDrawer({
               title: track.title,
               platform: link.label,
             })}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-900/10 bg-white/85 px-3 text-xs font-semibold text-[#3b6df6] transition hover:border-[#3b6df6]/35 hover:bg-white dark:border-white/10 dark:bg-slate-800/85 dark:text-sky-300 dark:hover:border-sky-400/40 dark:hover:bg-slate-800"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-900/10 bg-white/85 px-3 text-xs font-semibold text-[#3b6df6] transition hover:border-[#3b6df6]/35 hover:bg-white motion-reduce:transition-none dark:border-white/10 dark:bg-slate-800/85 dark:text-sky-300 dark:hover:border-sky-400/40 dark:hover:bg-slate-800"
           >
             <span>{link.label}</span>
             <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
@@ -285,7 +285,7 @@ export function LikedSongsDrawer({
             type="button"
             onClick={onClose}
             aria-label={dict.likedDrawer.closeAria}
-            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+            className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 motion-reduce:transition-none dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -307,7 +307,7 @@ export function LikedSongsDrawer({
                 setConfirmingClear(false);
                 setOpenLinksRowKey(null);
               }}
-              className={`inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition ${
+              className={`inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition motion-reduce:transition-none ${
                 activeTab === 'liked'
                   ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
@@ -339,7 +339,7 @@ export function LikedSongsDrawer({
                 setConfirmingClear(false);
                 setOpenLinksRowKey(null);
               }}
-              className={`inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition ${
+              className={`inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition motion-reduce:transition-none ${
                 activeTab === 'recent'
                   ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
@@ -396,7 +396,7 @@ export function LikedSongsDrawer({
                 disabled={activeExportTracks.length === 0}
                 onClick={handleDownloadCsv}
                 aria-label={dict.likedDrawer.exportCsvAria}
-                className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-slate-800/80 dark:text-sky-400 dark:hover:bg-slate-800"
+                className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none dark:border-white/10 dark:bg-slate-800/80 dark:text-sky-400 dark:hover:bg-slate-800"
               >
                 .csv
               </button>
@@ -405,7 +405,7 @@ export function LikedSongsDrawer({
                 disabled={activeExportTracks.length === 0}
                 onClick={handleDownloadM3u8}
                 aria-label={dict.likedDrawer.exportM3u8Aria}
-                className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-slate-800/80 dark:text-sky-400 dark:hover:bg-slate-800"
+                className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none dark:border-white/10 dark:bg-slate-800/80 dark:text-sky-400 dark:hover:bg-slate-800"
               >
                 .m3u8
               </button>
@@ -416,7 +416,7 @@ export function LikedSongsDrawer({
                     type="button"
                     disabled={filteredSongs.length === 0}
                     onClick={() => handleLegacyExport(format)}
-                    className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-slate-800/80 dark:text-sky-400 dark:hover:bg-slate-800"
+                    className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none dark:border-white/10 dark:bg-slate-800/80 dark:text-sky-400 dark:hover:bg-slate-800"
                   >
                     .{format}
                   </button>
@@ -433,7 +433,7 @@ export function LikedSongsDrawer({
                         handleClearRecentlyPlayed();
                         setConfirmingClear(false);
                       }}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-rose-500 px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-600"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-rose-500 px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-600 motion-reduce:transition-none"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>{dict.likedDrawer.confirmClear}</span>
@@ -441,7 +441,7 @@ export function LikedSongsDrawer({
                     <button
                       type="button"
                       onClick={() => setConfirmingClear(false)}
-                      className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-white dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-white motion-reduce:transition-none dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
                     >
                       {dict.likedDrawer.cancelClear}
                     </button>
@@ -450,7 +450,7 @@ export function LikedSongsDrawer({
                   <button
                     type="button"
                     onClick={() => setConfirmingClear(true)}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-900/10 bg-white/80 px-3.5 text-xs font-semibold text-slate-600 transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-600 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:text-rose-300"
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-900/10 bg-white/80 px-3.5 text-xs font-semibold text-slate-600 transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-600 motion-reduce:transition-none dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:text-rose-300"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>{dict.likedDrawer.clearHistory}</span>
@@ -515,7 +515,7 @@ export function LikedSongsDrawer({
                           aria-label={formatTemplate(dict.likedDrawer.removeSongAria, {
                             title: song.title,
                           })}
-                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-900/5 hover:text-rose-500 dark:hover:bg-white/10"
+                          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-900/5 hover:text-rose-500 motion-reduce:transition-none dark:hover:bg-white/10"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -528,7 +528,7 @@ export function LikedSongsDrawer({
                             onClick={() =>
                               isPreviewing ? onStopPreview() : onPlayPreview(song)
                             }
-                            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${
+                            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition motion-reduce:transition-none ${
                               isPreviewing
                                 ? 'bg-[#3b6df6] text-white'
                                 : 'bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20'
@@ -557,7 +557,7 @@ export function LikedSongsDrawer({
                           onClick={() =>
                             setOpenLinksRowKey((prev) => (prev === rowKey ? null : rowKey))
                           }
-                          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${
+                          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition motion-reduce:transition-none ${
                             isLinksOpen
                               ? 'border-[#3b6df6]/35 bg-[#3b6df6]/12 text-[#3b6df6] dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
                               : 'border-slate-900/10 bg-white/80 text-slate-700 hover:bg-white hover:text-[#3b6df6] dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-sky-300'
@@ -566,7 +566,7 @@ export function LikedSongsDrawer({
                           <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                           <span>{dict.likedDrawer.openInLabel}</span>
                           <ChevronDown
-                            className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                            className={`h-3.5 w-3.5 shrink-0 transition-transform motion-reduce:transition-none ${
                               isLinksOpen ? 'rotate-180' : ''
                             }`}
                           />
@@ -656,7 +656,7 @@ export function LikedSongsDrawer({
                           { title: entry.title },
                         )}
                         onClick={() => handleToggleLikeTrack(entry)}
-                        className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border transition ${
+                        className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border transition motion-reduce:transition-none ${
                           isLiked
                             ? 'border-rose-500/30 bg-rose-500/12 text-rose-500 hover:bg-rose-500/20 dark:border-rose-400/30 dark:bg-rose-500/20 dark:text-rose-400'
                             : 'border-slate-900/10 bg-white/80 text-slate-400 hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-500 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:text-rose-400'
