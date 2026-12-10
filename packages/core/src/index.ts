@@ -184,6 +184,7 @@ export {
   type PomodoroState,
 } from './pomodoro';
 export {
+  SUNRISE_FADE_FLOOR,
   WAKE_ALARM_FADE_MINUTES_OPTIONS,
   DEFAULT_WAKE_ALARM_TIME_HHMM,
   DEFAULT_WAKE_ALARM_STATION_ID,
@@ -201,6 +202,7 @@ export {
   shouldTriggerWakeAlarmAt,
   computeNextAlarmTimestamp,
   computeSunriseFadeGain,
+  computeSunriseFadeWithFloor,
   type WakeAlarmFadeMinutes,
   type WakeAlarmConfig,
 } from './alarm';

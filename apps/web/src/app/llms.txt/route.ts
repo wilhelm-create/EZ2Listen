@@ -32,6 +32,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
 - Radio + Ambience Overlay: Layer procedural rain, vinyl crackle, café murmur, 40Hz focus, or generative ambient pads underneath any live radio stream with independent volume control and zero CORS issues.
 - Integrated Focus Pomodoro Audio Timer: Built-in 25/5 Classic, 50/10 Deep Work, 15/3 Sprint, and custom Pomodoro timer with automatic 40Hz Binaural + Soft Rain focus overlay layering, subtle radio ducking, 4-cycle long breaks, and 2.5s offline Web Audio Tibetan singing bowl phase chimes.
 - Bedside OLED Night Clock Mode: True-black (#000000) OLED nightstand display with selectable ultra-dim Warm Amber (#f59e0b), Night Red (#ef4444), and Dim White (#cbd5e1) themes, 25%–100% brightness dimmer, 24h/12h clock toggle, anti-burn-in pixel drift (respecting prefers-reduced-motion), Screen Wake Lock, active sleep timer/alarm badges, and single-tap +15m sleep / Play-Pause / Exit controls.
+- Sunrise Fade-In Wake-Up Radio Alarm: Local browser/PWA wake-up radio alarm with HH:MM target time, repeat weekday schedule, live station or 0-MB soundscape picker, configurable sunrise fade-in (1m, 2m, 3m, 5m, or 10m), mandatory 0-MB offline procedural fallback if Wi-Fi drops overnight, +10m Snooze, and I'm Awake dismiss.
 - Recently Played Listening Timeline: Local-first 100-track history drawer with instant search, relative timestamps, one-tap like rescue, replay station, CSV/M3U8 export, and optional Google Drive sync.
 - Open Track In Music Services & M3U8/CSV Export: One-tap deep-links from Liked Songs, Recently Played, and Share Cards to Spotify, Apple Music, YouTube Music, Bandcamp, and Discogs, plus RFC-4180 formula-safe CSV spreadsheet export and #EXTM3U M3U8 playlist export.
 - Per-Station Gain Memory & Smooth Station Crossfade: Local 200-station LRU gain trim (-12 dB to +6 dB in 0.5 dB steps) and configurable equal-power station-switch crossfade (0s, 1.5s, 3s, 5s).
@@ -48,6 +49,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
   - Curated Mix Recipes & Radio+Ambience Overlay: https://ez2listen.com/?recipe=night-train-to-vienna and https://ez2listen.com/?station=fip:live&overlay=cozy-bistro:65,soft-rain:55
   - Pomodoro Focus Radio Workspace: https://ez2listen.com/?pomodoro=25-5&overlay=binaural-40hz:60,soft-rain:40
   - Bedside OLED Night Clock Mode: https://ez2listen.com/?bedside=1
+  - Sunrise Fade-In Wake-Up Radio Alarm: https://ez2listen.com/?alarm=1 (or https://ez2listen.com/?alarm=07:30)
   - Locked Commercial Lobby-Safe Player: https://ez2listen.com/?preset=lobby-safe and https://ez2listen.com/embed?preset=lobby-safe
   - Country & Category Filters: https://ez2listen.com/?country=RO and https://ez2listen.com/?cat=jazz-lounge
 

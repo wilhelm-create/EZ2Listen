@@ -1,7 +1,7 @@
 import { isSoundscapeId } from './soundscapes';
 import type { SoundscapeId } from './types';
 
-export type WakeAlarmFadeMinutes = 1 | 3 | 5;
+export type WakeAlarmFadeMinutes = 1 | 2 | 3 | 5 | 10;
 
 export interface WakeAlarmConfig {
   enabled: boolean;
@@ -14,7 +14,8 @@ export interface WakeAlarmConfig {
   snoozeMinutes: number;
 }
 
-export const WAKE_ALARM_FADE_MINUTES_OPTIONS: readonly WakeAlarmFadeMinutes[] = [1, 3, 5] as const;
+export const WAKE_ALARM_FADE_MINUTES_OPTIONS: readonly WakeAlarmFadeMinutes[] = [1, 2, 3, 5, 10] as const;
+export const SUNRISE_FADE_FLOOR = 0.02;
 export const DEFAULT_WAKE_ALARM_TIME_HHMM = '07:30';
 export const DEFAULT_WAKE_ALARM_STATION_ID = 'radioparadise:mellow';
 export const DEFAULT_WAKE_ALARM_FALLBACK_SOUNDSCAPE_ID: SoundscapeId = 'mountain-creek';
@@ -119,7 +120,7 @@ function sanitizeFallbackSoundscapeId(raw: unknown): SoundscapeId {
 }
 
 function sanitizeFadeInMinutes(raw: unknown): WakeAlarmFadeMinutes {
-  if (raw === 1 || raw === 3 || raw === 5) {
+  if (raw === 1 || raw === 2 || raw === 3 || raw === 5 || raw === 10) {
     return raw;
   }
   return DEFAULT_WAKE_ALARM_FADE_IN_MINUTES;
@@ -268,4 +269,32 @@ export function computeSunriseFadeGain(
   const eased = 0.5 - 0.5 * Math.cos(Math.PI * t);
   const gain = eased * clampedTarget;
   return Math.min(clampedTarget, Math.max(0, gain));
+}
+
+/**
+ * Computes the sunrise fade-in gain with an audible start floor (`SUNRISE_FADE_FLOOR = 0.02`)
+ * once `elapsedMs > 0`, while still returning `0` at `elapsedMs <= 0` or `targetVolume <= 0`.
+ */
+export function computeSunriseFadeWithFloor(
+  elapsedMs: number,
+  durationMs: number,
+  targetVolume: number,
+  floorRatio: number = SUNRISE_FADE_FLOOR,
+): number {
+  if (!Number.isFinite(targetVolume) || targetVolume <= 0) {
+    return 0;
+  }
+  const clampedTarget = Math.min(100, Math.max(0, targetVolume));
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) {
+    return 0;
+  }
+  if (!Number.isFinite(durationMs) || durationMs <= 0 || elapsedMs >= durationMs) {
+    return clampedTarget;
+  }
+  const safeFloorRatio = Number.isFinite(floorRatio) ? Math.min(1, Math.max(0, floorRatio)) : 0;
+  const floorGain = clampedTarget * safeFloorRatio;
+  const t = Math.min(1, Math.max(0, elapsedMs / durationMs));
+  const eased = 0.5 - 0.5 * Math.cos(Math.PI * t);
+  const gain = floorGain + eased * (clampedTarget - floorGain);
+  return Math.min(clampedTarget, Math.max(floorGain, gain));
 }

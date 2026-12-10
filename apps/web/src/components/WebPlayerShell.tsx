@@ -60,6 +60,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  parseAlarmDeepLink,
   parseBedsideFlag,
   parseCountryParam,
   parseExtendedWelcomePreset,
@@ -100,7 +101,7 @@ import { ListeningPassportModal } from './ListeningPassportModal';
 import { PassportBadgeShield } from './PassportBadgeShield';
 import { WorldLocalRadioSection } from './WorldLocalRadioSection';
 import { PomodoroTimerModal } from './PomodoroTimerModal';
-import { AlarmModal, AlarmRingingBanner } from './AlarmModal';
+import { WakeUpAlarmModal, WakeUpAlarmRingingBanner } from './WakeUpAlarmModal';
 import {
   BedsideClockOverlay,
   computeNextSleepExtensionMinutes,
@@ -648,7 +649,10 @@ export function WebPlayerShell({
   const [pomodoroPanelOpen, setPomodoroPanelOpen] = useState(
     () => parsePomodoroParam(initialPomodoroParam) !== null,
   );
-  const [alarmModalOpen, setAlarmModalOpen] = useState(false);
+  const [alarmModalOpen, setAlarmModalOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return parseAlarmDeepLink(new URLSearchParams(window.location.search).get('alarm')).open;
+  });
   const [circadianModalOpen, setCircadianModalOpen] = useState(false);
   const [bedsideOpen, setBedsideOpen] = useState<boolean>(() => {
     if (initialBedsideOpen) return true;
@@ -675,6 +679,7 @@ export function WebPlayerShell({
   );
   const deepLinkOverlayAutoAppliedRef = useRef(false);
   const deepLinkPomodoroAppliedRef = useRef(false);
+  const deepLinkAlarmAppliedRef = useRef(false);
 
   const {
     configured: googleConfigured,
@@ -840,6 +845,17 @@ export function WebPlayerShell({
       setBedsideOpen(true);
     }
 
+    if (!deepLinkAlarmAppliedRef.current) {
+      const parsedAlarm = parseAlarmDeepLink(params.get('alarm'));
+      if (parsedAlarm.open) {
+        deepLinkAlarmAppliedRef.current = true;
+        setAlarmModalOpen(true);
+        if (parsedAlarm.timeHHMM) {
+          updateWakeAlarm({ timeHHMM: parsedAlarm.timeHHMM, enabled: true });
+        }
+      }
+    }
+
     const ambFromUrl = sanitizeAffiliateParam(params.get('amb'));
     if (ambFromUrl) {
       setAmbassadorCode(ambFromUrl);
@@ -873,6 +889,7 @@ export function WebPlayerShell({
     setHostRefCode,
     setPreferredCountryCode,
     setPomodoroPreset,
+    updateWakeAlarm,
   ]);
 
   // Automatically apply shared Radio + Ambience Overlay (?station=...&overlay=...) on initial load
@@ -2890,7 +2907,7 @@ export function WebPlayerShell({
         onCompetitionStateChange={(patch) => setPassportCompetition(patch)}
       />
 
-      <AlarmRingingBanner
+      <WakeUpAlarmRingingBanner
         open={alarmRinging}
         wakeAlarm={wakeAlarm}
         activeStation={activeStation}
@@ -2899,7 +2916,7 @@ export function WebPlayerShell({
         onDismiss={() => dismissWakeAlarm()}
       />
 
-      <AlarmModal
+      <WakeUpAlarmModal
         open={alarmModalOpen}
         onClose={() => setAlarmModalOpen(false)}
         wakeAlarm={wakeAlarm}

@@ -37,6 +37,8 @@ import {
   historyEntryToNowPlayingTrack,
   isTeleportMood,
   mergeRecentlyPlayedEntries,
+  normalizeAlarmTimeHHMM,
+  parseAlarmTimeHHMM,
   parsePomodoroParam,
   parseSoundscapeMix,
   pickTeleportStation,
@@ -293,6 +295,25 @@ export function parseBedsideFlag(raw: string | null | undefined): boolean {
   if (!raw || typeof raw !== 'string') return false;
   const normalized = raw.trim().toLowerCase();
   return normalized === '1' || normalized === 'true' || normalized === 'yes';
+}
+
+export function parseAlarmDeepLink(
+  raw: string | null | undefined,
+): { open: boolean; timeHHMM?: string } {
+  if (!raw || typeof raw !== 'string') return { open: false };
+  const trimmed = raw.trim();
+  if (!trimmed) return { open: false };
+  const normalized = trimmed.toLowerCase();
+  if (normalized === '1' || normalized === 'true' || normalized === 'yes') {
+    return { open: true };
+  }
+  if (parseAlarmTimeHHMM(trimmed)) {
+    return {
+      open: true,
+      timeHHMM: normalizeAlarmTimeHHMM(trimmed),
+    };
+  }
+  return { open: false };
 }
 
 export interface LoadStationsParams {

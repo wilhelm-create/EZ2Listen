@@ -98,6 +98,7 @@ ${SOUNDSCAPES_SECTION}
 - Independent Radio + Ambience Overlay: blend procedural rain, vinyl crackle, café murmur, 40Hz focus, or generative ambient pads underneath any live radio stream.
 - Integrated Focus Pomodoro Audio Timer: Classic 25/5, Deep Work 50/10, Sprint 15/3, and custom 1–180m focus intervals with automatic 40Hz Binaural + Soft Rain focus overlay layering, break easing, and 2.5s offline Web Audio Tibetan singing bowl chimes.
 - Bedside OLED Night Clock Mode: True-black (#000000) OLED-friendly nightstand clock with selectable ultra-dim Warm Amber (#f59e0b), Deep Red (#ef4444), and Dim White (#cbd5e1) typography, 25%–100% brightness dimmer, 24h/12h digital clock toggle, gentle 60s anti-burn-in pixel drift (disabled under prefers-reduced-motion), Screen Wake Lock API support, live sleep countdown & wake alarm badges, station/soundscape/overlay status, and single-tap +15m sleep, Play/Pause, Theme, and Exit controls.
+- Sunrise Fade-In Wake-Up Radio Alarm: Local-first browser/PWA wake-up radio alarm featuring HH:MM target time, weekday repeat filters, live zero-ad station or 0-MB soundscape selection, selectable sunrise volume fade-in durations (1, 2, 3, 5, or 10 minutes), mandatory 0-MB offline procedural fallback if Wi-Fi drops or a stream fails overnight, prominent PWA keep-open guidance, +10m Snooze, and I'm Awake dismiss.
 - Custom stream URLs & M3U/OPML playlist import/export stored locally in the browser, plus live Archive.org Creative Commons (CC0/CC-BY) offline pack discovery.
 - Local-first favorites and liked songs exportable as CSV, M3U8, JSON, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
 - Recently Played Listening Timeline: Local-first 100-track listening history with search filtering, relative timestamps, one-tap like rescue, replay station, CSV/M3U8 export, and optional Google Drive sync.
@@ -122,6 +123,7 @@ ${SOUNDSCAPES_SECTION}
 - Pre-Flight PWA Install Trigger: ${SITE_BASE_URL}/?install=1
 - Pomodoro Focus Radio Deep-Link: ${SITE_BASE_URL}/?pomodoro=25-5&overlay=binaural-40hz:60,soft-rain:40 (also supports 50-10, 15-3, and custom focus-break durations)
 - Bedside OLED Night Clock Mode Deep-Link: ${SITE_BASE_URL}/?bedside=1
+- Sunrise Fade-In Wake-Up Radio Alarm Deep-Link: ${SITE_BASE_URL}/?alarm=1 (or ${SITE_BASE_URL}/?alarm=07:30 to prefill and enable)
 - Programmatic Guides: /lobby-music-no-fees, /obs-stream-radio, /airplane-mode-sleep-sounds, /pomodoro-focus-radio, /focus-pomodoro-radio, /radio/[country], /genre/[slug], /soundscapes/[slug]
 
 ## Hospitality & Guest Guidebook Embed (/embed)
