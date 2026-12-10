@@ -48,7 +48,7 @@ Keep these exact strings verbatim (do NOT translate, transliterate, or alter cas
   - `contact@ez2listen.com`
 - **License & Legal Codes**: `Apache-2.0`, `APACHE-2.0`, `CUI`, `Reg. Com.`, `UCMR-ADA` (only if used in Romanian lobby-safe badge)
 - **Technical Identifiers & Code Tokens**:
-  - `EZ2Listen.exe`, `EZ2Listen-Setup-1.2.0-x64.exe`, `EZ2Listen-Portable-1.2.0-x64.exe`, `SHA256SUMS.txt`
+  - `EZ2Listen.exe`, `EZ2Listen-Setup-1.3.0-x64.exe`, `EZ2Listen-Portable-1.3.0-x64.exe`, `SHA256SUMS.txt`
   - `127.0.0.1`, `StreamProxy`, `localStorage`, `HttpOnly`, `openid email profile`, `drive.appdata`, `appDataFolder`, `ez2listen-profile-v1.json`, `now-playing.txt`, `preset=lobby-safe`, `/embed`, `Ctrl+Alt+L`, `Web Audio API`, `MediaSession`, `BiquadFilter`
   - `FLAC`, `AAC`, `MP3`, `OGG`, `PWA`, `OBS`, `NSIS`, `JSON`, `.json`, `.csv`, `.txt`, `PNG`, `DSP`, `DVR`, `CORS`, `ICY`, `HLS`, `Icecast`, `Mica`
   - Platform/browser names: `iOS`, `iPadOS`, `Android`, `macOS`, `Windows 11`, `iPhone`, `iPad`, `Safari`, `Chrome`, `Edge`, `Brave`, `Arc`, `Linux`, `GitHub`, `GitHub Actions`, `Google`, `Google Drive`, `Apple Music`, `Twitch`, `YouTube`, `Discord`
@@ -76,8 +76,8 @@ Every translation MUST satisfy **all** of these checks (enforced by tests and `v
 
 Follow these exact steps inside each single-language chat:
 
-### Step 1: Use `/goal` + `/swarm`
-Spawn a lean 2-worker swarm (`translator-<loc>` and `verifier`) or coordinate directly:
+### Step 1: Use `/goal` + `/swarm` (with `swarm_monitor`) or `run_workflow`
+Spawn a 3-worker swarm (`translator-<loc>`, `verifier`, and `monitor` using the `swarm_monitor` skill) — or run inside the anti-stall sequential workflow (Section 6):
 - `translator-<loc>`:
   - Read `apps/web/src/lib/i18n/types.ts`, `apps/web/src/lib/i18n/messages/en.ts`, and `apps/web/src/lib/i18n/ROLLOUT.md`.
   - Create `apps/web/src/lib/i18n/messages/<loc>.ts` exporting `<LOC>_DICTIONARY: SiteDictionary` (e.g. `RO_DICTIONARY`, `ES_DICTIONARY`, ...).
@@ -86,29 +86,29 @@ Spawn a lean 2-worker swarm (`translator-<loc>` and `verifier`) or coordinate di
     - Add the `<loc>` entry from Section 2 to `LOCALE_META`.
   - Update `apps/web/src/lib/i18n/messages/index.ts`:
     - Import `<LOC>_DICTIONARY` from `./<loc>` and register `<loc>: <LOC>_DICTIONARY` in `DICTIONARIES`.
+  - Update `apps/web/src/lib/i18n/metadata.ts`:
+    - Add `<loc>` keywords array to `LOCALIZED_KEYWORDS: Record<Locale, string[]>`.
+  - Update `apps/web/src/components/EmbedPlayerWidget.tsx`:
+    - Add `<loc>` copy entry to `KIOSK_COPY: Record<Locale, KioskCopy>`.
   - Check whether `apps/web/src/app/embed/page.tsx` or any localized route / test needs `<loc>` added if not already dynamic via `isLocale`/`LOCALES` (do not break existing EN tests).
 
 ### Step 2: Independent Verification (`verifier`)
 The `verifier` worker checks:
-1. `{placeholder}` parity script comparing every leaf string of `EN_DICTIONARY` vs `<LOC>_DICTIONARY`.
-2. Forbidden regex checks (`FORBIDDEN_ADDRESS_REGEX`, `FORBIDDEN_PRICE_POINTS_REGEX`, `FORBIDDEN_YOURADIO_REGEX`) across `<loc>.ts`.
-3. `privacyPage.bindingLanguageNote` is a non-empty string in `<loc>`.
-4. Never-translate tokens (`ECHIPA DE TOCILARI S.R.L.`, `47591744`, `J40/2298/2023`, `contact@ez2listen.com`, `ez2stay.com`, `ez2listen.com`, `EZ2Listen.exe`, etc.) are preserved verbatim.
-5. Full workspace checks pass after final edit:
+1. Run the deterministic verification script first:
    ```powershell
-   npm run typecheck
-   npm test
-   npm run build:web
+   node scripts/verify-i18n-rollout.mjs --locale <loc> --verify-full
    ```
+   This verifies UTF-8 without BOM, `594/594` leaf key parity, `{placeholder}` parity, forbidden regexes (`FORBIDDEN_ADDRESS_REGEX`, `FORBIDDEN_PRICE_POINTS_REGEX`, `FORBIDDEN_YOURADIO_REGEX`), non-empty `privacyPage.bindingLanguageNote`, verbatim Never-Translate tokens, `LOCALES`/`LOCALE_META`/`DICTIONARIES`/`LOCALIZED_KEYWORDS`/`KIOSK_COPY` registration, `npm run typecheck`, `npm test --workspace=apps/web -- tests/i18n.test.ts tests/seo-aeo-analytics.test.ts`, `npm test --workspace=packages/core`, and `npm run build:web`.
+2. Also inspect `git status` and run `npm test` — if an unrelated failure appears solely due to pre-existing uncommitted edits outside the 5 `<loc>` files, verify `i18n.test.ts` + `seo-aeo-analytics.test.ts` + `typecheck` + `build:web` all pass cleanly so the rollout never stalls on unrelated dirty files.
 
 ### Step 3: Commit & Push Immediately
-Stage **only** the files touched in this task (never `git add -A`), commit with a conventional commit message, and push to `main`:
+Stage **only** the 5 files touched for `<loc>` (never `git add -A`), commit with a conventional commit message, and push to `main`:
 ```powershell
-git add apps/web/src/lib/i18n/locales.ts apps/web/src/lib/i18n/messages/index.ts apps/web/src/lib/i18n/messages/<loc>.ts
+git add apps/web/src/lib/i18n/locales.ts apps/web/src/lib/i18n/messages/index.ts apps/web/src/lib/i18n/messages/<loc>.ts apps/web/src/lib/i18n/metadata.ts apps/web/src/components/EmbedPlayerWidget.tsx
 git commit -m "feat(i18n): add <NativeName> (<loc>) locale dictionary"
 git push origin main
 ```
-(Include any other file explicitly modified for `<loc>`, verified via `git status`.)
+(Verify staged paths via `git diff --cached --name-only` before committing.)
 
 ### Step 4: Spawn Next Language Conversation (if `<loc>` is not `hr`)
 Determine `<next>` from the queue in Section 2:
@@ -168,3 +168,19 @@ $response | ConvertTo-Json -Depth 5
 ```
 
 > **Note**: If the terminal sandbox blocks localhost HTTP (`127.0.0.1` / `Port ... not allowed for HTTP` / HTTP 403), rerun only that `Invoke-RestMethod` command outside the sandbox or report the exact block so the user can approve it.
+
+---
+
+## 6. Anti-Stall Rollout Engine & Watchdog Architecture
+
+Unattended multi-chat handoffs via `CreateConversation` can stall on a single broken link (localhost HTTP sandbox prompt, `swarm_wait` deadlock without `swarm_monitor`, transient rate limits, or unrelated dirty-tree failures). To guarantee zero stalls until all **11 locales** (`en` + 10) are live on `origin/main`, use the 3-layer anti-stall mechanism:
+
+1. **Deterministic Queue & Parity Verifier (`scripts/verify-i18n-rollout.mjs`)**:
+   - `node scripts/verify-i18n-rollout.mjs --status --json` computes exact live completion state against Section 2 (`ALL_TARGET_LOCALES`, `LOCALES`, `LOCALE_META`, `DICTIONARIES`, `LOCALIZED_KEYWORDS`, `KIOSK_COPY`, and `messages/<loc>.ts`) and outputs the exact `nextLocale`.
+   - `node scripts/verify-i18n-rollout.mjs --locale <loc> --verify-full` validates UTF-8 without BOM, `594/594` leaf parity, `{placeholder}` parity, forbidden regexes, `bindingLanguageNote`, Never-Translate tokens, `typecheck`, `tests/i18n.test.ts`, `tests/seo-aeo-analytics.test.ts`, `packages/core` tests, and `build:web`.
+2. **Self-Healing Sequential Workflow (`run_workflow`)**:
+   - Processes every pending locale sequentially (`one locale at a time` -> zero shared-file merge conflicts) using fresh isolated `translator` + `verifier` agent contexts per language.
+   - Automatically retries up to 3 times per locale (escalating model tier and passing exact deterministic error output from `verify-i18n-rollout.mjs`), then commits ONLY the 5 locale files and pushes to `origin/main` before advancing.
+3. **Daemon Watchdog Cron (`schedule` with `IsDaemon: true`) + `swarm_monitor`**:
+   - A recurring watchdog cron polls `node scripts/verify-i18n-rollout.mjs --status --json` and active background tasks every 10 minutes. If a workflow stalls or terminates before `allComplete: true`, the watchdog resumes automatically from `nextLocale` until all 11 locales are verified and pushed, then disables itself.
+   - Whenever `/swarm` is used for a single locale, always spawn a `monitor` worker running `swarm_monitor` (`*/3 * * * *`) alongside `translator-<loc>` and `verifier`.
