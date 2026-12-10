@@ -7,6 +7,7 @@ import {
   SOUNDSCAPE_CONFIGS,
   formatOfflineDuration,
   getSoundscapeStations,
+  parseMixRecipeParams,
 } from '@ez2listen/core';
 import {
   Clock,
@@ -82,6 +83,7 @@ export interface WebPlayerShellProps {
   initialLocalStations?: Station[];
   initialStationParam?: string | null;
   initialMixParam?: string | null;
+  initialOverlayParam?: string | null;
   initialCategoryId?: CategoryId | null;
   initialCountryParam?: string | null;
   initialSoundscapeParam?: SoundscapeId | null;
@@ -149,6 +151,7 @@ export function WebPlayerShell({
   initialLocalStations = [],
   initialStationParam = null,
   initialMixParam = null,
+  initialOverlayParam = null,
   initialCategoryId = null,
   initialCountryParam = null,
   initialSoundscapeParam = null,
@@ -232,6 +235,7 @@ export function WebPlayerShell({
     stopSoundscapeMix,
     addCustomStations,
     removeCustomStation,
+    setOverlayLayers,
     toggleOverlayLayer,
     clearOverlay,
     setOverlayVolume,
@@ -266,6 +270,14 @@ export function WebPlayerShell({
     if (initialSoundscapeParam) return `soundscape:${initialSoundscapeParam}`;
     return initialStationParam?.trim() || null;
   });
+  const [pendingDeepLinkOverlay, setPendingDeepLinkOverlay] = useState<SoundscapeMixLayer[] | null>(
+    () => {
+      if (initialPreset === 'lobby-safe') return null;
+      const parsed = parseSoundscapeMix(initialOverlayParam);
+      return parsed.length > 0 ? parsed : null;
+    },
+  );
+  const deepLinkOverlayAutoAppliedRef = useRef(false);
 
   const {
     configured: googleConfigured,
@@ -404,17 +416,23 @@ export function WebPlayerShell({
       }
     }
 
-    const mixFromUrl = parseSoundscapeMix(params.get('mix'));
-    if (mixFromUrl.length > 0) {
-      setPendingDeepLinkMix(mixFromUrl);
+    const recipeFromUrl = parseMixRecipeParams(params);
+    if (recipeFromUrl.mixLayers.length > 0) {
+      setPendingDeepLinkMix(recipeFromUrl.mixLayers);
+    }
+    if (
+      recipeFromUrl.overlayLayers.length > 0 &&
+      presetFromUrl !== 'lobby-safe' &&
+      initialPreset !== 'lobby-safe'
+    ) {
+      setPendingDeepLinkOverlay(recipeFromUrl.overlayLayers);
     }
 
     const soundscapeFromUrl = parseSoundscapeParam(params.get('soundscape'));
-    const stationFromUrl = params.get('station')?.trim();
     if (soundscapeFromUrl) {
       setPendingDeepLinkStation(`soundscape:${soundscapeFromUrl}`);
-    } else if (stationFromUrl) {
-      setPendingDeepLinkStation(stationFromUrl);
+    } else if (recipeFromUrl.stationId) {
+      setPendingDeepLinkStation(recipeFromUrl.stationId);
     }
 
     if (parseInstallFlag(params.get('install'))) {
@@ -442,6 +460,33 @@ export function WebPlayerShell({
     setAmbassadorCode,
     setHostRefCode,
     setPreferredCountryCode,
+  ]);
+
+  // Automatically apply shared Radio + Ambience Overlay (?station=...&overlay=...) on initial load
+  useEffect(() => {
+    if (deepLinkOverlayAutoAppliedRef.current) return;
+    if (isLobbySafeLocked) return;
+    if (!pendingDeepLinkOverlay || pendingDeepLinkOverlay.length === 0) return;
+
+    if (pendingDeepLinkStation) {
+      if (!deepLinkStationMatch) return;
+      deepLinkOverlayAutoAppliedRef.current = true;
+      void (async () => {
+        await setOverlayLayers(pendingDeepLinkOverlay);
+        await playStation(deepLinkStationMatch);
+      })();
+      return;
+    }
+
+    deepLinkOverlayAutoAppliedRef.current = true;
+    void setOverlayLayers(pendingDeepLinkOverlay);
+  }, [
+    pendingDeepLinkOverlay,
+    pendingDeepLinkStation,
+    deepLinkStationMatch,
+    isLobbySafeLocked,
+    setOverlayLayers,
+    playStation,
   ]);
 
   // Track Airplane Mode / Offline status
@@ -999,17 +1044,28 @@ export function WebPlayerShell({
           >
             <div className="flex items-center gap-2.5">
               <Radio className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
-              <p>
-                <strong className="font-semibold">
-                  {getStationDisplayName(deepLinkStationMatch, dict)}
-                </strong>{' '}
-                — {deepLinkStationMatch.description ?? deepLinkStationMatch.brandName ?? 'Zero-Ad Radio'}
-              </p>
+              <div>
+                <p>
+                  <strong className="font-semibold">
+                    {getStationDisplayName(deepLinkStationMatch, dict)}
+                  </strong>{' '}
+                  — {deepLinkStationMatch.description ?? deepLinkStationMatch.brandName ?? 'Zero-Ad Radio'}
+                </p>
+                {pendingDeepLinkOverlay && pendingDeepLinkOverlay.length > 0 ? (
+                  <p className="mt-0.5 font-mono text-[11px] text-[#3b6df6] dark:text-sky-300">
+                    + Ambience: {serializeSoundscapeMix(pendingDeepLinkOverlay)}
+                  </p>
+                ) : null}
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
+                  if (pendingDeepLinkOverlay && pendingDeepLinkOverlay.length > 0) {
+                    void setOverlayLayers(pendingDeepLinkOverlay);
+                    setPendingDeepLinkOverlay(null);
+                  }
                   void playStation(deepLinkStationMatch);
                   setPendingDeepLinkStation(null);
                 }}
@@ -1020,7 +1076,10 @@ export function WebPlayerShell({
               </button>
               <button
                 type="button"
-                onClick={() => setPendingDeepLinkStation(null)}
+                onClick={() => {
+                  setPendingDeepLinkStation(null);
+                  setPendingDeepLinkOverlay(null);
+                }}
                 aria-label="Dismiss shared station"
                 className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10"
               >
@@ -1707,7 +1766,20 @@ export function WebPlayerShell({
         activeMixName={activeMixName}
         isPlayingMix={activeStation?.id === 'soundscape:mix' && isPlaying}
         lobbySafeLocked={isLobbySafeLocked}
-        onPlayMix={playSoundscapeMix}
+        activeStation={activeStation}
+        overlayLayers={overlayLayers}
+        stations={isOffline ? [] : stations}
+        onPlayMix={async (layers, name) => {
+          if (overlayLayers.length > 0) {
+            clearOverlay();
+          }
+          await playSoundscapeMix(layers, name);
+        }}
+        onPlayRecipeWithStation={async (station, layers) => {
+          await setOverlayLayers(layers);
+          await playStation(station);
+        }}
+        onUpdateOverlayLayers={setOverlayLayers}
         onUpdateLayerVolumes={updateMixLayerVolumes}
         onStopMix={stopSoundscapeMix}
         onOpenShareModal={() => setShareModalOpen(true)}

@@ -10,6 +10,7 @@ import { DEFAULT_LOCALE } from '../../lib/i18n/locales';
 import { buildLocalizedMetadata } from '../../lib/i18n/metadata';
 import { buildPageJsonLd } from '../../lib/seo/json-ld';
 import { sanitizeStayName } from '../../lib/stay-params';
+import { parseMixRecipeParams, serializeSoundscapeMix } from '@ez2listen/core';
 import {
   parseCountryParam,
   parseExtendedWelcomePreset,
@@ -24,6 +25,7 @@ interface HomePageProps {
     preset?: string;
     station?: string;
     mix?: string;
+    overlay?: string;
     cat?: string;
     country?: string;
     soundscape?: string;
@@ -50,8 +52,18 @@ export default async function HomePage({
       : null;
   const initialCountryParam = !isLobbySafe ? parseCountryParam(params.country) : null;
   const initialSoundscapeParam = parseSoundscapeParam(params.soundscape);
-  const initialStationParam = params.station?.trim() || null;
-  const initialMixParam = params.mix?.trim() || null;
+  const recipeParams = parseMixRecipeParams({
+    mix: params.mix,
+    station: params.station,
+    overlay: params.overlay,
+  });
+  const initialStationParam = recipeParams.stationId;
+  const initialMixParam =
+    recipeParams.mixLayers.length > 0 ? serializeSoundscapeMix(recipeParams.mixLayers) : null;
+  const initialOverlayParam =
+    !isLobbySafe && recipeParams.overlayLayers.length > 0
+      ? serializeSoundscapeMix(recipeParams.overlayLayers)
+      : null;
   const initialInstallOpen = parseInstallFlag(params.install);
   const initialAmbassadorCode = sanitizeAffiliateParam(params.amb);
   const initialHostRef = sanitizeAffiliateParam(params.hostRef);
@@ -80,6 +92,7 @@ export default async function HomePage({
         initialLocalStations={safeLocalStations}
         initialStationParam={initialStationParam}
         initialMixParam={initialMixParam}
+        initialOverlayParam={initialOverlayParam}
         initialCategoryId={initialCategory}
         initialCountryParam={initialCountryParam}
         initialSoundscapeParam={initialSoundscapeParam}

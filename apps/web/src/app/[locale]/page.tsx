@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
+import { parseMixRecipeParams, serializeSoundscapeMix } from '@ez2listen/core';
 import { AeoKnowledgeSection, getAeoFaqItems } from '../../components/AeoKnowledgeSection';
 import { JsonLdScript } from '../../components/JsonLdScript';
 import { WebPlayerShell } from '../../components/WebPlayerShell';
@@ -8,13 +9,18 @@ import { loadHomePageData } from '../../lib/home-page-data';
 import { DEFAULT_LOCALE, isLocale } from '../../lib/i18n/locales';
 import { buildLocalizedMetadata } from '../../lib/i18n/metadata';
 import { buildPageJsonLd } from '../../lib/seo/json-ld';
-import { parseWelcomePreset, sanitizeStayName } from '../../lib/stay-params';
+import { sanitizeStayName } from '../../lib/stay-params';
+import { parseExtendedWelcomePreset, parseSoundscapeParam } from '../../lib/web-store';
 
 interface LocalizedHomePageProps {
   params: Promise<{ locale: string }>;
   searchParams: Promise<{
     stay?: string;
     preset?: string;
+    station?: string;
+    mix?: string;
+    overlay?: string;
+    soundscape?: string;
   }>;
 }
 
@@ -48,7 +54,27 @@ export default async function LocalizedHomePage({
   }
 
   const initialStayName = sanitizeStayName(resolvedSearchParams.stay);
-  const initialPreset = parseWelcomePreset(resolvedSearchParams.preset);
+  const initialPreset = parseExtendedWelcomePreset(resolvedSearchParams.preset);
+  const isLobbySafe = initialPreset === 'lobby-safe';
+  const initialSoundscapeParam = parseSoundscapeParam(resolvedSearchParams.soundscape);
+  const recipeParams = parseMixRecipeParams({
+    mix: resolvedSearchParams.mix,
+    station: resolvedSearchParams.station,
+    overlay: resolvedSearchParams.overlay,
+  });
+  const initialStationParam = recipeParams.stationId;
+  const initialMixParam =
+    recipeParams.mixLayers.length > 0 ? serializeSoundscapeMix(recipeParams.mixLayers) : null;
+  const initialOverlayParam =
+    !isLobbySafe && recipeParams.overlayLayers.length > 0
+      ? serializeSoundscapeMix(recipeParams.overlayLayers)
+      : null;
+
+  const safeStations = isLobbySafe
+    ? homeData.initialStations.filter((s) => s.lobbySafe === true)
+    : homeData.initialStations;
+  const safeLocalStations = isLobbySafe ? [] : homeData.initialLocalStations;
+
   const faqItems = getAeoFaqItems(rawLocale, 'home');
   const jsonLd = buildPageJsonLd({
     locale: rawLocale,
@@ -60,11 +86,15 @@ export default async function LocalizedHomePage({
     <>
       <JsonLdScript id="ez2listen-jsonld-home" data={jsonLd} />
       <WebPlayerShell
-        initialStations={homeData.initialStations}
+        initialStations={safeStations}
         initialStayName={initialStayName}
         initialPreset={initialPreset}
-        initialDetectedCountryCode={homeData.initialDetectedCountryCode}
-        initialLocalStations={homeData.initialLocalStations}
+        initialDetectedCountryCode={isLobbySafe ? null : homeData.initialDetectedCountryCode}
+        initialLocalStations={safeLocalStations}
+        initialStationParam={initialStationParam}
+        initialMixParam={initialMixParam}
+        initialOverlayParam={initialOverlayParam}
+        initialSoundscapeParam={initialSoundscapeParam}
         beforeFooter={<AeoKnowledgeSection locale={rawLocale} variant="home" />}
       />
     </>
