@@ -143,6 +143,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Σαρώστε για δωρεάν ήχο ύπνου & ταξιδιού',
     localBadgePrefix: 'Τοπικό',
   },
+  cs: {
+    proBadge: '100% bez licenčních poplatků · Bez OSA/Intergram',
+    proPopoverTitle: 'Proč procedurální zvukové kulisy nepotřebují licenci OSA',
+    proPopoverBody:
+      'Všech 8 zvukových kulis je syntetizováno matematicky v reálném čase přímo ve vašem prohlížeči pomocí Web Audio API. Žádné nahrávky chráněné autorským právem, žádné přenosy třetích stran a žádný repertoár kolektivních správců OSA ani Intergram.',
+    proPopoverClose: 'Zavřít informace o licenci',
+    receptionLabel: 'Kiosek pro recepci a lobby',
+    qrToggleLabel: 'QR pro hosty',
+    qrCaption: 'Naskenujte pro bezplatný poslech ke spánku i na cesty',
+    localBadgePrefix: 'Místní',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;

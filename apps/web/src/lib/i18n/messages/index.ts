@@ -1,5 +1,6 @@
 import { DEFAULT_LOCALE, type Locale } from '../locales';
 import type { SiteDictionary } from '../types';
+import { CS_DICTIONARY } from './cs';
 import { DE_DICTIONARY } from './de';
 import { EL_DICTIONARY } from './el';
 import { EN_DICTIONARY } from './en';
@@ -20,6 +21,7 @@ export const DICTIONARIES: Record<Locale, SiteDictionary> = {
   pt: PT_DICTIONARY,
   pl: PL_DICTIONARY,
   el: EL_DICTIONARY,
+  cs: CS_DICTIONARY,
 };
 
 export function getDictionary(locale: Locale = DEFAULT_LOCALE): SiteDictionary {
