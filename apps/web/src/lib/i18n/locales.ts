@@ -39,7 +39,7 @@ export const ALL_TARGET_LOCALES = [
 
 export type TargetLocale = (typeof ALL_TARGET_LOCALES)[number];
 
-export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl', 'hu', 'bg', 'ru', 'tr', 'uk', 'sv', 'da', 'fi', 'sk', 'sr', 'ja', 'zh', 'ko', 'vi', 'id', 'hi', 'bn', 'ar', 'he'] as const;
+export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl', 'hu', 'bg', 'ru', 'tr', 'uk', 'sv', 'da', 'fi', 'sk', 'sr', 'ja', 'zh', 'ko', 'vi', 'id', 'hi', 'bn', 'ar', 'he', 'fa'] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
@@ -276,6 +276,13 @@ export const LOCALE_META: Record<Locale, LocaleMeta> = {
     shortLabel: 'HE',
     intlTag: 'he-IL',
     ogLocale: 'he_IL',
+  },
+  fa: {
+    code: 'fa',
+    nativeName: 'فارسی',
+    shortLabel: 'FA',
+    intlTag: 'fa-IR',
+    ogLocale: 'fa_IR',
   },
 };
 

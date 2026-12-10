@@ -385,6 +385,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'סרקו לשמע חינמי לשינה ולנסיעות',
     localBadgePrefix: 'מקומי',
   },
+  fa: {
+    proBadge: '100% عاری از حق امتیاز · معاف از مجوز PRO',
+    proPopoverTitle: 'چرا صداهای محیطی رویه‌ای نیازی به مجوز PRO ندارند',
+    proPopoverBody:
+      'هر 8 صدای محیطی به‌صورت ریاضی و زنده درون مرورگر شما از طریق Web Audio API ساخته می‌شوند. هیچ ضبط دارای حق نشر، هیچ پخش مجدد شخص ثالث و هیچ رپرتوار اجرای عمومی PRO در کار نیست.',
+    proPopoverClose: 'بستن اطلاعات مجوز',
+    receptionLabel: 'کیوسک پذیرش و لابی',
+    qrToggleLabel: 'QR مهمانان',
+    qrCaption: 'برای صدای رایگان خواب و سفر اسکن کنید',
+    localBadgePrefix: 'محلی',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
