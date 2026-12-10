@@ -233,6 +233,20 @@ export interface SiteDictionary {
     removeSongAria: string;
     stopPreview: string;
     preview30s: string;
+    tabLiked: string;
+    tabRecent: string;
+    recentSubtitle: string;
+    recentSearchPlaceholder: string;
+    recentEmptyTitle: string;
+    recentEmptyHint: string;
+    clearHistory: string;
+    confirmClear: string;
+    cancelClear: string;
+    likeSongAria: string;
+    unlikeSongAria: string;
+    justNow: string;
+    minutesAgo: string;
+    hoursAgo: string;
   };
   shareModal: {
     dialogAria: string;

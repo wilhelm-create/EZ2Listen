@@ -174,6 +174,7 @@ export function WebPlayerShell({
     dspActive,
     blockedAdsCount,
     likedSongs,
+    recentlyPlayed,
     pinnedStationIds,
     favoriteStations,
     volume,
@@ -208,6 +209,7 @@ export function WebPlayerShell({
     playAdjacentStation,
     togglePlayPause,
     toggleLikeSong,
+    clearRecentlyPlayed,
     togglePinStation,
     setVolume,
     toggleMute,
@@ -1797,12 +1799,15 @@ export function WebPlayerShell({
         open={likedDrawerOpen}
         onClose={() => setLikedDrawerOpen(false)}
         likedSongs={likedSongs}
+        recentlyPlayed={recentlyPlayed}
         previewingKey={previewingKey}
         onPlayPreview={(song) => {
           void playPreviewTrack(song);
         }}
         onStopPreview={stopPreviewTrack}
         onRemoveSong={(song) => toggleLikeSong(song)}
+        onToggleLikeTrack={(track) => toggleLikeSong(track)}
+        onClearRecentlyPlayed={clearRecentlyPlayed}
       />
 
       <TravelPacksDrawer

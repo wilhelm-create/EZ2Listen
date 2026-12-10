@@ -2,9 +2,13 @@ import { create } from 'zustand';
 import {
   BUILTIN_EQ_PRESETS,
   DEFAULT_APP_SETTINGS,
+  MAX_RECENTLY_PLAYED_ENTRIES,
   MAX_SOUNDSCAPE_MIX_LAYERS,
   SOUNDSCAPE_CONFIGS,
   buildCanonicalTrackKey,
+  historyEntryToNowPlayingTrack,
+  isMeaningfulHistoryTrack,
+  recordHistoryTrackEntry,
   type AdDetectionResult,
   type AppSettings,
   type CustomStreamInput,
@@ -13,6 +17,7 @@ import {
   type EqBandGain,
   type EqPreset,
   type ExportFormat,
+  type HistoryTrackEntry,
   type LikedSong,
   type NowPlayingTrack,
   type OfflineDownloadProgress,
@@ -69,6 +74,7 @@ export interface PlayerStoreState {
   previewingUrl: string | null;
 
   likedSongs: LikedSong[];
+  recentlyPlayed: HistoryTrackEntry[];
   pinnedStations: PinnedStation[];
   folders: StationFolder[];
   customStations: Station[];
@@ -112,7 +118,9 @@ export interface PlayerStoreState {
   restoreFromAdBridge: () => void;
   toggleRecording: () => Promise<void>;
   toggleLikeCurrent: () => Promise<void>;
-  toggleLikeTrack: (track: NowPlayingTrack) => Promise<void>;
+  toggleLikeTrack: (track: NowPlayingTrack | HistoryTrackEntry) => Promise<void>;
+  recordPlayedTrack: (track: NowPlayingTrack | HistoryTrackEntry) => void;
+  clearRecentlyPlayed: () => void;
   pinStation: (station: Station, folderId?: string) => Promise<void>;
   unpinStation: (stationId: string) => Promise<void>;
   setEqPreset: (presetId: string) => Promise<void>;
@@ -159,7 +167,46 @@ export interface PlayerStoreState {
 }
 
 const STATION_OFFSETS_STORAGE_KEY = 'ez2listen.desktop.stationVolumeOffsets.v1';
+const RECENTLY_PLAYED_STORAGE_KEY = 'ez2listen.desktop.recentlyPlayed.v1';
 const MAX_STATION_VOLUME_OFFSETS = 200;
+
+function readPersistedRecentlyPlayed(): HistoryTrackEntry[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(RECENTLY_PLAYED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const entries: HistoryTrackEntry[] = [];
+    for (const item of parsed) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        'playedAtIso' in item &&
+        typeof (item as { playedAtIso?: unknown }).playedAtIso === 'string' &&
+        isMeaningfulHistoryTrack(item as HistoryTrackEntry)
+      ) {
+        entries.push(item as HistoryTrackEntry);
+      }
+      if (entries.length >= MAX_RECENTLY_PLAYED_ENTRIES) break;
+    }
+    return entries;
+  } catch {
+    return [];
+  }
+}
+
+function writePersistedRecentlyPlayed(entries: readonly HistoryTrackEntry[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(
+      RECENTLY_PLAYED_STORAGE_KEY,
+      JSON.stringify(entries.slice(0, MAX_RECENTLY_PLAYED_ENTRIES)),
+    );
+  } catch {
+    // Ignore storage quota or sandbox errors
+  }
+}
 
 function readPersistedStationOffsets(): Record<string, number> {
   if (typeof window === 'undefined' || !window.localStorage) return {};
@@ -340,6 +387,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   previewingUrl: null,
 
   likedSongs: [],
+  recentlyPlayed: readPersistedRecentlyPlayed(),
   pinnedStations: [],
   folders: [],
   customStations: [],
@@ -406,6 +454,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
               activeOfflineTrackIndex: cueIdx,
               nowPlaying: nextNowPlaying,
             });
+            get().recordPlayedTrack(nextNowPlaying);
           } else {
             set({
               isPlaying: engState.isPlaying,
@@ -543,6 +592,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         activeSubscriptions.push(
           bridge.onMetadataUpdate((track) => {
             set({ nowPlaying: track });
+            if (track) {
+              get().recordPlayedTrack(track);
+            }
             updateMediaSessionMetadata(track, get().activeStation);
             if (get().settings.obsExportEnabled) {
               void bridge.writeObsNowPlaying(track);
@@ -848,7 +900,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
   },
 
-  toggleLikeTrack: async (track) => {
+  toggleLikeTrack: async (rawTrack) => {
+    const track = historyEntryToNowPlayingTrack(rawTrack);
+    const targetNormKey = track.canonicalKey.trim().toLowerCase();
     const bridge = getBridge();
     if (bridge) {
       try {
@@ -864,10 +918,14 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
 
     set((state) => {
-      const exists = state.likedSongs.some((s) => s.canonicalKey === track.canonicalKey);
+      const exists = state.likedSongs.some(
+        (s) => s.canonicalKey.trim().toLowerCase() === targetNormKey,
+      );
       if (exists) {
         return {
-          likedSongs: state.likedSongs.filter((s) => s.canonicalKey !== track.canonicalKey),
+          likedSongs: state.likedSongs.filter(
+            (s) => s.canonicalKey.trim().toLowerCase() !== targetNormKey,
+          ),
         };
       }
       const nextLiked: LikedSong = {
@@ -879,6 +937,17 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         likedSongs: [nextLiked, ...state.likedSongs],
       };
     });
+  },
+
+  recordPlayedTrack: (track) => {
+    const next = recordHistoryTrackEntry(get().recentlyPlayed, track);
+    writePersistedRecentlyPlayed(next);
+    set({ recentlyPlayed: next });
+  },
+
+  clearRecentlyPlayed: () => {
+    writePersistedRecentlyPlayed([]);
+    set({ recentlyPlayed: [] });
   },
 
   pinStation: async (station, folderId) => {
@@ -1402,6 +1471,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
     applyDynamicAccent(null, get().settings.dynamicAlbumTint);
     updateMediaSessionMetadata(offlineNowPlaying, null);
+    get().recordPlayedTrack(offlineNowPlaying);
 
     await getDesktopAudioEngine().playOfflineMedia(mediaUrl, startAt);
   },
@@ -1441,6 +1511,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
           activeOfflineTrackIndex: cueIdx,
           nowPlaying: nextNowPlaying,
         });
+        get().recordPlayedTrack(nextNowPlaying);
         return;
       }
     }

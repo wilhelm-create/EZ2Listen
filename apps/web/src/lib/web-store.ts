@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import {
   BUILTIN_EQ_PRESETS,
+  MAX_RECENTLY_PLAYED_ENTRIES,
   MAX_SOUNDSCAPE_MIX_LAYERS,
   VALID_SOUNDSCAPE_IDS,
   dedupeLikedSongs,
@@ -10,12 +11,15 @@ import {
   getRadioParadiseStations,
   getSomaFmFallbackStations,
   getSoundscapeStations,
+  historyEntryToNowPlayingTrack,
   parseSoundscapeMix,
+  recordHistoryTrackEntry,
   serializeSoundscapeMix,
   type AdShieldMode,
   type DownloadedOfflinePack,
   type EmbedPreset,
   type EqBandGain,
+  type HistoryTrackEntry,
   type LikedSong,
   type NowPlayingApiResponse,
   type NowPlayingTrack,
@@ -199,6 +203,7 @@ export interface WebPlayerState {
   adShieldReason?: string;
   blockedAdsCount: number;
   likedSongs: LikedSong[];
+  recentlyPlayed: HistoryTrackEntry[];
   pinnedStationIds: string[];
   favoriteStations: Station[];
   pinnedStationTimestamps: Record<string, string>;
@@ -246,7 +251,9 @@ export interface WebPlayerState {
   togglePlayPause: () => Promise<void>;
   triggerManualAdSkip: () => void;
   restoreFromAdShield: () => void;
-  toggleLikeSong: (track?: NowPlayingTrack | null) => void;
+  toggleLikeSong: (track?: NowPlayingTrack | HistoryTrackEntry | null) => void;
+  recordPlayedTrack: (track: NowPlayingTrack | HistoryTrackEntry) => void;
+  clearRecentlyPlayed: () => void;
   togglePinStation: (stationOrId: string | Station) => void;
   setVolume: (v: number) => void;
   toggleMute: () => void;
@@ -536,6 +543,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         adShieldReason: undefined,
         blockedAdsCount: 0,
         likedSongs: [],
+        recentlyPlayed: [],
         pinnedStationIds: [],
         favoriteStations: [],
         pinnedStationTimestamps: {},
@@ -759,14 +767,16 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           });
         },
 
-        toggleLikeSong: (track?: NowPlayingTrack | null): void => {
-          const target = track ?? get().nowPlaying;
-          if (!target) return;
+        toggleLikeSong: (track?: NowPlayingTrack | HistoryTrackEntry | null): void => {
+          const rawTarget = track ?? get().nowPlaying;
+          if (!rawTarget) return;
+          const target = historyEntryToNowPlayingTrack(rawTarget);
+          const targetNormKey = target.canonicalKey.trim().toLowerCase();
           const nowIso = new Date().toISOString();
 
           set((prev) => {
             const exists = prev.likedSongs.some(
-              (item) => item.canonicalKey === target.canonicalKey,
+              (item) => item.canonicalKey.trim().toLowerCase() === targetNormKey,
             );
             if (exists) {
               const nextDeleted = pruneTimestampRecord(
@@ -775,7 +785,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
               );
               return {
                 likedSongs: prev.likedSongs.filter(
-                  (item) => item.canonicalKey !== target.canonicalKey,
+                  (item) => item.canonicalKey.trim().toLowerCase() !== targetNormKey,
                 ),
                 deletedSongKeys: nextDeleted,
                 profileUpdatedAtIso: nowIso,
@@ -788,13 +798,23 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             };
             const nextDeleted = { ...prev.deletedSongKeys };
             delete nextDeleted[target.canonicalKey];
-            delete nextDeleted[target.canonicalKey.trim().toLowerCase()];
+            delete nextDeleted[targetNormKey];
             return {
               likedSongs: dedupeLikedSongs([nextSong, ...prev.likedSongs]),
               deletedSongKeys: nextDeleted,
               profileUpdatedAtIso: nowIso,
             };
           });
+        },
+
+        recordPlayedTrack: (track: NowPlayingTrack | HistoryTrackEntry): void => {
+          set((prev) => ({
+            recentlyPlayed: recordHistoryTrackEntry(prev.recentlyPlayed, track),
+          }));
+        },
+
+        clearRecentlyPlayed: (): void => {
+          set({ recentlyPlayed: [] });
         },
 
         togglePinStation: (stationOrId: string | Station): void => {
@@ -1055,6 +1075,9 @@ export const useWebPlayerStore = create<WebPlayerState>()(
 
             if (data.track) {
               set({ nowPlaying: data.track });
+              if (data.source !== 'procedural') {
+                get().recordPlayedTrack(data.track);
+              }
               getWebAudioEngine().updateMediaSessionMetadata({
                 title: data.track.title || activeStation.name,
                 artist: data.track.artist || activeStation.name,
@@ -1567,6 +1590,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
       storage: createJSONStorage(() => getSafeStorage()),
       partialize: (state) => ({
         likedSongs: state.likedSongs,
+        recentlyPlayed: state.recentlyPlayed.slice(0, MAX_RECENTLY_PLAYED_ENTRIES),
         pinnedStationIds: state.pinnedStationIds,
         favoriteStations: state.favoriteStations,
         customStations: state.customStations,

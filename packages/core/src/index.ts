@@ -88,6 +88,14 @@ export {
   exportLikedSongs,
 } from './export-utils';
 export {
+  MAX_RECENTLY_PLAYED_ENTRIES,
+  RECENTLY_PLAYED_DEDUPE_WINDOW_MS,
+  isMeaningfulHistoryTrack,
+  toHistoryTrackEntry,
+  recordHistoryTrackEntry,
+  historyEntryToNowPlayingTrack,
+} from './history-utils';
+export {
   CURATED_OFFLINE_PACKS,
   getOfflinePackCatalog,
   getOfflinePackById,

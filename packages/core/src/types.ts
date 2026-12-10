@@ -84,6 +84,19 @@ export interface LikedSong extends NowPlayingTrack {
   userTags: string[];
 }
 
+export interface HistoryTrackEntry {
+  canonicalKey: string;
+  title: string;
+  artist: string;
+  album?: string;
+  artworkUrl?: string;
+  stationId: string;
+  stationName: string;
+  providerId: ProviderId;
+  playedAtIso: string;
+  durationSec?: number;
+}
+
 export interface PinnedStation {
   station: Station;
   folderId?: string;
