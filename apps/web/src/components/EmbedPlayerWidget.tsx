@@ -297,6 +297,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'スキャンして無料の睡眠・トラベルオーディオを再生',
     localBadgePrefix: 'ローカル',
   },
+  zh: {
+    proBadge: '100% 免版税 · 无需公播授权',
+    proPopoverTitle: '为何程序化声景无需音乐公播版权许可',
+    proPopoverBody:
+      '所有 8 种声景均通过 Web Audio API 在您的浏览器中实时进行数学合成。不含任何受版权保护的录音制品、不含第三方广播转播，也不涉及任何音乐著作权集体管理组织（如 MCSC / PRO）的曲库。',
+    proPopoverClose: '关闭授权信息',
+    receptionLabel: '前台与大堂自助终端',
+    qrToggleLabel: '住客二维码',
+    qrCaption: '扫码收听免费助眠与旅行音频',
+    localBadgePrefix: '本地',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;

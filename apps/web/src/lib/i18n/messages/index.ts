@@ -23,6 +23,7 @@ import { SR_DICTIONARY } from './sr';
 import { SV_DICTIONARY } from './sv';
 import { TR_DICTIONARY } from './tr';
 import { UK_DICTIONARY } from './uk';
+import { ZH_DICTIONARY } from './zh';
 
 export const DICTIONARIES: Record<Locale, SiteDictionary> = {
   en: EN_DICTIONARY,
@@ -48,6 +49,7 @@ export const DICTIONARIES: Record<Locale, SiteDictionary> = {
   sk: SK_DICTIONARY,
   sr: SR_DICTIONARY,
   ja: JA_DICTIONARY,
+  zh: ZH_DICTIONARY,
 };
 
 export function getDictionary(locale: Locale = DEFAULT_LOCALE): SiteDictionary {
