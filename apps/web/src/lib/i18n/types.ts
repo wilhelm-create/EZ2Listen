@@ -1,4 +1,4 @@
-import type { EmbedPreset, SoundscapeId, VisualizerModeId } from '@ez2listen/core';
+import type { CircadianSlotId, EmbedPreset, SoundscapeId, VisualizerModeId } from '@ez2listen/core';
 import type { MoreGenreGroup, MoreGenreId, PrimaryCategoryId } from '../categories';
 import type { CountryRegion } from '../countries';
 
@@ -634,5 +634,44 @@ export interface SiteDictionary {
     exitButton: string;
     exitAria: string;
     wakeLockActiveBadge: string;
+  };
+  circadian: {
+    triggerLabel: string;
+    triggerAria: string;
+    activePillAria: string;
+    dialogAria: string;
+    title: string;
+    subtitle: string;
+    closeAria: string;
+    masterEnableLabel: string;
+    masterEnableHint: string;
+    statusActiveSlot: string;
+    statusPausedOverride: string;
+    statusInactive: string;
+    timelineHeading: string;
+    timelineAria: string;
+    currentHourMarkerTemplate: string;
+    slotEnabledAria: string;
+    startHourLabel: string;
+    endHourLabel: string;
+    stationLabel: string;
+    stationGroupRadio: string;
+    stationGroupSoundscapes: string;
+    overlayLabel: string;
+    overlayNoneOption: string;
+    overlayGainTemplate: string;
+    applyNowButton: string;
+    applyNowAria: string;
+    resetDefaultsButton: string;
+    activeNowBadge: string;
+    pausedOverrideBadge: string;
+    disabledBadge: string;
+    slots: Record<
+      CircadianSlotId,
+      {
+        label: string;
+        moodHint: string;
+      }
+    >;
   };
 }

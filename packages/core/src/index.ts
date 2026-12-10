@@ -187,3 +187,14 @@ export {
   type WakeAlarmFadeMinutes,
   type WakeAlarmConfig,
 } from './alarm';
+export {
+  CIRCADIAN_SLOT_IDS,
+  DEFAULT_CIRCADIAN_SLOTS,
+  isCircadianSlotId,
+  formatCircadianHour,
+  isHourInCircadianSlot,
+  getActiveCircadianSlot,
+  sanitizeCircadianSlots,
+  type CircadianSlotId,
+  type CircadianSlotConfig,
+} from './circadian';

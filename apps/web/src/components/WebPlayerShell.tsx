@@ -7,6 +7,7 @@ import {
   SOUNDSCAPE_CONFIGS,
   formatOfflineDuration,
   formatPomodoroCountdown,
+  getActiveCircadianSlot,
   getSoundscapeStations,
   parseMixRecipeParams,
   parsePomodoroParam,
@@ -36,6 +37,7 @@ import {
   Sliders,
   Smartphone,
   Sparkles,
+  SunMoon,
   Timer,
   User,
   Volume2,
@@ -81,6 +83,7 @@ import { ListeningPassportModal } from './ListeningPassportModal';
 import { PomodoroPanel } from './PomodoroPanel';
 import { AlarmModal, AlarmRingingBanner } from './AlarmModal';
 import { BedsideModeOverlay } from './BedsideModeOverlay';
+import { CircadianScheduleModal } from './CircadianScheduleModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
@@ -227,6 +230,9 @@ export function WebPlayerShell({
     alarmRinging,
     alarmSnoozedUntilMs,
     alarmFallbackActive,
+    circadianEnabled,
+    circadianSlots,
+    circadianPausedSlotId,
     loadStations,
     playStation,
     playAdjacentStation,
@@ -285,6 +291,11 @@ export function WebPlayerShell({
     triggerWakeAlarmNow,
     snoozeWakeAlarm,
     dismissWakeAlarm,
+    setCircadianEnabled,
+    updateCircadianSlot,
+    resetCircadianDefaults,
+    checkCircadianScheduleTick,
+    applyCircadianSlotNow,
   } = useWebPlayerStore();
 
   const [activePreset, setActivePreset] = useState<ExtendedWelcomePreset | null>(initialPreset);
@@ -310,6 +321,7 @@ export function WebPlayerShell({
     () => parsePomodoroParam(initialPomodoroParam) !== null,
   );
   const [alarmModalOpen, setAlarmModalOpen] = useState(false);
+  const [circadianModalOpen, setCircadianModalOpen] = useState(false);
   const [bedsideOpen, setBedsideOpen] = useState<boolean>(() => {
     if (initialBedsideOpen) return true;
     if (typeof window === 'undefined') return false;
@@ -828,6 +840,16 @@ export function WebPlayerShell({
     checkWakeAlarmTick,
   ]);
 
+  // Circadian Auto-Mood Schedule 30-second active playback ticker
+  useEffect(() => {
+    if (!circadianEnabled || !isPlaying) return;
+    void checkCircadianScheduleTick();
+    const intervalId = window.setInterval(() => {
+      void checkCircadianScheduleTick();
+    }, 30_000);
+    return () => window.clearInterval(intervalId);
+  }, [circadianEnabled, isPlaying, circadianSlots, checkCircadianScheduleTick]);
+
   useEffect(() => {
     if (!sleepEndsAtMs) return;
     setNowMs(Date.now());
@@ -841,6 +863,14 @@ export function WebPlayerShell({
     () => formatRemainingSleep(sleepEndsAtMs, nowMs),
     [sleepEndsAtMs, nowMs],
   );
+
+  const activeCircadianSlot = useMemo(
+    () => (circadianEnabled ? getActiveCircadianSlot(new Date(nowMs), circadianSlots) : null),
+    [circadianEnabled, circadianSlots, nowMs],
+  );
+  const activeCircadianSlotLabel = activeCircadianSlot
+    ? dict.circadian.slots[activeCircadianSlot.id].label
+    : null;
 
   const isCurrentTrackLiked = useMemo(() => {
     if (!nowPlaying) return false;
@@ -1032,6 +1062,42 @@ export function WebPlayerShell({
               {wakeAlarm.enabled || alarmSnoozedUntilMs !== null ? (
                 <span className="rounded-full bg-[#3b6df6] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white dark:bg-sky-500 dark:text-slate-950">
                   {wakeAlarm.timeHHMM}
+                </span>
+              ) : null}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCircadianModalOpen(true)}
+              aria-label={
+                circadianEnabled && activeCircadianSlotLabel
+                  ? formatTemplate(dict.circadian.activePillAria, {
+                      slot: activeCircadianSlotLabel,
+                    })
+                  : dict.circadian.triggerAria
+              }
+              title={
+                circadianEnabled && activeCircadianSlotLabel
+                  ? formatTemplate(dict.circadian.activePillAria, {
+                      slot: activeCircadianSlotLabel,
+                    })
+                  : dict.circadian.triggerAria
+              }
+              data-testid="open-circadian-button"
+              className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                circadianEnabled
+                  ? 'border-[#3b6df6]/40 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
+              }`}
+            >
+              <SunMoon className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="hidden sm:inline">{dict.circadian.triggerLabel}</span>
+              {circadianEnabled && activeCircadianSlotLabel ? (
+                <span
+                  data-testid="circadian-active-pill-badge"
+                  className="rounded-full bg-[#3b6df6] px-1.5 py-0.5 text-[11px] font-bold text-white dark:bg-sky-500 dark:text-slate-950"
+                >
+                  {activeCircadianSlotLabel}
                 </span>
               ) : null}
             </button>
@@ -2153,6 +2219,22 @@ export function WebPlayerShell({
         onTestFade={() => {
           void triggerWakeAlarmNow();
         }}
+      />
+
+      <CircadianScheduleModal
+        open={circadianModalOpen}
+        onClose={() => setCircadianModalOpen(false)}
+        circadianEnabled={circadianEnabled}
+        circadianSlots={circadianSlots}
+        circadianPausedSlotId={circadianPausedSlotId}
+        stations={stations}
+        lobbySafeLocked={isLobbySafeLocked}
+        onToggleEnabled={setCircadianEnabled}
+        onUpdateSlot={updateCircadianSlot}
+        onApplySlotNow={(slotId) => {
+          void applyCircadianSlotNow(slotId);
+        }}
+        onResetDefaults={resetCircadianDefaults}
       />
 
       <PomodoroPanel
