@@ -330,6 +330,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Quét để nghe âm thanh ngủ & du lịch miễn phí',
     localBadgePrefix: 'Địa phương',
   },
+  id: {
+    proBadge: '100% Bebas Royalti · Bebas Lisensi PRO',
+    proPopoverTitle: 'Mengapa Suara Latar Prosedural Tidak Memerlukan Lisensi PRO',
+    proPopoverBody:
+      'Seluruh 8 suara latar disintesis secara matematis dalam waktu nyata di dalam peramban Anda melalui Web Audio API. Nol rekaman berhak cipta, nol siaran ulang pihak ketiga, dan nol repertoar lembaga manajemen kolektif (LMKN / WAMI / PRO).',
+    proPopoverClose: 'Tutup info lisensi',
+    receptionLabel: 'Kios Resepsionis & Lobi',
+    qrToggleLabel: 'QR Tamu',
+    qrCaption: 'Pindai untuk audio tidur & perjalanan gratis',
+    localBadgePrefix: 'Lokal',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;

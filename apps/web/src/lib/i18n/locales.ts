@@ -39,7 +39,7 @@ export const ALL_TARGET_LOCALES = [
 
 export type TargetLocale = (typeof ALL_TARGET_LOCALES)[number];
 
-export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl', 'hu', 'bg', 'ru', 'tr', 'uk', 'sv', 'da', 'fi', 'sk', 'sr', 'ja', 'zh', 'ko', 'vi'] as const;
+export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl', 'hu', 'bg', 'ru', 'tr', 'uk', 'sv', 'da', 'fi', 'sk', 'sr', 'ja', 'zh', 'ko', 'vi', 'id'] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
@@ -241,6 +241,13 @@ export const LOCALE_META: Record<Locale, LocaleMeta> = {
     shortLabel: 'VI',
     intlTag: 'vi-VN',
     ogLocale: 'vi_VN',
+  },
+  id: {
+    code: 'id',
+    nativeName: 'Bahasa Indonesia',
+    shortLabel: 'ID',
+    intlTag: 'id-ID',
+    ogLocale: 'id_ID',
   },
 };
 
