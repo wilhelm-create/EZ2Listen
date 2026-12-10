@@ -60,6 +60,7 @@ import { useI18n } from '../lib/i18n/context';
 import { getCategoryDisplayText, getStationDisplayName } from '../lib/i18n/display';
 import { formatTemplate, getLocalizedCountryName } from '../lib/i18n/locales';
 import type { SiteDictionary } from '../lib/i18n/types';
+import { useLiveCardMetadata, type LiveCardTrackPreview } from '../lib/live-card-metadata';
 import { CountryPickerModal } from './CountryPickerModal';
 import { StationFeedbackBar } from './StationFeedbackBar';
 
@@ -180,6 +181,27 @@ function dedupeAndSortStations(
     if (aCurated !== bCurated) return bCurated - aCurated;
     return a.name.localeCompare(b.name);
   });
+}
+
+function LiveTrackPreviewPill({
+  liveTrack,
+}: {
+  liveTrack: LiveCardTrackPreview | undefined;
+}): React.ReactElement | null {
+  if (!liveTrack) return null;
+  return (
+    <div
+      className="mt-1.5 inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-900 dark:border-sky-400/25 dark:bg-sky-400/12 dark:text-sky-100"
+      title={liveTrack.preview}
+      aria-label={liveTrack.preview}
+    >
+      <span
+        className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-500 animate-pulse motion-reduce:animate-none dark:bg-sky-400"
+        aria-hidden="true"
+      />
+      <span className="min-w-0 truncate">{liveTrack.preview}</span>
+    </div>
+  );
 }
 
 function StationArtworkTile({
@@ -996,6 +1018,25 @@ export const StationBrowser = React.memo(function StationBrowser({
     sortByRating,
   ]);
 
+  const visibleLiveCardStations = useMemo(() => {
+    if (isOffline) return [];
+    if (!isSearchMode && !hasOpenCategory) {
+      return [...resolvedFavoriteStations, ...featuredStations];
+    }
+    return [...resolvedFavoriteStations, ...displayedStations];
+  }, [
+    isOffline,
+    isSearchMode,
+    hasOpenCategory,
+    resolvedFavoriteStations,
+    featuredStations,
+    displayedStations,
+  ]);
+
+  const liveCardTracks = useLiveCardMetadata(visibleLiveCardStations, {
+    enabled: !isOffline,
+  });
+
   const handleStationClick = (station: Station): void => {
     if (activeStationId === station.id) {
       onTogglePlayPause();
@@ -1053,13 +1094,14 @@ export const StationBrowser = React.memo(function StationBrowser({
                         isActive={isActive}
                         isPlaying={isPlaying}
                       />
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                           {displayName}
                         </p>
                         <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                           {isLivePlaying ? dict.browser.playingNow : formatStationSubtitle(station, dict)}
                         </p>
+                        <LiveTrackPreviewPill liveTrack={liveCardTracks[station.id]} />
                       </div>
                     </button>
 
@@ -1070,7 +1112,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                         name: displayName,
                       })}
                       title={dict.browser.removeFromFavoritesTitle}
-                      className="shrink-0 rounded-xl bg-[#3b6df6]/12 p-2 text-[#3b6df6] transition hover:bg-rose-500/12 hover:text-rose-500 dark:bg-sky-400/15 dark:text-sky-400 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
+                      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl bg-[#3b6df6]/12 p-2 text-[#3b6df6] transition hover:bg-rose-500/12 hover:text-rose-500 dark:bg-sky-400/15 dark:text-sky-400 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
                     >
                       <Pin className="h-4 w-4 fill-current" />
                     </button>
@@ -1165,19 +1207,20 @@ export const StationBrowser = React.memo(function StationBrowser({
                       onClick={() => handleStationClick(station)}
                       className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
                     >
-                      <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
                         <StationArtworkTile
                           station={station}
                           isActive={isActive}
                           isPlaying={isPlaying}
                         />
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                             {displayName}
                           </p>
                           <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                             {formatStationSubtitle(station, dict)}
                           </p>
+                          <LiveTrackPreviewPill liveTrack={liveCardTracks[station.id]} />
                         </div>
                       </div>
 
@@ -1205,7 +1248,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                           ? dict.browser.removeFromFavoritesTitle
                           : dict.browser.saveToFavoritesTitle
                       }
-                      className={`shrink-0 rounded-xl p-2 transition ${
+                      className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl p-2 transition ${
                         isPinned
                           ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
                           : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
@@ -1750,6 +1793,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                       <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                         {formatStationSubtitle(station, dict)}
                       </p>
+                      <LiveTrackPreviewPill liveTrack={liveCardTracks[station.id]} />
                     </div>
                   </button>
                   <div className="pl-14">
@@ -1771,7 +1815,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                       : formatTemplate(dict.browser.pinStationAria, { name: displayName })
                   }
                   title={isPinned ? dict.browser.unpinStationTitle : dict.browser.pinStationTitle}
-                  className={`shrink-0 rounded-xl p-2 transition ${
+                  className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl p-2 transition ${
                     isPinned
                       ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
                       : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
