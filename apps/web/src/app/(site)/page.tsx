@@ -32,6 +32,7 @@ interface HomePageProps {
     station?: string;
     mix?: string;
     overlay?: string;
+    recipe?: string;
     cat?: string;
     country?: string;
     soundscape?: string;
@@ -66,6 +67,7 @@ export default async function HomePage({
     mix: params.mix,
     station: params.station,
     overlay: params.overlay,
+    recipe: params.recipe,
   });
   const initialStationParam = recipeParams.stationId;
   const initialMixParam =

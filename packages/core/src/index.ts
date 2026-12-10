@@ -14,22 +14,30 @@ export {
 export {
   MAX_SOUNDSCAPE_MIX_LAYERS,
   VALID_SOUNDSCAPE_IDS,
-  CURATED_MIX_RECIPES,
   isSoundscapeId,
   parseSoundscapeMix,
   serializeSoundscapeMix,
-  parseMixRecipeParams,
-  buildShareableMixUrl,
   getSoundscapeStations,
   createNoiseBuffer,
   SoundscapeGenerator,
   type NoiseBufferMode,
+} from './soundscapes';
+export {
+  CURATED_MIX_RECIPES,
+  getCuratedMixRecipeById,
+  parseMixRecipeParams,
+  parseMixShareParams,
+  encodeMixShareParams,
+  buildShareableMixUrl,
   type CuratedMixMood,
   type CuratedMixRecipe,
+  type MixRecipe,
   type MixRecipeParamInput,
   type ParsedMixRecipeParams,
+  type ParsedMixShareParams,
+  type EncodeMixShareState,
   type ShareableMixUrlOptions,
-} from './soundscapes';
+} from './mix-recipes';
 export {
   isGenerativeSoundscapeId,
   startGenerativeLayer,

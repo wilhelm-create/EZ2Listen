@@ -586,12 +586,12 @@ export function MixBuilderModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-3 backdrop-blur-sm dark:bg-slate-950/65 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/25 p-0 backdrop-blur-sm dark:bg-slate-950/65 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={copy.dialogAria}
     >
-      <div className="apple-glass max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto rounded-3xl p-4 sm:p-6">
+      <div className="apple-glass max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:rounded-2xl sm:p-6">
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -771,7 +771,7 @@ export function MixBuilderModal({
                         type="button"
                         disabled={disabledAdd}
                         onClick={() => handleToggleLayer(cfg.id)}
-                        className={`min-h-[36px] rounded-full px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                        className={`min-h-[44px] rounded-full px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
                           selected
                             ? 'bg-[#3b6df6] text-white shadow-sm'
                             : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/80'

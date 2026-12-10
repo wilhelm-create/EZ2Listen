@@ -111,6 +111,7 @@ ${SOUNDSCAPES_SECTION}
 ## Canonical Deep-Links & Programmatic SEO Guides
 - Direct Station Deep-Link: ${SITE_BASE_URL}/?station=radioparadise:main (supports slug or station ID)
 - Multi-Layer Soundscape Mix Deep-Link (up to 4 procedural layers): ${SITE_BASE_URL}/?mix=brown-noise:80,soft-rain:45
+- Curated Mix Recipes & Radio+Ambience Overlay Deep-Links: ${SITE_BASE_URL}/?recipe=night-train-to-vienna and ${SITE_BASE_URL}/?station=fip:live&overlay=cozy-bistro:65,soft-rain:55 (also supports ?station=<slug>&mix=<layer:gain,...>&recipe=<id>)
 - Built-in Offline Mix Recipes: Hostel Dorm Shield (brown-noise:80,pink-noise:45), Red-Eye Flight Cabin (cabin-flight:85,brown-noise:40), Rainy Cabin Fireplace (soft-rain:75,warm-fireplace:55,mountain-creek:25), 40Hz Deep Coding (binaural-40hz:65,pink-noise:35)
 - Locked Commercial Lobby-Safe Mode: ${SITE_BASE_URL}/?preset=lobby-safe and ${SITE_BASE_URL}/embed?preset=lobby-safe
 - Pre-Flight PWA Install Trigger: ${SITE_BASE_URL}/?install=1

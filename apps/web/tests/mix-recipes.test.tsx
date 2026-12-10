@@ -94,7 +94,7 @@ beforeEach(() => {
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
     }
-    return new Response(JSON.stringify({}), {
+    return new Response(JSON.stringify({ stations: [] }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
     });
@@ -330,6 +330,33 @@ describe('WebPlayerShell ?station=...&overlay=... initial load auto-application'
     ]);
     expect(engineMocks.playStation).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'radioparadise:mellow' }),
+    );
+  });
+
+  it('parses ?recipe=<id> from window.location.search on client load and applies curated station + overlay', async () => {
+    window.history.replaceState({}, '', '/?recipe=rainy-paris-cafe');
+
+    render(
+      <I18nProvider locale="en">
+        <WebPlayerShell initialStations={ALL_STATIONS} />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      const state = useWebPlayerStore.getState();
+      expect(state.activeStation?.id).toBe('fip:live');
+      expect(state.overlayLayers).toEqual([
+        { id: 'cozy-bistro', gain: 65 },
+        { id: 'soft-rain', gain: 55 },
+      ]);
+    });
+
+    expect(engineMocks.startOverlay).toHaveBeenCalledWith([
+      { id: 'cozy-bistro', gain: 65 },
+      { id: 'soft-rain', gain: 55 },
+    ]);
+    expect(engineMocks.playStation).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'fip:live' }),
     );
   });
 });

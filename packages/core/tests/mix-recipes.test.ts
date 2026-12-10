@@ -4,11 +4,14 @@ import {
   MAX_SOUNDSCAPE_MIX_LAYERS,
   VALID_SOUNDSCAPE_IDS,
   buildShareableMixUrl,
+  encodeMixShareParams,
   generateQrMatrix,
   getCuratedZeroAdStations,
   getRadioParadiseStations,
   getSomaFmFallbackStations,
   parseMixRecipeParams,
+  parseMixShareParams,
+  type MixRecipe,
 } from '../src/index';
 
 describe('CURATED_MIX_RECIPES catalog & provider station ID verification', () => {
@@ -276,5 +279,86 @@ describe('parseMixRecipeParams & buildShareableMixUrl', () => {
       expect(qr.length).toBeGreaterThanOrEqual(25);
       expect(qr[0]?.length).toBe(qr.length);
     }
+  });
+});
+
+describe('encodeMixShareParams & parseMixShareParams (?recipe= & ?station=&mix=)', () => {
+  it('round-trips every Curated MixRecipe via encodeMixShareParams and parseMixShareParams', () => {
+    for (const recipe of CURATED_MIX_RECIPES as readonly MixRecipe[]) {
+      const encoded = encodeMixShareParams(recipe);
+      expect(encoded.get('recipe')).toBe(recipe.id);
+
+      const parsed = parseMixShareParams(encoded);
+      expect(parsed.recipeId).toBe(recipe.id);
+      expect(parsed.recipe?.id).toBe(recipe.id);
+
+      if (recipe.recommendedStationId) {
+        expect(parsed.mode).toBe('station-overlay');
+        expect(parsed.stationId).toBe(recipe.recommendedStationId);
+        expect(parsed.overlayLayers).toEqual(recipe.layers);
+      } else {
+        expect(parsed.mode).toBe('mix');
+        expect(parsed.mixLayers).toEqual(recipe.layers);
+      }
+    }
+  });
+
+  it('resolves ?recipe=<id> alone and ?station=<slug>&mix=<layers> in both parseMixShareParams and parseMixRecipeParams', () => {
+    const byRecipeAlone = parseMixShareParams('https://ez2listen.com/?recipe=rainy-paris-cafe');
+    expect(byRecipeAlone.mode).toBe('station-overlay');
+    expect(byRecipeAlone.stationId).toBe('fip:live');
+    expect(byRecipeAlone.overlayLayers).toEqual([
+      { id: 'cozy-bistro', gain: 65 },
+      { id: 'soft-rain', gain: 55 },
+    ]);
+    expect(byRecipeAlone.recipeId).toBe('rainy-paris-cafe');
+
+    const pureRecipeAlone = parseMixRecipeParams('?recipe=tokyo-midnight-study');
+    expect(pureRecipeAlone).toEqual({
+      mode: 'mix',
+      mixLayers: [
+        { id: 'binaural-40hz', gain: 55 },
+        { id: 'soft-rain', gain: 40 },
+        { id: 'gen-lofi-rhodes', gain: 70 },
+      ],
+      stationId: null,
+      overlayLayers: [],
+    });
+
+    const stationAndMix = parseMixShareParams('?station=swiss:classic&mix=night-train:150,soft-rain:-5,bad-id:50');
+    expect(stationAndMix.mode).toBe('station-overlay');
+    expect(stationAndMix.stationId).toBe('swiss:classic');
+    expect(stationAndMix.overlayLayers).toEqual([
+      { id: 'night-train', gain: 100 },
+      { id: 'soft-rain', gain: 0 },
+    ]);
+    expect(stationAndMix.recipeId).toBeNull();
+    expect(stationAndMix.recipe).toBeNull();
+  });
+
+  it('encodes custom state with lobbySafe stripping and optional recipeId in buildShareableMixUrl', () => {
+    const encodedState = encodeMixShareParams({
+      stationId: 'fip:live',
+      overlayLayers: [{ id: 'soft-rain', gain: 65 }],
+      recipeId: 'rainy-paris-cafe',
+      lobbySafe: true,
+    });
+    expect(encodedState.get('station')).toBeNull();
+    expect(encodedState.get('mix')).toBe('soft-rain:65');
+    expect(encodedState.get('recipe')).toBe('rainy-paris-cafe');
+    expect(encodedState.get('preset')).toBe('lobby-safe');
+
+    const urlWithRecipe = buildShareableMixUrl({
+      stationId: 'swiss:classic',
+      overlayLayers: [
+        { id: 'night-train', gain: 75 },
+        { id: 'soft-rain', gain: 45 },
+      ],
+      recipeId: 'night-train-to-vienna',
+    });
+    expect(urlWithRecipe).toBe(
+      'https://ez2listen.com/?station=swiss:classic&overlay=night-train:75,soft-rain:45&recipe=night-train-to-vienna',
+    );
+    expect(parseMixShareParams(urlWithRecipe).recipeId).toBe('night-train-to-vienna');
   });
 });

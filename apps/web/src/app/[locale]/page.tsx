@@ -29,6 +29,7 @@ interface LocalizedHomePageProps {
     station?: string;
     mix?: string;
     overlay?: string;
+    recipe?: string;
     soundscape?: string;
     pomodoro?: string;
     bedside?: string;
@@ -75,6 +76,7 @@ export default async function LocalizedHomePage({
     mix: resolvedSearchParams.mix,
     station: resolvedSearchParams.station,
     overlay: resolvedSearchParams.overlay,
+    recipe: resolvedSearchParams.recipe,
   });
   const initialStationParam = recipeParams.stationId;
   const initialMixParam =

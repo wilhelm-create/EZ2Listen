@@ -40,6 +40,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
 - Canonical Deep-Links:
   - Direct Station: https://ez2listen.com/?station=<slug-or-id>
   - Multi-Layer Offline Soundscape Mix (up to 4 layers): https://ez2listen.com/?mix=brown-noise:80,soft-rain:45
+  - Curated Mix Recipes & Radio+Ambience Overlay: https://ez2listen.com/?recipe=night-train-to-vienna and https://ez2listen.com/?station=fip:live&overlay=cozy-bistro:65,soft-rain:55
   - Pomodoro Focus Radio Workspace: https://ez2listen.com/?pomodoro=25-5&overlay=binaural-40hz:60,soft-rain:40
   - Locked Commercial Lobby-Safe Player: https://ez2listen.com/?preset=lobby-safe and https://ez2listen.com/embed?preset=lobby-safe
   - Country & Category Filters: https://ez2listen.com/?country=RO and https://ez2listen.com/?cat=jazz-lounge
