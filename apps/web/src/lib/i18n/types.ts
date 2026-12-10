@@ -2,6 +2,7 @@ import type {
   CircadianSlotId,
   EmbedPreset,
   SoundscapeId,
+  TeleportMood,
   VisualizerModeId,
   WeatherConditionCategory,
 } from '@ez2listen/core';
@@ -776,5 +777,15 @@ export interface SiteDictionary {
     syncingStatus: string;
     privacyHint: string;
     categories: Record<WeatherConditionCategory, string>;
+  };
+  teleport: {
+    regionAria: string;
+    buttonLabel: string;
+    buttonAria: string;
+    moodSelectAria: string;
+    tunerSoundLabel: string;
+    tunerSoundOnAria: string;
+    tunerSoundOffAria: string;
+    moods: Record<TeleportMood, string>;
   };
 }

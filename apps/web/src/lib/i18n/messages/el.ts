@@ -1260,4 +1260,21 @@ export const EL_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Αίθρια Ημέρα',
     },
   },
+  teleport: {
+    regionAria: 'Ρουλέτα Ραδιοφώνου Teleport',
+    buttonLabel: 'Τηλεμεταφορά',
+    buttonAria: 'Τηλεμεταφορά σε σταθμό χωρίς διαφημίσεις ({mood})',
+    moodSelectAria: 'Φίλτρο διάθεσης Τηλεμεταφοράς',
+    tunerSoundLabel: 'Αναλογικός Δέκτης',
+    tunerSoundOnAria: 'Απενεργοποίηση αναλογικού ήχου συντονισμού',
+    tunerSoundOffAria: 'Ενεργοποίηση αναλογικού ήχου συντονισμού',
+    moods: {
+      surprise: 'Έκπληξη',
+      'late-night': 'Αργά τη Νύχτα',
+      'morning-coffee': 'Πρωινός Καφές',
+      'deep-focus': 'Βαθιά Συγκέντρωση',
+      roadtrip: 'Οδικό Ταξίδι',
+      'audiophile-flac': 'Audiophile FLAC',
+    },
+  },
 };

@@ -1258,4 +1258,21 @@ export const CS_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Jasný Den',
     },
   },
+  teleport: {
+    regionAria: 'Rádiová Ruleta Teleport',
+    buttonLabel: 'Teleport',
+    buttonAria: 'Teleportovat na stanici bez reklam ({mood})',
+    moodSelectAria: 'Filtr nálady Teleport',
+    tunerSoundLabel: 'Analogový Šum',
+    tunerSoundOnAria: 'Vypnout analogový zvuk ladění tuneru',
+    tunerSoundOffAria: 'Zapnout analogový zvuk ladění tuneru',
+    moods: {
+      surprise: 'Překvapení',
+      'late-night': 'Pozdní Noc',
+      'morning-coffee': 'Ranní Káva',
+      'deep-focus': 'Hluboké Soustředění',
+      roadtrip: 'Na Cestách',
+      'audiophile-flac': 'Audiofilní FLAC',
+    },
+  },
 };

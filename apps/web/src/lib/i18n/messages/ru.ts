@@ -1257,4 +1257,21 @@ export const RU_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Ясный день',
     },
   },
+  teleport: {
+    regionAria: 'Радио-рулетка Телепорт',
+    buttonLabel: 'Телепорт',
+    buttonAria: 'Телепортироваться на станцию без рекламы ({mood})',
+    moodSelectAria: 'Фильтр настроения Телепорта',
+    tunerSoundLabel: 'Шум тюнера',
+    tunerSoundOnAria: 'Отключить аналоговый звук настройки радио',
+    tunerSoundOffAria: 'Включить аналоговый звук настройки радио',
+    moods: {
+      surprise: 'Сюрприз',
+      'late-night': 'Поздняя ночь',
+      'morning-coffee': 'Утренний кофе',
+      'deep-focus': 'Глубокий фокус',
+      roadtrip: 'В дорогу',
+      'audiophile-flac': 'Аудиофильский FLAC',
+    },
+  },
 };

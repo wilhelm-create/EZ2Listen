@@ -1258,4 +1258,21 @@ export const BG_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Ясен ден',
     },
   },
+  teleport: {
+    regionAria: 'Радио Рулетка Телепорт',
+    buttonLabel: 'Телепорт',
+    buttonAria: 'Телепортиране към станция без реклами ({mood})',
+    moodSelectAria: 'Филтър за настроение на Телепорт',
+    tunerSoundLabel: 'Аналогов Шум',
+    tunerSoundOnAria: 'Изключи аналоговия звук при настройка',
+    tunerSoundOffAria: 'Включи аналоговия звук при настройка',
+    moods: {
+      surprise: 'Изненада',
+      'late-night': 'Късна Нощ',
+      'morning-coffee': 'Сутрешно Кафе',
+      'deep-focus': 'Дълбок Фокус',
+      roadtrip: 'На Път',
+      'audiophile-flac': 'Аудиофилски FLAC',
+    },
+  },
 };

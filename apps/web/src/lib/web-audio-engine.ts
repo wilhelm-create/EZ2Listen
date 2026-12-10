@@ -2487,6 +2487,23 @@ export class WebAudioEngine {
     return synthesizeSingingBowlChime(ctx, destination, 1);
   }
 
+  /**
+   * Synthesizes a short, authentic retro FM/SW analog tuning static + soft carrier
+   * sweep via Web Audio API (bandpass-filtered white noise + quick sine sweep,
+   * low non-jarring volume ~0.12, clean stop/disconnect after durationMs).
+   * 100% offline & zero external audio files.
+   */
+  public playAnalogTunerBurst(durationMs = 260): boolean {
+    if (this.muted) return false;
+    const ctx = this.ensureDspGraph();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      void ctx.resume().catch(() => {});
+    }
+    const destination = this.masterGain ?? ctx.destination;
+    return synthesizeAnalogTunerBurst(ctx, destination, durationMs);
+  }
+
   public destroy(): void {
     this.stop();
     this.stopOverlay();
@@ -2626,6 +2643,202 @@ export function playSingingBowlChime(
   const engine = getWebAudioEngine();
   if (typeof engine.playSingingBowlChime === 'function') {
     return engine.playSingingBowlChime();
+  }
+  return false;
+}
+
+const ANALOG_TUNER_STATIC_PEAK_GAIN = 0.12;
+const ANALOG_TUNER_CARRIER_PEAK_GAIN = 0.025;
+
+function synthesizeAnalogTunerBurst(
+  ctx: AudioContext,
+  destination: AudioNode,
+  durationMs = 260,
+): boolean {
+  if (
+    typeof ctx.createBuffer !== 'function' ||
+    typeof ctx.createBufferSource !== 'function' ||
+    typeof ctx.createBiquadFilter !== 'function' ||
+    typeof ctx.createOscillator !== 'function' ||
+    typeof ctx.createGain !== 'function'
+  ) {
+    return false;
+  }
+
+  const safeDurationMs = clamp(Number.isFinite(durationMs) ? durationMs : 260, 60, 1200);
+  const durationSec = safeDurationMs / 1000;
+  const now =
+    typeof ctx.currentTime === 'number' && Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+  const sampleRate =
+    typeof ctx.sampleRate === 'number' && Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0
+      ? ctx.sampleRate
+      : 44100;
+
+  const frameCount = Math.max(64, Math.ceil(sampleRate * (durationSec + 0.03)));
+  const noiseBuffer = ctx.createBuffer(1, frameCount, sampleRate);
+  const channelData = noiseBuffer.getChannelData(0);
+  for (let i = 0; i < channelData.length; i += 1) {
+    // Subtle analog IF crackle envelope layered onto white noise
+    const t = i / sampleRate;
+    const dialFlutter = 0.78 + 0.22 * Math.sin(2 * Math.PI * 23 * t);
+    channelData[i] = (Math.random() * 2 - 1) * dialFlutter;
+  }
+
+  const burstBus = ctx.createGain();
+  burstBus.gain.value = 1;
+  burstBus.connect(destination);
+
+  // 1. Bandpass-filtered white noise (retro FM/SW analog tuning static)
+  const noiseSource = ctx.createBufferSource();
+  noiseSource.buffer = noiseBuffer;
+
+  const bandpass = ctx.createBiquadFilter();
+  bandpass.type = 'bandpass';
+  if (typeof bandpass.Q?.setValueAtTime === 'function') {
+    bandpass.Q.setValueAtTime(2.2, now);
+  } else if (bandpass.Q) {
+    bandpass.Q.value = 2.2;
+  }
+  if (typeof bandpass.frequency?.setValueAtTime === 'function') {
+    bandpass.frequency.setValueAtTime(950, now);
+  } else if (bandpass.frequency) {
+    bandpass.frequency.value = 950;
+  }
+  if (typeof bandpass.frequency?.linearRampToValueAtTime === 'function') {
+    bandpass.frequency.linearRampToValueAtTime(2600, now + durationSec * 0.55);
+    bandpass.frequency.linearRampToValueAtTime(1450, now + durationSec);
+  }
+
+  const noiseGain = ctx.createGain();
+  const attackSec = Math.min(0.028, durationSec * 0.18);
+  if (typeof noiseGain.gain?.setValueAtTime === 'function') {
+    noiseGain.gain.setValueAtTime(0.0001, now);
+  } else if (noiseGain.gain) {
+    noiseGain.gain.value = 0.0001;
+  }
+  if (typeof noiseGain.gain?.linearRampToValueAtTime === 'function') {
+    noiseGain.gain.linearRampToValueAtTime(ANALOG_TUNER_STATIC_PEAK_GAIN, now + attackSec);
+    noiseGain.gain.linearRampToValueAtTime(
+      ANALOG_TUNER_STATIC_PEAK_GAIN * 0.75,
+      now + durationSec * 0.68,
+    );
+  } else if (noiseGain.gain) {
+    noiseGain.gain.value = ANALOG_TUNER_STATIC_PEAK_GAIN;
+  }
+  if (typeof noiseGain.gain?.exponentialRampToValueAtTime === 'function') {
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+  } else if (typeof noiseGain.gain?.linearRampToValueAtTime === 'function') {
+    noiseGain.gain.linearRampToValueAtTime(0.0001, now + durationSec);
+  }
+
+  noiseSource.connect(bandpass);
+  bandpass.connect(noiseGain);
+  noiseGain.connect(burstBus);
+
+  // 2. Soft heterodyne sine carrier sweep across the dial
+  const carrierOsc = ctx.createOscillator();
+  carrierOsc.type = 'sine';
+  if (typeof carrierOsc.frequency?.setValueAtTime === 'function') {
+    carrierOsc.frequency.setValueAtTime(1360, now);
+  } else if (carrierOsc.frequency) {
+    carrierOsc.frequency.value = 1360;
+  }
+  if (typeof carrierOsc.frequency?.exponentialRampToValueAtTime === 'function') {
+    carrierOsc.frequency.exponentialRampToValueAtTime(620, now + durationSec * 0.62);
+    carrierOsc.frequency.exponentialRampToValueAtTime(980, now + durationSec);
+  } else if (typeof carrierOsc.frequency?.linearRampToValueAtTime === 'function') {
+    carrierOsc.frequency.linearRampToValueAtTime(620, now + durationSec * 0.62);
+    carrierOsc.frequency.linearRampToValueAtTime(980, now + durationSec);
+  }
+
+  const carrierGain = ctx.createGain();
+  if (typeof carrierGain.gain?.setValueAtTime === 'function') {
+    carrierGain.gain.setValueAtTime(0.0001, now);
+  } else if (carrierGain.gain) {
+    carrierGain.gain.value = 0.0001;
+  }
+  if (typeof carrierGain.gain?.linearRampToValueAtTime === 'function') {
+    carrierGain.gain.linearRampToValueAtTime(
+      ANALOG_TUNER_CARRIER_PEAK_GAIN,
+      now + durationSec * 0.25,
+    );
+  } else if (carrierGain.gain) {
+    carrierGain.gain.value = ANALOG_TUNER_CARRIER_PEAK_GAIN;
+  }
+  if (typeof carrierGain.gain?.exponentialRampToValueAtTime === 'function') {
+    carrierGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+  } else if (typeof carrierGain.gain?.linearRampToValueAtTime === 'function') {
+    carrierGain.gain.linearRampToValueAtTime(0.0001, now + durationSec);
+  }
+
+  carrierOsc.connect(carrierGain);
+  carrierGain.connect(burstBus);
+
+  noiseSource.start(now);
+  noiseSource.stop(now + durationSec);
+  carrierOsc.start(now);
+  carrierOsc.stop(now + durationSec);
+
+  let cleanedUp = false;
+  let endedCount = 0;
+  let cleanupTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const cleanupNodes = (): void => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    if (cleanupTimer !== null) {
+      clearTimeout(cleanupTimer);
+      cleanupTimer = null;
+    }
+    const nodesToDisconnect: Array<{ disconnect?: () => void }> = [
+      noiseSource,
+      bandpass,
+      noiseGain,
+      carrierOsc,
+      carrierGain,
+      burstBus,
+    ];
+    for (const node of nodesToDisconnect) {
+      try {
+        node.disconnect?.();
+      } catch {
+        // Ignore already-disconnected nodes.
+      }
+    }
+  };
+
+  const handleNodeEnded = (): void => {
+    endedCount += 1;
+    if (endedCount >= 2) {
+      cleanupNodes();
+    }
+  };
+
+  noiseSource.onended = handleNodeEnded;
+  carrierOsc.onended = handleNodeEnded;
+  cleanupTimer = setTimeout(cleanupNodes, Math.ceil(safeDurationMs) + 25);
+
+  return true;
+}
+
+export function playAnalogTunerBurst(
+  durationMs = 260,
+  customCtx?: AudioContext | null,
+  destination?: AudioNode | null,
+): boolean {
+  if (customCtx === null) {
+    return false;
+  }
+  if (customCtx !== undefined) {
+    return synthesizeAnalogTunerBurst(
+      customCtx,
+      destination ?? customCtx.destination,
+      durationMs,
+    );
+  }
+  const engine = getWebAudioEngine();
+  if (typeof engine.playAnalogTunerBurst === 'function') {
+    return engine.playAnalogTunerBurst(durationMs);
   }
   return false;
 }

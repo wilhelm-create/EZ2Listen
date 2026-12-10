@@ -1258,4 +1258,21 @@ export const FR_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Journée Claire',
     },
   },
+  teleport: {
+    regionAria: 'Roulette Radio Téléport',
+    buttonLabel: 'Téléporter',
+    buttonAria: 'Téléporter vers une station sans pub ({mood})',
+    moodSelectAria: 'Filtre d’ambiance Téléport',
+    tunerSoundLabel: 'Tuner Analogique',
+    tunerSoundOnAria: 'Désactiver le souffle du tuner analogique',
+    tunerSoundOffAria: 'Activer le souffle du tuner analogique',
+    moods: {
+      surprise: 'Surprise',
+      'late-night': 'Fin de Nuit',
+      'morning-coffee': 'Café du Matin',
+      'deep-focus': 'Concentration Profonde',
+      roadtrip: 'Virée sur Route',
+      'audiophile-flac': 'Audiophile FLAC',
+    },
+  },
 };

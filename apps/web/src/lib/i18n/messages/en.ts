@@ -1257,4 +1257,21 @@ export const EN_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Clear Day',
     },
   },
+  teleport: {
+    regionAria: 'Teleport Radio Roulette',
+    buttonLabel: 'Teleport',
+    buttonAria: 'Teleport to a zero-ad station ({mood})',
+    moodSelectAria: 'Teleport mood filter',
+    tunerSoundLabel: 'Tuner Static',
+    tunerSoundOnAria: 'Disable analog tuner static sound',
+    tunerSoundOffAria: 'Enable analog tuner static sound',
+    moods: {
+      surprise: 'Surprise',
+      'late-night': 'Late Night',
+      'morning-coffee': 'Morning Coffee',
+      'deep-focus': 'Deep Focus',
+      roadtrip: 'Roadtrip',
+      'audiophile-flac': 'Audiophile FLAC',
+    },
+  },
 };

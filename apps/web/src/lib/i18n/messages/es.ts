@@ -1267,4 +1267,21 @@ export const ES_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Día Despejado',
     },
   },
+  teleport: {
+    regionAria: 'Ruleta de Radio Teleport',
+    buttonLabel: 'Teleportar',
+    buttonAria: 'Teleportar a una emisora sin anuncios ({mood})',
+    moodSelectAria: 'Filtro de ambiente Teleport',
+    tunerSoundLabel: 'Sintonía Analógica',
+    tunerSoundOnAria: 'Desactivar sonido de sintonizador analógico',
+    tunerSoundOffAria: 'Activar sonido de sintonizador analógico',
+    moods: {
+      surprise: 'Sorpresa',
+      'late-night': 'Noche Tardía',
+      'morning-coffee': 'Café Matutino',
+      'deep-focus': 'Enfoque Profundo',
+      roadtrip: 'Viaje en Carretera',
+      'audiophile-flac': 'Audiófilo FLAC',
+    },
+  },
 };

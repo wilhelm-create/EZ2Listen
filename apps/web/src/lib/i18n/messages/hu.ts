@@ -1258,4 +1258,21 @@ export const HU_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Tiszta nappal',
     },
   },
+  teleport: {
+    regionAria: 'Teleport Rádiórulett',
+    buttonLabel: 'Teleport',
+    buttonAria: 'Teleportálás reklámmentes állomásra ({mood})',
+    moodSelectAria: 'Teleport hangulatszűrő',
+    tunerSoundLabel: 'Analóg Hangolás',
+    tunerSoundOnAria: 'Analóg rádióhangolási zaj kikapcsolása',
+    tunerSoundOffAria: 'Analóg rádióhangolási zaj bekapcsolása',
+    moods: {
+      surprise: 'Meglepetés',
+      'late-night': 'Késő Éjszaka',
+      'morning-coffee': 'Reggeli Kávé',
+      'deep-focus': 'Mély Fókusz',
+      roadtrip: 'Utazás',
+      'audiophile-flac': 'Audiofil FLAC',
+    },
+  },
 };

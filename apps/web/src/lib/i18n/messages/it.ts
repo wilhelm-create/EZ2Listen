@@ -1258,4 +1258,21 @@ export const IT_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Giornata Serena',
     },
   },
+  teleport: {
+    regionAria: 'Roulette Radio Teleport',
+    buttonLabel: 'Teletrasporto',
+    buttonAria: 'Teletrasportati a una stazione senza pubblicità ({mood})',
+    moodSelectAria: 'Filtro atmosfera Teletrasporto',
+    tunerSoundLabel: 'Sintonia Analogica',
+    tunerSoundOnAria: 'Disattiva fruscio sintonizzatore analogico',
+    tunerSoundOffAria: 'Attiva fruscio sintonizzatore analogico',
+    moods: {
+      surprise: 'Sorpresa',
+      'late-night': 'Notte Fonda',
+      'morning-coffee': 'Caffè del Mattino',
+      'deep-focus': 'Concentrazione Profonda',
+      roadtrip: 'In Viaggio',
+      'audiophile-flac': 'Audiofilo FLAC',
+    },
+  },
 };

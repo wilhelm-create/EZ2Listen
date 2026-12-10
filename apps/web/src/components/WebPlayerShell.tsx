@@ -7,10 +7,12 @@ import type {
   PassportChallengeSnapshot,
   SoundscapeId,
   Station,
+  TeleportMood,
 } from '@ez2listen/core';
 import {
   BUILTIN_EQ_PRESETS,
   SOUNDSCAPE_CONFIGS,
+  TELEPORT_MOODS,
   decodePassportChallenge,
   formatOfflineDuration,
   formatPomodoroCountdown,
@@ -250,6 +252,8 @@ export function WebPlayerShell({
     weatherAmbienceEnabled,
     weatherAmbienceInfo,
     weatherAmbienceLoading,
+    teleportMood,
+    teleportTunerSoundEnabled,
     loadStations,
     playStation,
     playAdjacentStation,
@@ -318,6 +322,9 @@ export function WebPlayerShell({
     applyCircadianSlotNow,
     toggleWeatherAmbienceSync,
     refreshWeatherAmbience,
+    setTeleportMood,
+    setTeleportTunerSoundEnabled,
+    teleportStation,
   } = useWebPlayerStore();
 
   const [activePreset, setActivePreset] = useState<ExtendedWelcomePreset | null>(initialPreset);
@@ -1320,6 +1327,78 @@ export function WebPlayerShell({
             </div>
           ) : null}
         </div>
+
+        {/* Teleport / Radio Roulette + Retro Analog Tuner Static Controls */}
+        {!isLobbySafeLocked ? (
+          <section
+            aria-label={dict.teleport.regionAria}
+            data-testid="teleport-controls"
+            className="mb-6 flex flex-wrap items-center gap-2 px-1"
+          >
+            <button
+              type="button"
+              data-testid="teleport-button"
+              aria-label={formatTemplate(dict.teleport.buttonAria, {
+                mood: dict.teleport.moods[teleportMood],
+              })}
+              onClick={() => {
+                void teleportStation(undefined, stations);
+              }}
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#3b6df6] via-indigo-500 to-violet-500 px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_20px_-4px_rgba(59,109,246,0.55)] transition hover:brightness-110 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] sm:text-sm"
+            >
+              <Shuffle className="h-4 w-4 shrink-0" />
+              <span>{dict.teleport.buttonLabel}</span>
+            </button>
+
+            <div className="apple-glass-pill inline-flex min-h-[44px] min-w-0 items-center gap-1.5 rounded-full px-3 py-1.5">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+              <select
+                data-testid="teleport-mood-select"
+                aria-label={dict.teleport.moodSelectAria}
+                value={teleportMood}
+                onChange={(event) => {
+                  setTeleportMood(event.target.value as TeleportMood);
+                }}
+                className="min-w-0 cursor-pointer bg-transparent pr-1 text-xs font-semibold text-slate-800 focus:outline-none dark:text-slate-100"
+              >
+                {TELEPORT_MOODS.map((moodId) => (
+                  <option
+                    key={moodId}
+                    value={moodId}
+                    className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                  >
+                    {dict.teleport.moods[moodId]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              data-testid="teleport-tuner-toggle"
+              aria-pressed={teleportTunerSoundEnabled}
+              aria-label={
+                teleportTunerSoundEnabled
+                  ? dict.teleport.tunerSoundOnAria
+                  : dict.teleport.tunerSoundOffAria
+              }
+              title={
+                teleportTunerSoundEnabled
+                  ? dict.teleport.tunerSoundOnAria
+                  : dict.teleport.tunerSoundOffAria
+              }
+              onClick={() => setTeleportTunerSoundEnabled(!teleportTunerSoundEnabled)}
+              className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                teleportTunerSoundEnabled
+                  ? 'border-[#3b6df6]/35 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                  : 'text-slate-500 opacity-80 hover:bg-white hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-200'
+              }`}
+            >
+              <Radio className="h-3.5 w-3.5 shrink-0" />
+              <span>{dict.teleport.tunerSoundLabel}</span>
+            </button>
+          </section>
+        ) : null}
 
         {/* Strict Lobby-Safe Commercial Reception Lock Banner */}
         {isLobbySafeLocked ? (

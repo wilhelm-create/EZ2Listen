@@ -1261,4 +1261,21 @@ export const HR_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Vedar Dan',
     },
   },
+  teleport: {
+    regionAria: 'Radijski Rulet Teleport',
+    buttonLabel: 'Teleport',
+    buttonAria: 'Teleportiraj na postaju bez reklama ({mood})',
+    moodSelectAria: 'Filtar ugođaja za Teleport',
+    tunerSoundLabel: 'Analogni Šum',
+    tunerSoundOnAria: 'Isključi analogni zvuk biranja postaje',
+    tunerSoundOffAria: 'Uključi analogni zvuk biranja postaje',
+    moods: {
+      surprise: 'Iznenađenje',
+      'late-night': 'Kasna Noć',
+      'morning-coffee': 'Jutarnja Kava',
+      'deep-focus': 'Duboki Fokus',
+      roadtrip: 'Putovanje Cestom',
+      'audiophile-flac': 'Audiofilski FLAC',
+    },
+  },
 };

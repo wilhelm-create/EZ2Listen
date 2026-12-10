@@ -1268,4 +1268,21 @@ export const RO_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Zi Senină',
     },
   },
+  teleport: {
+    regionAria: 'Ruletă Radio Teleport',
+    buttonLabel: 'Teleport',
+    buttonAria: 'Teleportează la un post fără reclame ({mood})',
+    moodSelectAria: 'Filtru stare Teleport',
+    tunerSoundLabel: 'Fâșâit Analog',
+    tunerSoundOnAria: 'Dezactivează sunetul analog de acordaj radio',
+    tunerSoundOffAria: 'Activează sunetul analog de acordaj radio',
+    moods: {
+      surprise: 'Surpriză',
+      'late-night': 'Noapte Târzie',
+      'morning-coffee': 'Cafeaua de Dimineață',
+      'deep-focus': 'Concentrare Profundă',
+      roadtrip: 'Drum Lung',
+      'audiophile-flac': 'Audiofil FLAC',
+    },
+  },
 };

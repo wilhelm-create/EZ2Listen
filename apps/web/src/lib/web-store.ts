@@ -20,8 +20,10 @@ import {
   getSomaFmFallbackStations,
   getSoundscapeStations,
   historyEntryToNowPlayingTrack,
+  isTeleportMood,
   parsePomodoroParam,
   parseSoundscapeMix,
+  pickTeleportStation,
   recordHistoryTrackEntry,
   recordListeningMinute,
   roundCoarseCoordinates,
@@ -51,6 +53,7 @@ import {
   type SoundscapeId,
   type SoundscapeMixLayer,
   type Station,
+  type TeleportMood,
   type WakeAlarmConfig,
   type WeatherAmbienceRecommendation,
   type WeatherConditionCategory,
@@ -77,6 +80,7 @@ export const POMODORO_DEFAULT_FOCUS_OVERLAY: readonly SoundscapeMixLayer[] = [
 
 export const POMODORO_RADIO_DUCK_FACTOR = 0.82;
 export const POMODORO_BREAK_OVERLAY_FACTOR = 0.3;
+export const MAX_TELEPORT_HISTORY_IDS = 12;
 
 export const BUILTIN_SOUNDSCAPE_MIX_PRESETS: readonly SoundscapeMixPreset[] = [
   {
@@ -309,6 +313,9 @@ export interface WebPlayerState {
   weatherAmbienceEnabled: boolean;
   weatherAmbienceInfo: WeatherAmbienceRecommendation | null;
   weatherAmbienceLoading: boolean;
+  teleportMood: TeleportMood;
+  teleportTunerSoundEnabled: boolean;
+  teleportHistoryIds: string[];
 
   setStations: (stations: Station[]) => void;
   markStationOffline: (stationId: string) => void;
@@ -403,6 +410,12 @@ export interface WebPlayerState {
   refreshWeatherAmbience: (
     fallbackCountryCode?: string | null,
   ) => Promise<WeatherAmbienceRecommendation | null>;
+  setTeleportMood: (mood: TeleportMood) => void;
+  setTeleportTunerSoundEnabled: (enabled: boolean) => void;
+  teleportStation: (
+    moodOverride?: TeleportMood,
+    candidatePoolOverride?: readonly Station[],
+  ) => Promise<Station | null>;
 }
 
 const STORAGE_KEY = 'ez2listen-web-v1';
@@ -827,6 +840,9 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         weatherAmbienceEnabled: false,
         weatherAmbienceInfo: null,
         weatherAmbienceLoading: false,
+        teleportMood: 'surprise',
+        teleportTunerSoundEnabled: true,
+        teleportHistoryIds: [],
 
         setStations: (stations: Station[]) => {
           set({ stations });
@@ -2734,6 +2750,93 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           weatherRefreshInFlight = run;
           return run;
         },
+
+        setTeleportMood: (mood: TeleportMood): void => {
+          if (!isTeleportMood(mood)) return;
+          set({
+            teleportMood: mood,
+            profileUpdatedAtIso: new Date().toISOString(),
+          });
+        },
+
+        setTeleportTunerSoundEnabled: (enabled: boolean): void => {
+          set({
+            teleportTunerSoundEnabled: Boolean(enabled),
+            profileUpdatedAtIso: new Date().toISOString(),
+          });
+        },
+
+        teleportStation: async (
+          moodOverride?: TeleportMood,
+          candidatePoolOverride?: readonly Station[],
+        ): Promise<Station | null> => {
+          const state = get();
+          const mood: TeleportMood =
+            moodOverride && isTeleportMood(moodOverride)
+              ? moodOverride
+              : isTeleportMood(state.teleportMood)
+                ? state.teleportMood
+                : 'surprise';
+
+          const hiddenSet = new Set(state.hiddenOfflineIds);
+          const sourceCandidates: readonly Station[] =
+            candidatePoolOverride && candidatePoolOverride.length > 0
+              ? candidatePoolOverride
+              : state.stations.length > 0
+                ? [...state.stations, ...state.customStations, ...state.favoriteStations]
+                : buildFallbackStations();
+
+          const isOffline =
+            typeof navigator !== 'undefined' && navigator.onLine === false;
+
+          const dedupedPool: Station[] = [];
+          const seenIds = new Set<string>();
+          for (const station of sourceCandidates) {
+            if (!station || seenIds.has(station.id) || hiddenSet.has(station.id)) continue;
+            if (state.lobbySafeLocked && station.lobbySafe !== true) continue;
+            if (isOffline && station.providerId !== 'soundscape') continue;
+            seenIds.add(station.id);
+            dedupedPool.push(station);
+          }
+
+          if (dedupedPool.length === 0) {
+            return null;
+          }
+
+          const excludeIds: string[] = [];
+          if (state.activeStation?.id) {
+            excludeIds.push(state.activeStation.id);
+          }
+          for (const histId of state.teleportHistoryIds) {
+            if (!excludeIds.includes(histId)) {
+              excludeIds.push(histId);
+            }
+          }
+
+          let nextStation = pickTeleportStation(dedupedPool, mood, excludeIds);
+          if (!nextStation && mood !== 'surprise') {
+            nextStation = pickTeleportStation(dedupedPool, 'surprise', excludeIds);
+          }
+          if (!nextStation) {
+            return null;
+          }
+
+          const chosenId = nextStation.id;
+          set((prev) => ({
+            teleportHistoryIds: [
+              chosenId,
+              ...prev.teleportHistoryIds.filter((id) => id !== chosenId),
+            ].slice(0, MAX_TELEPORT_HISTORY_IDS),
+          }));
+
+          if (get().teleportTunerSoundEnabled && !get().muted) {
+            ensureEngineBinding();
+            getWebAudioEngine().playAnalogTunerBurst?.(260);
+          }
+
+          await get().playStation(nextStation);
+          return nextStation;
+        },
       };
     },
     {
@@ -2778,6 +2881,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         circadianEnabled: state.circadianEnabled,
         circadianSlots: state.circadianSlots,
         weatherAmbienceEnabled: state.weatherAmbienceEnabled,
+        teleportMood: state.teleportMood,
+        teleportTunerSoundEnabled: state.teleportTunerSoundEnabled,
       }),
       merge: (persistedState, currentState) => {
         const merged = {
@@ -2801,6 +2906,12 @@ export const useWebPlayerStore = create<WebPlayerState>()(
               : false,
           weatherAmbienceInfo: null,
           weatherAmbienceLoading: false,
+          teleportMood: isTeleportMood(merged.teleportMood) ? merged.teleportMood : 'surprise',
+          teleportTunerSoundEnabled:
+            typeof merged.teleportTunerSoundEnabled === 'boolean'
+              ? merged.teleportTunerSoundEnabled
+              : true,
+          teleportHistoryIds: [],
         };
       },
     },

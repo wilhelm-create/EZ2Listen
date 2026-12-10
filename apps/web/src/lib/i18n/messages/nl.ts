@@ -1258,4 +1258,21 @@ export const NL_DICTIONARY: SiteDictionary = {
       'sunny-day': 'Heldere Dag',
     },
   },
+  teleport: {
+    regionAria: 'Teleport Radio-Roulette',
+    buttonLabel: 'Teleport',
+    buttonAria: 'Teleporteer naar een reclamevrij station ({mood})',
+    moodSelectAria: 'Teleport-sfeerfilter',
+    tunerSoundLabel: 'Analoge Ruis',
+    tunerSoundOnAria: 'Analoog afstemgeluid uitschakelen',
+    tunerSoundOffAria: 'Analoog afstemgeluid inschakelen',
+    moods: {
+      surprise: 'Verrassing',
+      'late-night': 'Late Avond',
+      'morning-coffee': 'Ochtendkoffie',
+      'deep-focus': 'Diepe Focus',
+      roadtrip: 'Roadtrip',
+      'audiophile-flac': 'Audiofiel FLAC',
+    },
+  },
 };
