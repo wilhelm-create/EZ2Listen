@@ -100,6 +100,7 @@ ${SOUNDSCAPES_SECTION}
 - Bedside OLED Night Clock Mode: True-black (#000000) OLED-friendly nightstand clock with selectable ultra-dim Warm Amber (#f59e0b), Deep Red (#ef4444), and Dim White (#cbd5e1) typography, 25%–100% brightness dimmer, 24h/12h digital clock toggle, gentle 60s anti-burn-in pixel drift (disabled under prefers-reduced-motion), Screen Wake Lock API support, live sleep countdown & wake alarm badges, station/soundscape/overlay status, and single-tap +15m sleep, Play/Pause, Theme, and Exit controls.
 - Sunrise Fade-In Wake-Up Radio Alarm: Local-first browser/PWA wake-up radio alarm featuring HH:MM target time, weekday repeat filters, live zero-ad station or 0-MB soundscape selection, selectable sunrise volume fade-in durations (1, 2, 3, 5, or 10 minutes), mandatory 0-MB offline procedural fallback if Wi-Fi drops or a stream fails overnight, prominent PWA keep-open guidance, +10m Snooze, and I'm Awake dismiss.
 - Circadian Auto-Mood Daily Audio Schedule: Local-first 24-hour daily audio scheduler with 4 customizable blocks (Morning 06:00–10:00, Focus/Daytime 10:00–18:00, Evening 18:00–22:00, and Night 22:00–06:00 overnight wrap), per-slot station and procedural ambience overlay configuration, visual 24h timeline bar, smooth equal-power crossfades, and smart manual-override suppression that pauses auto-switching until the next slot boundary.
+- Teleport Radio Roulette & Analog Tuner Sound: Mood-aware station roulette across strictly verified zero-ad, curated, and lossless FLAC stations (Any / Surprise, Late Night, Morning Coffee, Deep Focus, Roadtrip, Lossless Surprise / Audiophile FLAC) with 12-station repeat-avoidance history and a toggleable 220ms offline Web Audio retro FM/SW analog tuner static + detent click burst.
 - Custom stream URLs & M3U/OPML playlist import/export stored locally in the browser, plus live Archive.org Creative Commons (CC0/CC-BY) offline pack discovery.
 - Local-first favorites and liked songs exportable as CSV, M3U8, JSON, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
 - Recently Played Listening Timeline: Local-first 100-track listening history with search filtering, relative timestamps, one-tap like rescue, replay station, CSV/M3U8 export, and optional Google Drive sync.
@@ -126,6 +127,7 @@ ${SOUNDSCAPES_SECTION}
 - Bedside OLED Night Clock Mode Deep-Link: ${SITE_BASE_URL}/?bedside=1
 - Sunrise Fade-In Wake-Up Radio Alarm Deep-Link: ${SITE_BASE_URL}/?alarm=1 (or ${SITE_BASE_URL}/?alarm=07:30 to prefill and enable)
 - Circadian Auto-Mood Daily Audio Schedule Deep-Link: ${SITE_BASE_URL}/?circadian=1 (also supports ?circadian=auto and ?circadian=on)
+- Teleport Radio Roulette Deep-Links: ${SITE_BASE_URL}/?teleport=1 (also supports ?teleport=late-night, ?teleport=lossless-surprise, and ?tuner=0|1)
 - Programmatic Guides: /lobby-music-no-fees, /obs-stream-radio, /airplane-mode-sleep-sounds, /pomodoro-focus-radio, /focus-pomodoro-radio, /radio/[country], /genre/[slug], /soundscapes/[slug]
 
 ## Hospitality & Guest Guidebook Embed (/embed)

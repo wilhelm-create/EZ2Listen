@@ -35,13 +35,16 @@ import {
   getSomaFmFallbackStations,
   getSoundscapeStations,
   historyEntryToNowPlayingTrack,
+  isAdFreeCuratedStation,
   isTeleportMood,
+  isTeleportRouletteMood,
   mergeRecentlyPlayedEntries,
   normalizeAlarmTimeHHMM,
+  normalizeTeleportMood,
   parseAlarmTimeHHMM,
   parsePomodoroParam,
   parseSoundscapeMix,
-  pickTeleportStation,
+  pickTeleportRouletteStation,
   recordCommunityFeedbackXp,
   recordHistoryTrackEntry,
   recordListeningMinute,
@@ -77,6 +80,7 @@ import {
   type Station,
   type StationFeedbackSummary,
   type StationVote,
+  type TeleportAnyMood,
   type TeleportMood,
   type WakeAlarmConfig,
   type WeatherAmbienceRecommendation,
@@ -512,10 +516,10 @@ export interface WebPlayerState {
   refreshWeatherAmbience: (
     fallbackCountryCode?: string | null,
   ) => Promise<WeatherAmbienceRecommendation | null>;
-  setTeleportMood: (mood: TeleportMood) => void;
+  setTeleportMood: (mood: TeleportAnyMood) => void;
   setTeleportTunerSoundEnabled: (enabled: boolean) => void;
   teleportStation: (
-    moodOverride?: TeleportMood,
+    moodOverride?: TeleportAnyMood,
     candidatePoolOverride?: readonly Station[],
   ) => Promise<Station | null>;
   fetchStationFeedback: (stationIds: readonly string[]) => Promise<void>;
@@ -3027,10 +3031,10 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           return run;
         },
 
-        setTeleportMood: (mood: TeleportMood): void => {
-          if (!isTeleportMood(mood)) return;
+        setTeleportMood: (mood: TeleportAnyMood): void => {
+          if (!isTeleportMood(mood) && !isTeleportRouletteMood(mood)) return;
           set({
-            teleportMood: mood,
+            teleportMood: normalizeTeleportMood(mood),
             profileUpdatedAtIso: new Date().toISOString(),
           });
         },
@@ -3043,16 +3047,16 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         },
 
         teleportStation: async (
-          moodOverride?: TeleportMood,
+          moodOverride?: TeleportAnyMood,
           candidatePoolOverride?: readonly Station[],
         ): Promise<Station | null> => {
           const state = get();
-          const mood: TeleportMood =
-            moodOverride && isTeleportMood(moodOverride)
-              ? moodOverride
-              : isTeleportMood(state.teleportMood)
-                ? state.teleportMood
-                : 'surprise';
+          const hasValidOverride =
+            moodOverride !== undefined &&
+            (isTeleportMood(moodOverride) || isTeleportRouletteMood(moodOverride));
+          const mood: TeleportMood = hasValidOverride
+            ? normalizeTeleportMood(moodOverride)
+            : normalizeTeleportMood(state.teleportMood);
 
           const hiddenSet = new Set(state.hiddenOfflineIds);
           const sourceCandidates: readonly Station[] =
@@ -3069,7 +3073,14 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           const seenIds = new Set<string>();
           for (const station of sourceCandidates) {
             if (!station || seenIds.has(station.id) || hiddenSet.has(station.id)) continue;
-            if (state.lobbySafeLocked && station.lobbySafe !== true) continue;
+            if (
+              !isAdFreeCuratedStation(station, {
+                lobbySafeOnly: state.lobbySafeLocked,
+                allowSoundscapes: true,
+              })
+            ) {
+              continue;
+            }
             if (isOffline && station.providerId !== 'soundscape') continue;
             seenIds.add(station.id);
             dedupedPool.push(station);
@@ -3089,10 +3100,12 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             }
           }
 
-          let nextStation = pickTeleportStation(dedupedPool, mood, excludeIds);
-          if (!nextStation && mood !== 'surprise') {
-            nextStation = pickTeleportStation(dedupedPool, 'surprise', excludeIds);
-          }
+          const nextStation = pickTeleportRouletteStation(dedupedPool, mood, {
+            excludeIds,
+            lobbySafeOnly: state.lobbySafeLocked,
+            allowSoundscapes: true,
+            allowMoodFallback: true,
+          });
           if (!nextStation) {
             return null;
           }

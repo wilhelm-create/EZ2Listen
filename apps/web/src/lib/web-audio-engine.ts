@@ -1,5 +1,6 @@
 import Hls from 'hls.js';
 import {
+  ANALOG_TUNER_DEFAULT_DURATION_MS,
   BUILTIN_EQ_PRESETS,
   CROSSFEED_LPF_HZ,
   EQ_BAND_FREQUENCIES,
@@ -9,6 +10,7 @@ import {
   buildWarmthTransferCurve,
   clampCrossfadeMs,
   clampStationGainDb,
+  computeAnalogTunerSweepSpec,
   computeCrossfeedPresetParams,
   computeSunriseFadeGain,
   computeWarmthDspParams,
@@ -2927,7 +2929,7 @@ export class WebAudioEngine {
    * low non-jarring volume ~0.12, clean stop/disconnect after durationMs).
    * 100% offline & zero external audio files.
    */
-  public playAnalogTunerBurst(durationMs = 260): boolean {
+  public playAnalogTunerBurst(durationMs = ANALOG_TUNER_DEFAULT_DURATION_MS): boolean {
     if (this.muted) return false;
     const ctx = this.ensureDspGraph();
     if (!ctx) return false;
@@ -3154,7 +3156,7 @@ const ANALOG_TUNER_CARRIER_PEAK_GAIN = 0.025;
 function synthesizeAnalogTunerBurst(
   ctx: AudioContext,
   destination: AudioNode,
-  durationMs = 260,
+  durationMs = ANALOG_TUNER_DEFAULT_DURATION_MS,
 ): boolean {
   if (
     typeof ctx.createBuffer !== 'function' ||
@@ -3166,8 +3168,9 @@ function synthesizeAnalogTunerBurst(
     return false;
   }
 
-  const safeDurationMs = clamp(Number.isFinite(durationMs) ? durationMs : 260, 60, 1200);
-  const durationSec = safeDurationMs / 1000;
+  const spec = computeAnalogTunerSweepSpec(durationMs);
+  const safeDurationMs = spec.durationMs;
+  const durationSec = spec.durationSec;
   const now =
     typeof ctx.currentTime === 'number' && Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
   const sampleRate =
@@ -3179,10 +3182,17 @@ function synthesizeAnalogTunerBurst(
   const noiseBuffer = ctx.createBuffer(1, frameCount, sampleRate);
   const channelData = noiseBuffer.getChannelData(0);
   for (let i = 0; i < channelData.length; i += 1) {
-    // Subtle analog IF crackle envelope layered onto white noise
+    // Subtle analog IF crackle envelope + 8ms mechanical detent dial-click impulse
     const t = i / sampleRate;
     const dialFlutter = 0.78 + 0.22 * Math.sin(2 * Math.PI * 23 * t);
-    channelData[i] = (Math.random() * 2 - 1) * dialFlutter;
+    const staticSample = (Math.random() * 2 - 1) * dialFlutter;
+    if (t < spec.clickDurationSec) {
+      const clickEnv = Math.exp(-t / (spec.clickDurationSec * 0.25));
+      const detentClick = clickEnv * 0.45 * Math.sin(2 * Math.PI * 1900 * t);
+      channelData[i] = Math.max(-1, Math.min(1, staticSample + detentClick));
+    } else {
+      channelData[i] = staticSample;
+    }
   }
 
   const burstBus = ctx.createGain();
@@ -3196,18 +3206,18 @@ function synthesizeAnalogTunerBurst(
   const bandpass = ctx.createBiquadFilter();
   bandpass.type = 'bandpass';
   if (typeof bandpass.Q?.setValueAtTime === 'function') {
-    bandpass.Q.setValueAtTime(2.2, now);
+    bandpass.Q.setValueAtTime(spec.bandpassQ, now);
   } else if (bandpass.Q) {
-    bandpass.Q.value = 2.2;
+    bandpass.Q.value = spec.bandpassQ;
   }
   if (typeof bandpass.frequency?.setValueAtTime === 'function') {
-    bandpass.frequency.setValueAtTime(950, now);
+    bandpass.frequency.setValueAtTime(spec.bandpassStartHz, now);
   } else if (bandpass.frequency) {
-    bandpass.frequency.value = 950;
+    bandpass.frequency.value = spec.bandpassStartHz;
   }
   if (typeof bandpass.frequency?.linearRampToValueAtTime === 'function') {
-    bandpass.frequency.linearRampToValueAtTime(2600, now + durationSec * 0.55);
-    bandpass.frequency.linearRampToValueAtTime(1450, now + durationSec);
+    bandpass.frequency.linearRampToValueAtTime(spec.bandpassPeakHz, now + durationSec * 0.55);
+    bandpass.frequency.linearRampToValueAtTime(spec.bandpassEndHz, now + durationSec);
   }
 
   const noiseGain = ctx.createGain();
@@ -3218,13 +3228,13 @@ function synthesizeAnalogTunerBurst(
     noiseGain.gain.value = 0.0001;
   }
   if (typeof noiseGain.gain?.linearRampToValueAtTime === 'function') {
-    noiseGain.gain.linearRampToValueAtTime(ANALOG_TUNER_STATIC_PEAK_GAIN, now + attackSec);
+    noiseGain.gain.linearRampToValueAtTime(spec.staticPeakGain, now + attackSec);
     noiseGain.gain.linearRampToValueAtTime(
-      ANALOG_TUNER_STATIC_PEAK_GAIN * 0.75,
+      spec.staticPeakGain * 0.75,
       now + durationSec * 0.68,
     );
   } else if (noiseGain.gain) {
-    noiseGain.gain.value = ANALOG_TUNER_STATIC_PEAK_GAIN;
+    noiseGain.gain.value = spec.staticPeakGain;
   }
   if (typeof noiseGain.gain?.exponentialRampToValueAtTime === 'function') {
     noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
@@ -3240,16 +3250,16 @@ function synthesizeAnalogTunerBurst(
   const carrierOsc = ctx.createOscillator();
   carrierOsc.type = 'sine';
   if (typeof carrierOsc.frequency?.setValueAtTime === 'function') {
-    carrierOsc.frequency.setValueAtTime(1360, now);
+    carrierOsc.frequency.setValueAtTime(spec.carrierStartHz, now);
   } else if (carrierOsc.frequency) {
-    carrierOsc.frequency.value = 1360;
+    carrierOsc.frequency.value = spec.carrierStartHz;
   }
   if (typeof carrierOsc.frequency?.exponentialRampToValueAtTime === 'function') {
-    carrierOsc.frequency.exponentialRampToValueAtTime(620, now + durationSec * 0.62);
-    carrierOsc.frequency.exponentialRampToValueAtTime(980, now + durationSec);
+    carrierOsc.frequency.exponentialRampToValueAtTime(spec.carrierDipHz, now + durationSec * 0.62);
+    carrierOsc.frequency.exponentialRampToValueAtTime(spec.carrierEndHz, now + durationSec);
   } else if (typeof carrierOsc.frequency?.linearRampToValueAtTime === 'function') {
-    carrierOsc.frequency.linearRampToValueAtTime(620, now + durationSec * 0.62);
-    carrierOsc.frequency.linearRampToValueAtTime(980, now + durationSec);
+    carrierOsc.frequency.linearRampToValueAtTime(spec.carrierDipHz, now + durationSec * 0.62);
+    carrierOsc.frequency.linearRampToValueAtTime(spec.carrierEndHz, now + durationSec);
   }
 
   const carrierGain = ctx.createGain();
@@ -3260,11 +3270,11 @@ function synthesizeAnalogTunerBurst(
   }
   if (typeof carrierGain.gain?.linearRampToValueAtTime === 'function') {
     carrierGain.gain.linearRampToValueAtTime(
-      ANALOG_TUNER_CARRIER_PEAK_GAIN,
+      spec.carrierPeakGain,
       now + durationSec * 0.25,
     );
   } else if (carrierGain.gain) {
-    carrierGain.gain.value = ANALOG_TUNER_CARRIER_PEAK_GAIN;
+    carrierGain.gain.value = spec.carrierPeakGain;
   }
   if (typeof carrierGain.gain?.exponentialRampToValueAtTime === 'function') {
     carrierGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
@@ -3323,7 +3333,7 @@ function synthesizeAnalogTunerBurst(
 }
 
 export function playAnalogTunerBurst(
-  durationMs = 260,
+  durationMs = ANALOG_TUNER_DEFAULT_DURATION_MS,
   customCtx?: AudioContext | null,
   destination?: AudioNode | null,
 ): boolean {

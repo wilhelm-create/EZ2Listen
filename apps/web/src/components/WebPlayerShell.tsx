@@ -25,6 +25,7 @@ import {
   parseCircadianDeepLink,
   parseMixRecipeParams,
   parsePomodoroParam,
+  parseTeleportDeepLink,
 } from '@ez2listen/core';
 import {
   AlarmClock,
@@ -682,6 +683,7 @@ export function WebPlayerShell({
   const deepLinkPomodoroAppliedRef = useRef(false);
   const deepLinkAlarmAppliedRef = useRef(false);
   const deepLinkCircadianAppliedRef = useRef(false);
+  const deepLinkTeleportAppliedRef = useRef(false);
 
   const {
     configured: googleConfigured,
@@ -866,6 +868,25 @@ export function WebPlayerShell({
         if (parsedCircadian.openModal) {
           setCircadianModalOpen(true);
         }
+      }
+    }
+
+    if (
+      !deepLinkTeleportAppliedRef.current &&
+      presetFromUrl !== 'lobby-safe' &&
+      initialPreset !== 'lobby-safe'
+    ) {
+      const parsedTeleport = parseTeleportDeepLink(
+        params.get('teleport'),
+        params.get('tuner'),
+      );
+      if (parsedTeleport.tunerSoundEnabled !== null) {
+        setTeleportTunerSoundEnabled(parsedTeleport.tunerSoundEnabled);
+      }
+      if (parsedTeleport.shouldTeleport) {
+        deepLinkTeleportAppliedRef.current = true;
+        setTeleportMood(parsedTeleport.mood);
+        void teleportStation(parsedTeleport.mood, stations.length > 0 ? stations : undefined);
       }
     }
 
@@ -1621,7 +1642,7 @@ export function WebPlayerShell({
                         ? 'animate-pulse bg-[#3b6df6]'
                         : syncStatus === 'error'
                           ? 'bg-rose-500'
-                          : 'bg-emerald-500'
+                          : 'bg-sky-500'
                     }`}
                   />
                 </>
@@ -1694,7 +1715,7 @@ export function WebPlayerShell({
               onClick={() => {
                 void teleportStation(undefined, stations);
               }}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#3b6df6] via-indigo-500 to-violet-500 px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_20px_-4px_rgba(59,109,246,0.55)] transition hover:brightness-110 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] sm:text-sm"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#3b6df6] via-indigo-500 to-violet-500 px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_20px_-4px_rgba(59,109,246,0.55)] transition motion-reduce:transition-none hover:brightness-110 active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] sm:text-sm"
             >
               <Shuffle className="h-4 w-4 shrink-0" />
               <span>{dict.teleport.buttonLabel}</span>
@@ -1738,7 +1759,7 @@ export function WebPlayerShell({
                   : dict.teleport.tunerSoundOffAria
               }
               onClick={() => setTeleportTunerSoundEnabled(!teleportTunerSoundEnabled)}
-              className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+              className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition motion-reduce:transition-none ${
                 teleportTunerSoundEnabled
                   ? 'border-[#3b6df6]/35 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
                   : 'text-slate-500 opacity-80 hover:bg-white hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-200'
@@ -2036,7 +2057,7 @@ export function WebPlayerShell({
                     <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                       {activeOfflineTrack?.title ?? activeOfflinePack?.title ?? ''}
                     </p>
-                    <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                    <span className="shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#3b6df6] dark:text-sky-300">
                       {offlineCopy.offlinePill}
                     </span>
                   </div>

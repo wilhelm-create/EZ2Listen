@@ -133,7 +133,7 @@ export const WorldLocalRadioSection = React.memo(function WorldLocalRadioSection
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-base font-bold tracking-tight text-slate-900 dark:text-white sm:text-lg">
-            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#3b6df6] to-emerald-500 text-white shadow-sm">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#3b6df6] to-indigo-500 text-white shadow-sm">
               <Globe className="h-4 w-4" />
             </span>
             <span>{w.heading}</span>
@@ -276,7 +276,7 @@ export const WorldLocalRadioSection = React.memo(function WorldLocalRadioSection
               </span>
             </span>
             <span className="apple-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-              <Users className="h-3 w-3 text-emerald-500" />
+              <Users className="h-3 w-3 text-[#3b6df6] dark:text-sky-400" />
               <span>
                 {formatTemplate(w.populationBadgeTemplate, {
                   value: formatCompactMillions(activeMetrics.populationMillions),
@@ -342,7 +342,7 @@ export const WorldLocalRadioSection = React.memo(function WorldLocalRadioSection
                         {topBitrate} kbps
                       </span>
                     ) : (
-                      <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                      <span className="text-[10px] font-medium text-[#3b6df6] dark:text-sky-400">
                         {w.localMusicBadge}
                       </span>
                     )}
@@ -352,7 +352,7 @@ export const WorldLocalRadioSection = React.memo(function WorldLocalRadioSection
                       onClick={() => onPlayStation(station)}
                       className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-semibold transition ${
                         isCurrent
-                          ? 'bg-emerald-600 text-white'
+                          ? 'bg-indigo-600 text-white'
                           : 'bg-[#3b6df6] text-white hover:bg-blue-600'
                       }`}
                     >
