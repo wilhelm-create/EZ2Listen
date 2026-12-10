@@ -5,13 +5,16 @@ import {
   ArrowUpCircle,
   ChevronDown,
   CloudMoon,
+  Command,
   Compass,
   Disc3,
   Download,
   ExternalLink,
   Globe,
+  Globe2,
   Headphones,
   Heart,
+  Layers,
   Loader2,
   Minus,
   Moon,
@@ -61,15 +64,15 @@ import { AmbientFullscreenView } from '../../views/AmbientFullscreenView';
 import { SettingsView } from '../../views/SettingsView';
 import { TravelPacksView } from '../../views/TravelPacksView';
 
-const NAV_TABS: ReadonlyArray<{
+const PRIMARY_SIDEBAR_ITEMS: ReadonlyArray<{
   id: DesktopView;
   label: string;
+  icon: typeof Radio;
 }> = [
-  { id: 'discover', label: 'Radio' },
-  { id: 'directory', label: 'Directory' },
-  { id: 'sources', label: 'Sources' },
-  { id: 'offline', label: 'Offline' },
-  { id: 'settings', label: 'Settings' },
+  { id: 'discover', label: 'Radio', icon: Radio },
+  { id: 'directory', label: 'Directory', icon: Globe2 },
+  { id: 'sources', label: 'Sources', icon: Layers },
+  { id: 'offline', label: 'Offline', icon: Plane },
 ];
 
 const CATEGORY_ICONS: Record<PrimaryCategoryId, typeof Headphones> = {
@@ -685,7 +688,7 @@ function DiscoverHomeView({
   };
 
   return (
-    <section className="mx-auto w-full max-w-5xl space-y-7 px-4 py-6 pb-28 sm:px-6">
+    <section className="mx-auto w-full max-w-5xl space-y-7 px-4 py-6 pb-6 sm:px-6">
       {/* Refined 1-Line Apple Radio Header */}
       <div className="px-1">
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
@@ -1275,6 +1278,7 @@ export function DesktopAppRoot() {
   const updateBannerDismissed = usePlayerStore((s) => s.updateBannerDismissed);
   const dismissUpdateBanner = usePlayerStore((s) => s.dismissUpdateBanner);
   const openUpdateDownload = usePlayerStore((s) => s.openUpdateDownload);
+  const eqPanelOpen = usePlayerStore((s) => s.eqPanelOpen);
   const toggleEqPanel = usePlayerStore((s) => s.toggleEqPanel);
   const toggleCommandPalette = usePlayerStore((s) => s.toggleCommandPalette);
   const toggleFullscreen = usePlayerStore((s) => s.toggleFullscreen);
@@ -1377,131 +1381,82 @@ export function DesktopAppRoot() {
 
   return (
     <div className="ez-pastel-canvas flex h-screen w-screen flex-col overflow-hidden text-slate-900 dark:text-slate-100">
-      {/* Minimalist Frosted Apple Top Bar (matching ez2listen.com) */}
-      <header className="titlebar-drag shrink-0 border-b border-white/70 bg-white/70 backdrop-blur-2xl dark:border-white/10 dark:bg-[#0d1426]/80">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4">
-          {/* Left: Brand Home + Compact Glass Pill Nav */}
-          <div className="titlebar-no-drag flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                setView('discover');
-                setSelectedCategoryId(null);
-                setSearchQuery('');
-              }}
-              className="flex items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
-            >
-              <BrandLogo
-                size="sm"
-                showWordmark
-                wordmarkClassName="text-sm font-bold tracking-tight text-slate-900 dark:text-white"
-              />
-            </button>
+      {/* Native-feeling Full-Width Titlebar with Windows Caption Controls */}
+      <header className="titlebar-drag flex h-12 w-full shrink-0 items-center gap-3 border-b border-white/70 bg-white/70 backdrop-blur-2xl dark:border-white/10 dark:bg-[#0d1426]/80">
+        {/* Left: Brand button aligned with Sidebar width */}
+        <div className="flex h-full w-[68px] shrink-0 items-center justify-center lg:w-60 lg:justify-start lg:px-3">
+          <button
+            type="button"
+            onClick={() => {
+              setView('discover');
+              setSelectedCategoryId(null);
+              setSearchQuery('');
+            }}
+            aria-label="EZ2Listen Home"
+            title="EZ2Listen"
+            className="titlebar-no-drag flex items-center gap-2 rounded-xl px-1.5 py-1 text-left transition hover:bg-slate-900/5 focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:hover:bg-white/10"
+          >
+            <BrandLogo
+              size="sm"
+              showWordmark
+              wordmarkClassName="hidden text-sm font-bold tracking-tight text-slate-900 dark:text-white lg:inline"
+            />
+          </button>
+        </div>
 
-            <nav aria-label="Primary Navigation" className="hidden items-center gap-1 md:flex">
-              {NAV_TABS.map((tab) => {
-                const active = activeView === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setView(tab.id)}
-                    className={`relative rounded-full px-3 py-1 text-xs font-semibold transition ${
-                      active
-                        ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
-                        : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
-                    }`}
-                  >
-                    {tab.label}
-                    {tab.id === 'settings' && hasUpdate ? (
-                      <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#3b6df6] dark:bg-sky-400" />
-                    ) : null}
-                  </button>
-                );
-              })}
-            </nav>
+        {/* Center: Search */}
+        <div className="flex min-w-0 flex-1 items-center justify-center px-2">
+          <div className="titlebar-no-drag relative w-full max-w-xl">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => handleSearchChange(event.target.value)}
+              placeholder="Search stations, genres, or bands..."
+              aria-label="Search stations, genres, or bands"
+              className="apple-glass-pill h-9 w-full rounded-full pl-10 pr-9 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => handleSearchChange('')}
+                aria-label="Clear search"
+                title="Clear search"
+                className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
+        </div>
 
-          {/* Right: Inline Search, Light/Dark Pill, EQ, Liked, Mini-Player & Window Controls */}
-          <div className="titlebar-no-drag flex items-center gap-1.5">
-            <div className="relative w-44 sm:w-56 md:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(event) => handleSearchChange(event.target.value)}
-                placeholder="Search stations, genres, or bands..."
-                aria-label="Search stations, genres, or bands"
-                className="apple-glass-pill w-full rounded-full py-1.5 pl-8 pr-7 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => handleSearchChange('')}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 transition hover:text-slate-700 dark:hover:text-white"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              ) : null}
-            </div>
-
+        {/* Right: Update pill, Theme toggle, Mini-player, flush Windows Caption Controls */}
+        <div className="titlebar-no-drag flex h-full shrink-0 items-center">
+          <div className="flex items-center gap-1.5 pr-2">
             {hasUpdate ? (
               <button
                 type="button"
                 onClick={() => void openUpdateDownload()}
                 title={`Download update v${updateInfo?.latestVersion}`}
-                className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#3b6df6] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
               >
-                <ArrowUpCircle className="h-3.5 w-3.5" />
+                <ArrowUpCircle className="h-4 w-4" />
                 <span className="hidden lg:inline">v{updateInfo?.latestVersion}</span>
               </button>
             ) : null}
 
-            {/* Prominent Light / Dark Theme Toggle Pill */}
             <button
               type="button"
               onClick={handleToggleTheme}
               aria-label={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
               title={isLightTheme ? 'Switch to dark mode' : 'Switch to light mode'}
-              className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+              className="apple-glass-pill flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-700 transition hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
             >
               {isLightTheme ? (
-                <>
-                  <Moon className="h-3.5 w-3.5 text-[#3b6df6]" />
-                  <span>Dark</span>
-                </>
+                <Moon className="h-4 w-4 text-[#3b6df6]" />
               ) : (
-                <>
-                  <Sun className="h-3.5 w-3.5 text-sky-400" />
-                  <span>Light</span>
-                </>
+                <Sun className="h-4 w-4 text-sky-400" />
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleEqPanel}
-              aria-label="Open 10-band Equalizer"
-              title="10-Band Equalizer"
-              className="apple-glass-pill hidden shrink-0 items-center rounded-full p-2 text-slate-700 transition hover:bg-white hover:text-[#3b6df6] dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-sky-300 sm:inline-flex"
-            >
-              <Sliders className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setView('liked')}
-              aria-label="Open Liked Songs"
-              title="Liked Songs"
-              className={`apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition ${
-                activeView === 'liked'
-                  ? 'ring-2 ring-[#3b6df6]/45 text-[#3b6df6] dark:ring-sky-400/50 dark:text-sky-300'
-                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
-              }`}
-            >
-              <Heart className="h-3.5 w-3.5 text-rose-500" />
-              <span>{likedSongs.length}</span>
             </button>
 
             <button
@@ -1509,38 +1464,41 @@ export function DesktopAppRoot() {
               onClick={() => void openMiniPlayer()}
               title="Open Mini-Player (380×136)"
               aria-label="Open Mini-Player"
-              className="apple-glass-pill hidden shrink-0 items-center rounded-full p-2 text-slate-600 transition hover:bg-white hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-sky-300 sm:inline-flex"
+              className="apple-glass-pill flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-white hover:text-[#3b6df6] focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-sky-300"
             >
-              <PictureInPicture2 className="h-3.5 w-3.5" />
+              <PictureInPicture2 className="h-4 w-4" />
             </button>
+          </div>
 
-            {/* Window Controls */}
-            <div className="ml-1 flex items-center gap-0.5 border-l border-slate-900/10 pl-1.5 dark:border-white/10">
-              <button
-                type="button"
-                onClick={handleMinimize}
-                aria-label="Minimize Window"
-                className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={handleMaximize}
-                aria-label="Maximize Window"
-                className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-              >
-                <Square className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={handleClose}
-                aria-label="Close Window"
-                className="rounded-lg p-1.5 text-slate-600 transition hover:bg-rose-500 hover:text-white dark:text-slate-300"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+          {/* Windows 11 Flush Caption Buttons */}
+          <div className="flex h-full items-center">
+            <button
+              type="button"
+              onClick={handleMinimize}
+              aria-label="Minimize Window"
+              title="Minimize"
+              className="flex h-12 w-12 items-center justify-center rounded-none text-slate-700 transition-colors hover:bg-slate-900/8 hover:text-slate-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleMaximize}
+              aria-label="Maximize Window"
+              title="Maximize"
+              className="flex h-12 w-12 items-center justify-center rounded-none text-slate-700 transition-colors hover:bg-slate-900/8 hover:text-slate-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+            >
+              <Square className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              onClick={handleClose}
+              aria-label="Close Window"
+              title="Close"
+              className="flex h-12 w-12 items-center justify-center rounded-none text-slate-700 transition-colors hover:bg-[#e81123] hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#e81123] dark:text-slate-300 dark:hover:bg-[#e81123] dark:hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </header>
@@ -1589,44 +1547,188 @@ export function DesktopAppRoot() {
         </div>
       ) : null}
 
-      {/* Centered Single-Column Main Workspace (matching ez2listen.com) */}
-      <main className="min-h-0 flex-1 overflow-y-auto">
-        {activeView === 'discover' && (
-          <DiscoverHomeView
-            selectedCategoryId={selectedCategoryId}
-            onSelectCategory={setSelectedCategoryId}
-            searchQuery={searchQuery}
-            onSearchQueryChange={setSearchQuery}
-          />
-        )}
-        {activeView === 'directory' && (
-          <div className="mx-auto h-full max-w-5xl pb-24">
-            <WorldDirectoryView />
-          </div>
-        )}
-        {activeView === 'sources' && (
-          <div className="mx-auto h-full max-w-5xl pb-24">
-            <MultiSourcesView />
-          </div>
-        )}
-        {activeView === 'offline' && (
-          <div className="mx-auto h-full max-w-5xl pb-24">
-            <TravelPacksView />
-          </div>
-        )}
-        {activeView === 'liked' && (
-          <div className="mx-auto h-full max-w-5xl pb-24">
-            <LikedSongsView />
-          </div>
-        )}
-        {activeView === 'settings' && (
-          <div className="mx-auto h-full max-w-5xl pb-24">
-            <SettingsView />
-          </div>
-        )}
-      </main>
+      {/* Sidebar + Scrollable Main Workspace */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <aside className="flex w-[68px] shrink-0 flex-col border-r border-white/60 bg-white/50 px-2.5 py-3 backdrop-blur-xl transition-[width] duration-200 dark:border-white/10 dark:bg-[#0d1426]/60 lg:w-60 lg:px-3">
+          <nav
+            aria-label="Primary Navigation"
+            className="flex min-h-0 flex-1 flex-col justify-between gap-4"
+          >
+            <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto">
+              <div className="flex flex-col gap-1">
+                {PRIMARY_SIDEBAR_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setView(item.id)}
+                      aria-label={item.label}
+                      aria-current={active ? 'page' : undefined}
+                      title={item.label}
+                      className={`relative flex h-10 w-full shrink-0 items-center justify-center gap-3 rounded-xl px-3 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] lg:justify-start ${
+                        active
+                          ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                          : 'text-slate-700 hover:bg-slate-900/6 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-[18px] w-[18px] shrink-0" />
+                      <span className="hidden truncate lg:inline">{item.label}</span>
+                    </button>
+                  );
+                })}
 
-      {/* Floating Capsule Player Bar & Drawers/Modals */}
+                <button
+                  type="button"
+                  onClick={() => setView('liked')}
+                  aria-label="Liked Songs"
+                  aria-current={activeView === 'liked' ? 'page' : undefined}
+                  title={
+                    likedSongs.length > 0 ? `Liked Songs (${likedSongs.length})` : 'Liked Songs'
+                  }
+                  className={`relative flex h-10 w-full shrink-0 items-center justify-center gap-3 rounded-xl px-3 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] lg:justify-start ${
+                    activeView === 'liked'
+                      ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                      : 'text-slate-700 hover:bg-slate-900/6 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                  }`}
+                >
+                  <Heart
+                    className={`h-[18px] w-[18px] shrink-0 ${
+                      activeView === 'liked' ? 'text-current' : 'text-rose-500'
+                    }`}
+                  />
+                  <span className="hidden truncate lg:inline">Liked Songs</span>
+                  <span
+                    className={`ml-auto hidden rounded-full px-2 py-0.5 text-[11px] font-semibold lg:inline-flex ${
+                      activeView === 'liked'
+                        ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
+                        : 'bg-slate-900/8 text-slate-600 dark:bg-white/10 dark:text-slate-300'
+                    }`}
+                  >
+                    {likedSongs.length}
+                  </span>
+                  {likedSongs.length > 0 ? (
+                    <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white lg:hidden">
+                      {likedSongs.length > 99 ? '99+' : likedSongs.length}
+                    </span>
+                  ) : null}
+                </button>
+              </div>
+
+              {/* Tools Group */}
+              <div
+                role="group"
+                aria-label="Tools"
+                className="border-t border-slate-900/8 pt-3 dark:border-white/10"
+              >
+                <p className="mb-1.5 hidden px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 lg:block">
+                  Tools
+                </p>
+                <div className="flex flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={toggleEqPanel}
+                    aria-label="10-Band Equalizer"
+                    aria-pressed={eqPanelOpen}
+                    title="10-Band Equalizer"
+                    className={`relative flex h-10 w-full shrink-0 items-center justify-center gap-3 rounded-xl px-3 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] lg:justify-start ${
+                      eqPanelOpen
+                        ? 'bg-[#3b6df6]/12 text-[#3b6df6] ring-1 ring-[#3b6df6]/25 dark:bg-sky-500/20 dark:text-sky-300 dark:ring-sky-400/30'
+                        : 'text-slate-700 hover:bg-slate-900/6 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                    }`}
+                  >
+                    <Sliders className="h-[18px] w-[18px] shrink-0" />
+                    <span className="hidden truncate lg:inline">Equalizer</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => toggleCommandPalette(true)}
+                    aria-label="Command Palette"
+                    title="Command Palette (Ctrl+K)"
+                    className="relative flex h-10 w-full shrink-0 items-center justify-center gap-2.5 rounded-xl px-3 text-sm font-medium text-slate-700 transition hover:bg-slate-900/6 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white lg:justify-start"
+                  >
+                    <Command className="h-[18px] w-[18px] shrink-0" />
+                    <span className="hidden whitespace-nowrap lg:inline">Command Palette</span>
+                    <kbd className="ml-auto hidden shrink-0 rounded-md border border-slate-900/10 bg-white/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-500 dark:border-white/10 dark:bg-white/5 dark:text-slate-400 lg:inline-flex">
+                      Ctrl+K
+                    </kbd>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Settings Pinned to Bottom */}
+            <div className="border-t border-slate-900/8 pt-2.5 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => setView('settings')}
+                aria-label="Settings"
+                aria-current={activeView === 'settings' ? 'page' : undefined}
+                title={hasUpdate ? 'Settings (Update available)' : 'Settings'}
+                className={`relative flex h-10 w-full shrink-0 items-center justify-center gap-3 rounded-xl px-3 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] lg:justify-start ${
+                  activeView === 'settings'
+                    ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                    : 'text-slate-700 hover:bg-slate-900/6 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                }`}
+              >
+                <Settings className="h-[18px] w-[18px] shrink-0" />
+                <span className="hidden truncate lg:inline">Settings</span>
+                {hasUpdate ? (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute right-2.5 top-2.5 h-2 w-2 rounded-full lg:static lg:ml-auto ${
+                      activeView === 'settings'
+                        ? 'bg-sky-300 dark:bg-slate-950'
+                        : 'bg-[#3b6df6] dark:bg-sky-400'
+                    }`}
+                  />
+                ) : null}
+              </button>
+            </div>
+          </nav>
+        </aside>
+
+        {/* Scrollable Main Workspace */}
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          {activeView === 'discover' && (
+            <DiscoverHomeView
+              selectedCategoryId={selectedCategoryId}
+              onSelectCategory={setSelectedCategoryId}
+              searchQuery={searchQuery}
+              onSearchQueryChange={setSearchQuery}
+            />
+          )}
+          {activeView === 'directory' && (
+            <div className="mx-auto h-full max-w-5xl">
+              <WorldDirectoryView />
+            </div>
+          )}
+          {activeView === 'sources' && (
+            <div className="mx-auto h-full max-w-5xl">
+              <MultiSourcesView />
+            </div>
+          )}
+          {activeView === 'offline' && (
+            <div className="mx-auto h-full max-w-5xl">
+              <TravelPacksView />
+            </div>
+          )}
+          {activeView === 'liked' && (
+            <div className="mx-auto h-full max-w-5xl">
+              <LikedSongsView />
+            </div>
+          )}
+          {activeView === 'settings' && (
+            <div className="mx-auto h-full max-w-5xl">
+              <SettingsView />
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Docked Player Bar & Drawers/Modals */}
       <PlayerBar />
       <EqPanel />
       <ShareModal />
@@ -1636,7 +1738,7 @@ export function DesktopAppRoot() {
       {streamErrorPrompt && (
         <div
           role="status"
-          className="apple-glass-dock fixed bottom-28 left-1/2 z-50 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-amber-500/30 bg-slate-900/95 px-4 py-2 text-xs text-amber-200 shadow-lg"
+          className="apple-glass-dock fixed bottom-[8.5rem] left-1/2 z-50 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-amber-500/30 bg-slate-900/95 px-4 py-2 text-xs text-amber-200 shadow-lg"
         >
           <span>&ldquo;{streamErrorPrompt.stationName}&rdquo; appears offline. Mark as broken?</span>
           <button
@@ -1667,7 +1769,7 @@ export function DesktopAppRoot() {
       {brokenUndoToast && (
         <div
           role="status"
-          className="apple-glass-dock fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-full bg-slate-900/95 px-4 py-2 text-xs text-slate-100 shadow-lg"
+          className="apple-glass-dock fixed bottom-[6.25rem] left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-full bg-slate-900/95 px-4 py-2 text-xs text-slate-100 shadow-lg"
         >
           <span>Hidden &ldquo;{brokenUndoToast.stationName}&rdquo; (not working).</span>
           <button
@@ -1691,7 +1793,7 @@ export function DesktopAppRoot() {
       {feedbackErrorToast === 'daily_cap' && (
         <div
           role="status"
-          className="apple-glass-dock fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-rose-500/30 bg-slate-900/95 px-4 py-2 text-xs text-rose-200 shadow-lg"
+          className="apple-glass-dock fixed bottom-[6.25rem] left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-rose-500/30 bg-slate-900/95 px-4 py-2 text-xs text-rose-200 shadow-lg"
         >
           <span>Daily broken-report limit reached (10/day).</span>
           <button
@@ -1709,7 +1811,7 @@ export function DesktopAppRoot() {
       {toastMessage && (
         <div
           role="status"
-          className="apple-glass-dock fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-medium text-slate-900 dark:text-sky-100"
+          className="apple-glass-dock fixed bottom-[6.25rem] left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-medium text-slate-900 dark:text-sky-100"
         >
           {toastMessage}
         </div>

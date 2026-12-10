@@ -107,7 +107,7 @@ export function CountryPickerModal({
         aria-label={dict.countryPicker.triggerAria}
         onClick={() => setOpen(true)}
         className={`apple-glass-pill inline-flex items-center gap-1.5 rounded-full text-xs font-semibold text-slate-700 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:text-slate-200 dark:hover:bg-slate-800/90 ${
-          compact ? 'px-3 py-1.5' : 'px-3.5 py-2'
+          compact ? 'min-h-10 px-3 py-1.5 sm:min-h-0' : 'min-h-10 px-3.5 py-2 sm:min-h-0'
         }`}
       >
         <span aria-hidden="true">{activeFlag}</span>

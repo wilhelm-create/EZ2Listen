@@ -16,11 +16,15 @@ import {
 export interface LanguageSwitcherProps {
   pagePath?: SitePagePath;
   locale?: Locale;
+  placement?: 'down' | 'up';
+  align?: 'right' | 'left';
 }
 
 export function LanguageSwitcher({
   pagePath = '',
   locale: localeProp,
+  placement = 'down',
+  align = 'right',
 }: LanguageSwitcherProps): React.ReactElement {
   const { locale: contextLocale, dict } = useI18n();
   const activeLocale = localeProp ?? contextLocale;
@@ -74,7 +78,7 @@ export function LanguageSwitcher({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={dict.common.selectLanguage}
-        className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+        className="apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-[#3b6df6] sm:min-h-[40px] dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
       >
         <Globe className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
         <span>{activeMeta.shortLabel}</span>
@@ -89,7 +93,13 @@ export function LanguageSwitcher({
         <div
           role="menu"
           aria-label={dict.common.languageLabel}
-          className="apple-glass absolute right-0 top-full z-50 mt-2 max-h-[70vh] min-w-[11.5rem] overflow-y-auto rounded-2xl p-1.5 shadow-xl"
+          className={`apple-glass absolute z-50 min-w-[11.5rem] overflow-y-auto rounded-2xl p-1.5 shadow-xl ${
+            align === 'left' ? 'left-0' : 'right-0'
+          } ${
+            placement === 'up'
+              ? 'bottom-full mb-2 max-h-[50vh]'
+              : 'top-full mt-2 max-h-[70vh]'
+          }`}
         >
           {LOCALES.map((target) => {
             const meta = LOCALE_META[target];

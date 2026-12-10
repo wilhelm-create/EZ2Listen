@@ -2,6 +2,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
   --accent-primary: #3b6df6;
   --accent-secondary: #60a5fa;
   --accent-deep: #1e3a8a;
@@ -24,6 +25,7 @@
 }
 
 html.dark {
+  color-scheme: dark;
   --accent-primary: #60a5fa;
   --accent-secondary: #818cf8;
   --accent-deep: #1e3a8a;

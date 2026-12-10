@@ -26,12 +26,12 @@ export function EqPanel() {
   return (
     <aside
       aria-label="10-Band Equalizer"
-      className="mica-panel-elevated fixed bottom-24 right-5 z-40 w-[440px] max-w-[calc(100vw-2rem)] rounded-2xl p-5"
+      className="mica-panel-elevated fixed bottom-[6.25rem] right-5 z-40 max-h-[calc(100vh-10rem)] w-[440px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl !bg-white/95 p-5 shadow-2xl dark:!bg-slate-900/95"
     >
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Sliders className="h-4 w-4 text-blue-400" />
-          <h3 className="text-sm font-semibold tracking-tight text-slate-100">
+          <Sliders className="h-4 w-4 text-[#3b6df6] dark:text-blue-400" />
+          <h3 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100">
             10-Band Studio EQ &amp; Loudness
           </h3>
         </div>
@@ -39,7 +39,7 @@ export function EqPanel() {
           type="button"
           onClick={toggleEqPanel}
           aria-label="Close Equalizer"
-          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800/70 hover:text-slate-100"
+          className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100"
         >
           <X className="h-4 w-4" />
         </button>
@@ -56,8 +56,8 @@ export function EqPanel() {
               onClick={() => void setEqPreset(preset.id)}
               className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
                 active
-                  ? 'bg-blue-500 text-white shadow-sm shadow-blue-500/30'
-                  : 'bg-slate-800/70 text-slate-300 hover:bg-slate-700/80 hover:text-white'
+                  ? 'bg-[#3b6df6] text-white shadow-sm shadow-blue-500/30 dark:bg-blue-500'
+                  : 'bg-slate-900/6 text-slate-700 hover:bg-slate-900/12 hover:text-slate-900 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-700/80 dark:hover:text-white'
               }`}
             >
               {preset.name}
@@ -67,10 +67,10 @@ export function EqPanel() {
       </div>
 
       {/* 10 vertical band sliders */}
-      <div className="grid grid-cols-10 gap-1.5 rounded-xl bg-slate-950/60 p-3">
+      <div className="grid grid-cols-10 gap-1.5 rounded-xl border border-slate-900/8 bg-slate-900/4 p-3 dark:border-white/5 dark:bg-slate-950/60">
         {activeEqBands.map((band) => (
           <div key={band.frequencyHz} className="flex flex-col items-center gap-1.5">
-            <span className="text-[10px] font-mono text-blue-300">
+            <span className="font-mono text-[10px] font-semibold text-[#3b6df6] dark:text-blue-300">
               {band.gainDb > 0 ? `+${band.gainDb.toFixed(0)}` : band.gainDb.toFixed(0)}
             </span>
             <input
@@ -83,7 +83,7 @@ export function EqPanel() {
               onChange={(e) => setEqBandGain(band.frequencyHz, Number(e.target.value))}
               className="h-24 w-4 cursor-pointer [writing-mode:vertical-lr] [direction:rtl]"
             />
-            <span className="text-[10px] text-slate-400">
+            <span className="text-[10px] text-slate-500 dark:text-slate-400">
               {formatFrequency(band.frequencyHz)}
             </span>
           </div>
@@ -91,12 +91,12 @@ export function EqPanel() {
       </div>
 
       {/* Smart Loudness DynamicsCompressor */}
-      <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2.5">
+      <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-900/8 bg-slate-900/4 px-3 py-2.5 dark:border-slate-800/80 dark:bg-slate-900/60">
         <div className="flex items-center gap-2">
-          <Volume2 className="h-4 w-4 text-blue-400" />
+          <Volume2 className="h-4 w-4 text-[#3b6df6] dark:text-blue-400" />
           <div>
-            <p className="text-xs font-medium text-slate-100">Smart Loudness</p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-xs font-medium text-slate-900 dark:text-slate-100">Smart Loudness</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Dynamics compressor levels quiet &amp; loud stations
             </p>
           </div>
@@ -110,12 +110,12 @@ export function EqPanel() {
               smartLoudnessEnabled: !settings.smartLoudnessEnabled,
             })
           }
-          className={`relative h-6 w-11 rounded-full transition ${
-            settings.smartLoudnessEnabled ? 'bg-blue-500' : 'bg-slate-700'
+          className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+            settings.smartLoudnessEnabled ? 'bg-[#3b6df6] dark:bg-blue-500' : 'bg-slate-300 dark:bg-slate-700'
           }`}
         >
           <span
-            className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white transition ${
+            className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow-sm transition ${
               settings.smartLoudnessEnabled ? 'translate-x-5' : 'translate-x-0.5'
             }`}
           />
@@ -123,12 +123,14 @@ export function EqPanel() {
       </div>
 
       {/* Headphone Crossfeed */}
-      <div className="mt-2.5 flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2.5">
+      <div className="mt-2.5 flex items-center justify-between rounded-xl border border-slate-900/8 bg-slate-900/4 px-3 py-2.5 dark:border-slate-800/80 dark:bg-slate-900/60">
         <div className="flex items-center gap-2">
-          <Headphones className="h-4 w-4 text-blue-400" />
+          <Headphones className="h-4 w-4 text-[#3b6df6] dark:text-blue-400" />
           <div>
-            <p className="text-xs font-medium text-slate-100">Headphone Crossfeed</p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-xs font-medium text-slate-900 dark:text-slate-100">
+              Headphone Crossfeed
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Bauer spatial blend eases headphone listening fatigue
             </p>
           </div>
@@ -144,11 +146,13 @@ export function EqPanel() {
             })
           }
           className={`relative h-6 w-11 shrink-0 rounded-full transition ${
-            settings.headphoneCrossfeedEnabled ? 'bg-blue-500' : 'bg-slate-700'
+            settings.headphoneCrossfeedEnabled
+              ? 'bg-[#3b6df6] dark:bg-blue-500'
+              : 'bg-slate-300 dark:bg-slate-700'
           }`}
         >
           <span
-            className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white transition ${
+            className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow-sm transition ${
               settings.headphoneCrossfeedEnabled ? 'translate-x-5' : 'translate-x-0.5'
             }`}
           />
@@ -156,12 +160,12 @@ export function EqPanel() {
       </div>
 
       {/* Tube Warmth */}
-      <div className="mt-2.5 flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2.5">
+      <div className="mt-2.5 flex items-center justify-between rounded-xl border border-slate-900/8 bg-slate-900/4 px-3 py-2.5 dark:border-slate-800/80 dark:bg-slate-900/60">
         <div className="flex items-center gap-2">
-          <Flame className="h-4 w-4 text-amber-400" />
+          <Flame className="h-4 w-4 text-amber-500 dark:text-amber-400" />
           <div>
-            <p className="text-xs font-medium text-slate-100">Tube Warmth</p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-xs font-medium text-slate-900 dark:text-slate-100">Tube Warmth</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Gentle analog harmonic saturation (2x oversampled)
             </p>
           </div>
@@ -177,11 +181,11 @@ export function EqPanel() {
             })
           }
           className={`relative h-6 w-11 shrink-0 rounded-full transition ${
-            settings.tubeWarmthEnabled ? 'bg-blue-500' : 'bg-slate-700'
+            settings.tubeWarmthEnabled ? 'bg-[#3b6df6] dark:bg-blue-500' : 'bg-slate-300 dark:bg-slate-700'
           }`}
         >
           <span
-            className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white transition ${
+            className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white shadow-sm transition ${
               settings.tubeWarmthEnabled ? 'translate-x-5' : 'translate-x-0.5'
             }`}
           />
@@ -189,16 +193,16 @@ export function EqPanel() {
       </div>
 
       {/* Per-Station Volume Trim */}
-      <div className="mt-3 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2.5">
+      <div className="mt-3 rounded-xl border border-slate-900/8 bg-slate-900/4 px-3 py-2.5 dark:border-slate-800/80 dark:bg-slate-900/60">
         <div className="flex items-center justify-between gap-2">
           <label
             htmlFor="desktop-station-gain-slider"
-            className="text-xs font-medium text-slate-100"
+            className="text-xs font-medium text-slate-900 dark:text-slate-100"
           >
             Station Volume Trim
           </label>
           <div className="flex items-center gap-2">
-            <span className="rounded-full bg-blue-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-300">
+            <span className="rounded-full bg-[#3b6df6]/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#3b6df6] dark:bg-blue-500/15 dark:text-blue-300">
               {activeStationGainDb > 0
                 ? `+${activeStationGainDb.toFixed(1)}`
                 : activeStationGainDb.toFixed(1)}{' '}
@@ -212,7 +216,7 @@ export function EqPanel() {
                   resetStationVolumeOffset(activeStation.id);
                 }
               }}
-              className="rounded-lg border border-slate-700/80 bg-slate-800/80 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
+              className="rounded-lg border border-slate-900/10 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               Reset
             </button>
@@ -228,10 +232,10 @@ export function EqPanel() {
             value={activeStationGainDb}
             aria-label="Per-station volume trim in decibels"
             onChange={(e) => setStationVolumeOffset(activeStation.id, Number(e.target.value))}
-            className="mt-2 h-1.5 w-full cursor-pointer accent-blue-500"
+            className="mt-2 h-1.5 w-full cursor-pointer accent-[#3b6df6] dark:accent-blue-500"
           />
         ) : (
-          <p className="mt-1.5 text-[11px] text-slate-400">
+          <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
             Select a station to adjust its saved volume trim
           </p>
         )}

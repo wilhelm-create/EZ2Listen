@@ -45,7 +45,7 @@ export function ThemeToggle(): React.ReactElement {
       aria-label={isDark ? dict.common.switchToLight : dict.common.switchToDark}
       title={isDark ? dict.common.switchToLight : dict.common.switchToDark}
       aria-pressed={isDark}
-      className="apple-glass-pill inline-flex shrink-0 items-center justify-center rounded-full p-2 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+      className="apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full p-2 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 sm:min-h-[40px] sm:min-w-[40px] dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
     >
       {isDark ? (
         <Sun className="h-4 w-4 text-sky-400" />

@@ -30,17 +30,16 @@ import {
   parseWorldMapDeepLink,
 } from '@ez2listen/core';
 import {
-  AlarmClock,
+  ChevronDown,
+  ChevronUp,
   Clock,
   CloudSun,
-  Command,
-  Compass,
   Gift,
   Globe,
   Heart,
   Layers,
+  LayoutGrid,
   Maximize2,
-  Moon,
   Pause,
   PictureInPicture2,
   Pin,
@@ -58,11 +57,11 @@ import {
   Sliders,
   Smartphone,
   Sparkles,
-  SunMoon,
   Timer,
   User,
   Volume2,
   VolumeX,
+  Waves,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -86,6 +85,7 @@ import { getCategoryById, type CategoryId } from '../lib/categories';
 import { useI18n } from '../lib/i18n/context';
 import { getStationDisplayName } from '../lib/i18n/display';
 import { formatTemplate } from '../lib/i18n/locales';
+import { getShellUiCopy } from '../lib/i18n/shell-ui-copy';
 import type { BuiltinEqPresetId } from '../lib/i18n/types';
 import {
   detectCountryFromBrowserSignals,
@@ -106,7 +106,6 @@ import { MixBuilderModal } from './MixBuilderModal';
 import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
 import { CosmicGameLaunchButton, isCosmicGameDeepLink } from './cosmic-runner/CosmicGameLaunchButton';
 import { ListeningPassportModal } from './ListeningPassportModal';
-import { PassportBadgeShield } from './PassportBadgeShield';
 import { WorldLocalRadioSection } from './WorldLocalRadioSection';
 import { PomodoroTimerModal } from './PomodoroTimerModal';
 import { WakeUpAlarmModal, WakeUpAlarmRingingBanner } from './WakeUpAlarmModal';
@@ -118,8 +117,6 @@ import { CircadianScheduleModal } from './CircadianScheduleModal';
 import { WorldRadioMapModal, getWorldMapCopy } from './WorldRadioMapModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { BrandLogo } from './BrandLogo';
-import { ThemeToggle } from './ThemeToggle';
-import { LanguageSwitcher } from './LanguageSwitcher';
 import { WebCommandPalette } from './WebCommandPalette';
 import {
   getCommandPaletteCopy,
@@ -135,6 +132,7 @@ import {
   sampleArtworkDominantColor,
   type AdaptiveGlassCssVars,
 } from '../lib/adaptive-glass-tint';
+import { ShellToolsSheet } from './ShellToolsSheet';
 
 export interface WebPlayerShellProps {
   initialStations: Station[];
@@ -208,11 +206,7 @@ function presetToCategory(preset: ExtendedWelcomePreset | null | undefined): Cat
   }
 }
 
-function SleepTimerCountdownBadge({
-  sleepEndsAtMs,
-}: {
-  sleepEndsAtMs: number | null;
-}): React.ReactElement | null {
+function useSleepCountdown(sleepEndsAtMs: number | null): string | null {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -224,10 +218,18 @@ function SleepTimerCountdownBadge({
     return () => window.clearInterval(tick);
   }, [sleepEndsAtMs]);
 
-  const sleepCountdown = useMemo(
+  return useMemo(
     () => formatRemainingSleep(sleepEndsAtMs, nowMs),
     [sleepEndsAtMs, nowMs],
   );
+}
+
+function SleepTimerCountdownBadge({
+  sleepEndsAtMs,
+}: {
+  sleepEndsAtMs: number | null;
+}): React.ReactElement | null {
+  const sleepCountdown = useSleepCountdown(sleepEndsAtMs);
 
   if (!sleepCountdown) return null;
   return (
@@ -237,6 +239,33 @@ function SleepTimerCountdownBadge({
     >
       {sleepCountdown}
     </span>
+  );
+}
+
+function SleepTimerDockChip({
+  sleepEndsAtMs,
+  ariaLabel,
+  onClick,
+}: {
+  sleepEndsAtMs: number | null;
+  ariaLabel: string;
+  onClick: () => void;
+}): React.ReactElement | null {
+  const sleepCountdown = useSleepCountdown(sleepEndsAtMs);
+
+  if (!sleepCountdown) return null;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel}
+      title={ariaLabel}
+      data-testid="dock-sleep-timer-chip"
+      className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full border border-[#3b6df6]/30 bg-[#3b6df6]/12 px-2.5 py-1 text-xs font-semibold text-[#3b6df6] transition hover:bg-[#3b6df6]/20 md:min-h-[40px] dark:border-sky-400/35 dark:bg-sky-400/15 dark:text-sky-300"
+    >
+      <Clock className="h-3.5 w-3.5 shrink-0" />
+      <span className="font-mono font-bold">{sleepCountdown}</span>
+    </button>
   );
 }
 
@@ -270,7 +299,7 @@ function OfflineProgressBar({
         )}
         onChange={(event) => onSeek(Number(event.target.value))}
         aria-label={seekAria}
-        className="h-1.5 flex-1 cursor-pointer accent-[#3b6df6]"
+        className="h-6 flex-1 cursor-pointer accent-[#3b6df6]"
       />
       <span className="w-10 font-mono text-[11px] text-slate-500 dark:text-slate-400">
         {formatOfflineDuration(offlineDurationSec)}
@@ -713,7 +742,12 @@ export function WebPlayerShell({
       openCosmicGame();
     }
   }, [openCosmicGame]);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [dockExpanded, setDockExpanded] = useState(false);
+  const toolsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [isOffline, setIsOffline] = useState(false);
+  const shellCopy = getShellUiCopy(locale);
+  const dockPanelId = 'ez-dock-expanded-panel';
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [pipActive, setPipActive] = useState(false);
   const [pipNotice, setPipNotice] = useState<string | null>(null);
@@ -1458,6 +1492,14 @@ export function WebPlayerShell({
   const activeOfflineTrack = activeOfflinePack
     ? activeOfflinePack.tracks[activeOfflineTrackIndex] ?? null
     : null;
+  const hasActiveToolsRoutine =
+    sleepEndsAtMs !== null ||
+    sleepTimerMinutes !== null ||
+    pomodoroIsActive ||
+    wakeAlarm.enabled ||
+    alarmSnoozedUntilMs !== null ||
+    alarmRinging ||
+    circadianEnabled;
 
   // Sync dark theme class for Adaptive Glass Tint & Document PiP window
   useEffect(() => {
@@ -1697,286 +1739,57 @@ export function WebPlayerShell({
   return (
     <div
       style={adaptiveGlassVars as unknown as React.CSSProperties}
-      className="ez-pastel-canvas ez-adaptive-shell flex min-h-screen flex-col pb-32 text-slate-900 dark:text-slate-100"
+      className="ez-pastel-canvas ez-adaptive-shell flex min-h-screen flex-col overflow-x-clip pb-[calc(7rem+env(safe-area-inset-bottom,0px))] text-slate-900 dark:text-slate-100"
     >
       {/* Minimalist Frosted Apple Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-white/70 bg-white/65 backdrop-blur-2xl dark:border-white/10 dark:bg-[#0d1426]/75">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-6 sm:py-3">
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedCategoryId(null);
-                setSearchQuery('');
-              }}
-              className="flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
-            >
-              <BrandLogo
-                size="md"
-                showWordmark
-                wordmarkClassName="text-base font-bold tracking-tight text-slate-900 dark:text-white"
-              />
-            </button>
+      <header className="ez-safe-top sticky top-0 z-30 border-b border-white/70 bg-white/65 backdrop-blur-2xl dark:border-white/10 dark:bg-[#0d1426]/75">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategoryId(null);
+              setSearchQuery('');
+            }}
+            className="order-1 flex min-h-11 shrink-0 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6] sm:min-h-10"
+          >
+            <BrandLogo
+              size="md"
+              showWordmark
+              wordmarkClassName="text-base font-bold tracking-tight text-slate-900 dark:text-white"
+            />
+          </button>
+
+          <div className="relative order-3 w-full sm:order-2 sm:min-w-0 sm:max-w-md sm:flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder={dict.player.searchPlaceholder}
+              aria-label={dict.player.searchAria}
+              className="apple-glass-pill h-10 w-full rounded-full pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400 sm:text-sm"
+            />
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-            <div className="relative order-last w-full sm:order-none sm:w-56 md:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder={dict.player.searchPlaceholder}
-                aria-label={dict.player.searchAria}
-                className="apple-glass-pill w-full rounded-full py-1.5 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400 sm:text-sm"
-              />
-            </div>
-
-            {/* Sleep Timer — visible on Mobile & Desktop */}
-            <div className="apple-glass-pill flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200">
-              <Clock className="h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400" />
-              <select
-                aria-label={dict.player.sleepTimerAria}
-                value={sleepTimerMinutes ?? ''}
-                onChange={(event) => {
-                  const raw = event.target.value;
-                  setSleepTimer(raw ? Number(raw) : null);
-                }}
-                className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none dark:text-slate-100"
+          <div className="order-2 flex shrink-0 items-center gap-1.5 sm:order-3 sm:gap-2">
+            {!isStandalone ? (
+              <button
+                type="button"
+                onClick={() => setInstallModalOpen(true)}
+                aria-label={dict.player.installApp}
+                title={dict.player.installApp}
+                className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-slate-900 px-0 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 sm:h-10 sm:w-auto sm:px-3.5 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
               >
-                {SLEEP_TIMER_DURATIONS.map((minutes) => {
-                  const label =
-                    minutes === null
-                      ? dict.player.sleepOff
-                      : formatTemplate(dict.player.sleepMinutesTemplate, { minutes });
-                  return (
-                    <option
-                      key={minutes ?? 'off'}
-                      value={minutes ?? ''}
-                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                    >
-                      {label}
-                    </option>
-                  );
-                })}
-              </select>
-              <SleepTimerCountdownBadge sleepEndsAtMs={sleepEndsAtMs} />
-            </div>
-
-            <LanguageSwitcher pagePath="" />
-            <ThemeToggle />
-
-            <button
-              type="button"
-              onClick={() => setCommandPaletteOpen(true)}
-              aria-label={commandPaletteCopy.triggerAria}
-              title={commandPaletteCopy.triggerAria}
-              data-testid="open-command-palette-button"
-              className="apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
-            >
-              <Command className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span className="hidden sm:inline">{commandPaletteCopy.triggerLabel}</span>
-              <kbd className="hidden rounded bg-slate-900/8 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300 md:inline">
-                Ctrl+K
-              </kbd>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                void handleToggleDocumentPip();
-              }}
-              aria-label={commandPaletteCopy.pipTriggerAria}
-              title={commandPaletteCopy.pipTriggerAria}
-              aria-pressed={pipActive}
-              data-testid="open-pip-button"
-              className={`apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                pipActive
-                  ? 'border-[#3b6df6]/40 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
-                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
-              }`}
-            >
-              <PictureInPicture2 className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span className="hidden sm:inline">
-                {pipActive ? commandPaletteCopy.pipActiveLabel : commandPaletteCopy.pipTriggerLabel}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMixModalOpen(true)}
-              aria-label={isRo ? 'Deschide mixerul multi-strat' : 'Open soundscape mixer'}
-              className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
-            >
-              <Layers className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span className="hidden sm:inline">{isRo ? 'Mixer' : 'Mix'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setEqDrawerOpen(true)}
-              aria-label={dict.player.openEqualizerAria}
-              className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full p-2 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
-            >
-              <Sliders className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setTravelDrawerOpen(true)}
-              aria-label={offlineCopy.headerButtonAria}
-              className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
-            >
-              <Plane className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span className="hidden sm:inline">{offlineCopy.headerButtonLabel}</span>
-              <span className="rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 text-[11px] font-bold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
-                {downloadedPacks.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPomodoroPanelOpen(true)}
-              aria-label={
-                pomodoroIsActive ? dict.pomodoro.activePillAria : dict.pomodoro.triggerAria
-              }
-              title={pomodoroIsActive ? dict.pomodoro.activePillAria : dict.pomodoro.triggerAria}
-              data-testid="open-pomodoro-button"
-              className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                pomodoroIsActive
-                  ? 'border-[#3b6df6]/40 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
-                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
-              }`}
-            >
-              <Timer className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span className="hidden sm:inline">{dict.pomodoro.triggerLabel}</span>
-              {pomodoroIsActive ? (
-                <span className="rounded-full bg-[#3b6df6] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white dark:bg-sky-500 dark:text-slate-950">
-                  <PomodoroCountdownText />
-                </span>
-              ) : null}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAlarmModalOpen(true)}
-              aria-label={
-                wakeAlarm.enabled || alarmSnoozedUntilMs !== null
-                  ? formatTemplate(dict.alarm.activePillAria, { time: wakeAlarm.timeHHMM })
-                  : dict.alarm.triggerAria
-              }
-              title={
-                wakeAlarm.enabled || alarmSnoozedUntilMs !== null
-                  ? formatTemplate(dict.alarm.activePillAria, { time: wakeAlarm.timeHHMM })
-                  : dict.alarm.triggerAria
-              }
-              data-testid="open-alarm-button"
-              className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                wakeAlarm.enabled || alarmSnoozedUntilMs !== null || alarmRinging
-                  ? 'border-[#3b6df6]/40 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
-                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
-              }`}
-            >
-              <AlarmClock className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span className="hidden sm:inline">{dict.alarm.triggerLabel}</span>
-              {wakeAlarm.enabled || alarmSnoozedUntilMs !== null ? (
-                <span className="rounded-full bg-[#3b6df6] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white dark:bg-sky-500 dark:text-slate-950">
-                  {wakeAlarm.timeHHMM}
-                </span>
-              ) : null}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCircadianModalOpen(true)}
-              aria-label={
-                circadianEnabled && activeCircadianSlotLabel
-                  ? formatTemplate(dict.circadian.activePillAria, {
-                      slot: activeCircadianSlotLabel,
-                    })
-                  : dict.circadian.triggerAria
-              }
-              title={
-                circadianEnabled && activeCircadianSlotLabel
-                  ? formatTemplate(dict.circadian.activePillAria, {
-                      slot: activeCircadianSlotLabel,
-                    })
-                  : dict.circadian.triggerAria
-              }
-              data-testid="open-circadian-button"
-              className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                circadianEnabled
-                  ? 'border-[#3b6df6]/40 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
-                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
-              }`}
-            >
-              <SunMoon className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span className="hidden sm:inline">{dict.circadian.triggerLabel}</span>
-              {circadianEnabled && activeCircadianSlotLabel ? (
-                <span
-                  data-testid="circadian-active-pill-badge"
-                  className="rounded-full bg-[#3b6df6] px-1.5 py-0.5 text-[11px] font-bold text-white dark:bg-sky-500 dark:text-slate-950"
-                >
-                  {activeCircadianSlotLabel}
-                </span>
-              ) : null}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setWorldMapOpen(true)}
-              aria-label={getWorldMapCopy(locale).title}
-              title={getWorldMapCopy(locale).title}
-              data-testid="open-world-map-button"
-              className="apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
-            >
-              <Globe className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span className="hidden sm:inline">{getWorldMapCopy(locale).title}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setBedsideOpen(true)}
-              aria-label={dict.bedside.triggerAria}
-              title={dict.bedside.triggerAria}
-              data-testid="open-bedside-button"
-              className="apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
-            >
-              <Moon className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span className="hidden sm:inline">{dict.bedside.triggerLabel}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPassportModalOpen(true)}
-              aria-label={dict.passportModal.triggerAria}
-              title={`${dict.passportModal.triggerAria} · ${activeHeaderShieldTitle}`}
-              data-testid="open-passport-button"
-              className="apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
-            >
-              <PassportBadgeShield badgeId={activeHeaderShieldId} size="sm" />
-              <span className="hidden sm:inline">{activeHeaderShieldTitle}</span>
-              <span className="hidden rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 text-[10px] font-bold text-[#2563eb] dark:bg-sky-400/15 dark:text-sky-300 md:inline">
-                Lv.{passportCompetitionProfile.level.level}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setRecentDrawerOpen(true)}
-              aria-label={dict.likedDrawer.tabRecent}
-              data-testid="open-recently-played-button"
-              className="apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
-            >
-              <Clock className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span>{recentlyPlayed.length}</span>
-            </button>
+                <Smartphone className="h-4 w-4 shrink-0" />
+                <span className="hidden sm:inline">{dict.player.installApp}</span>
+              </button>
+            ) : null}
 
             <button
               type="button"
               onClick={() => setLikedDrawerOpen(true)}
               aria-label={dict.player.openLikedSongsAria}
-              className="apple-glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+              className="apple-glass-pill inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 sm:h-10 sm:min-w-10 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
             >
               <Heart className="h-4 w-4 text-rose-500" />
               <span>{likedSongs.length}</span>
@@ -1995,7 +1808,7 @@ export function WebPlayerShell({
                   ? formatTemplate(dict.player.accountSignedInTitle, { email: syncUser.email })
                   : dict.player.signInAndSync
               }
-              className="apple-glass-pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+              className="apple-glass-pill inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 sm:h-10 sm:min-w-10 sm:px-3 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
             >
               {syncUser ? (
                 <>
@@ -2021,34 +1834,51 @@ export function WebPlayerShell({
                 </>
               ) : (
                 <>
-                  <User className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
+                  <User className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
                   <span className="hidden sm:inline">{dict.player.signInShort}</span>
                 </>
               )}
             </button>
 
-            {!isStandalone ? (
-              <button
-                type="button"
-                onClick={() => setInstallModalOpen(true)}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-              >
-                <Smartphone className="h-3.5 w-3.5" />
-                <span>{dict.player.installApp}</span>
-              </button>
-            ) : null}
+            <button
+              ref={toolsTriggerRef}
+              type="button"
+              onClick={() => setToolsOpen((prev) => !prev)}
+              aria-label={shellCopy.toolsButtonAria}
+              title={shellCopy.toolsButtonAria}
+              aria-haspopup="dialog"
+              aria-expanded={toolsOpen}
+              data-testid="open-tools-button"
+              className={`apple-glass-pill inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs font-semibold transition sm:h-10 sm:min-w-10 lg:px-3 ${
+                toolsOpen
+                  ? 'border-[#3b6df6]/40 bg-[#3b6df6]/12 text-[#3b6df6] dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
+              }`}
+            >
+              <span className="relative inline-flex shrink-0">
+                <LayoutGrid className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+                {hasActiveToolsRoutine ? (
+                  <span
+                    aria-hidden="true"
+                    data-testid="tools-active-dot"
+                    className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-[#3b6df6] ring-2 ring-white dark:bg-sky-400 dark:ring-[#0d1426]"
+                  />
+                ) : null}
+              </span>
+              <span className="hidden lg:inline">{shellCopy.toolsButtonLabel}</span>
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-7 sm:px-6">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 sm:px-6 sm:py-7">
         {/* Refined 1-Line Apple Radio Header */}
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-3 px-1">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3 px-1 sm:mb-6">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
               {dict.player.radioHeading}
             </h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
               {dict.player.radioSubtitle}
             </p>
           </div>
@@ -2077,7 +1907,7 @@ export function WebPlayerShell({
           <section
             aria-label={dict.teleport.regionAria}
             data-testid="teleport-controls"
-            className="mb-6 flex flex-wrap items-center gap-2 px-1"
+            className="mb-4 flex flex-nowrap items-center gap-2 px-1 sm:mb-6"
           >
             <button
               type="button"
@@ -2094,7 +1924,7 @@ export function WebPlayerShell({
               <span>{dict.teleport.buttonLabel}</span>
             </button>
 
-            <div className="apple-glass-pill inline-flex min-h-[44px] min-w-0 items-center gap-1.5 rounded-full px-3 py-1.5">
+            <div className="apple-glass-pill inline-flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 rounded-full px-3 py-1.5 sm:flex-none">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400" />
               <select
                 data-testid="teleport-mood-select"
@@ -2103,7 +1933,7 @@ export function WebPlayerShell({
                 onChange={(event) => {
                   setTeleportMood(event.target.value as TeleportMood);
                 }}
-                className="min-w-0 cursor-pointer bg-transparent pr-1 text-xs font-semibold text-slate-800 focus:outline-none dark:text-slate-100"
+                className="w-full min-w-0 cursor-pointer bg-transparent pr-1 text-xs font-semibold text-slate-800 focus:outline-none dark:text-slate-100"
               >
                 {TELEPORT_MOODS.map((moodId) => (
                   <option
@@ -2132,14 +1962,14 @@ export function WebPlayerShell({
                   : dict.teleport.tunerSoundOffAria
               }
               onClick={() => setTeleportTunerSoundEnabled(!teleportTunerSoundEnabled)}
-              className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition motion-reduce:transition-none ${
+              className={`apple-glass-pill inline-flex h-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-0 py-1.5 text-xs font-medium transition motion-reduce:transition-none sm:w-auto sm:px-3 ${
                 teleportTunerSoundEnabled
                   ? 'border-[#3b6df6]/35 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
                   : 'text-slate-500 opacity-80 hover:bg-white hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-200'
               }`}
             >
               <Radio className="h-3.5 w-3.5 shrink-0" />
-              <span>{dict.teleport.tunerSoundLabel}</span>
+              <span className="hidden sm:inline">{dict.teleport.tunerSoundLabel}</span>
             </button>
           </section>
         ) : null}
@@ -2404,12 +2234,21 @@ export function WebPlayerShell({
       {/* Floating Apple Liquid-Glass Capsule Player Dock */}
       <footer
         aria-label={dict.player.dockAria}
-        className="pointer-events-none fixed inset-x-3 bottom-4 z-40 sm:inset-x-6"
+        className="pointer-events-none fixed inset-x-2 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-40 sm:inset-x-6"
       >
         {activeOfflinePackId ? (
-          <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-3xl flex-col gap-2 rounded-3xl px-4 py-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-4xl flex-col gap-2 rounded-3xl px-3 py-2 sm:px-4 sm:py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 md:flex-nowrap md:gap-2">
+              <button
+                type="button"
+                onClick={() => setDockExpanded((prev) => !prev)}
+                aria-expanded={dockExpanded}
+                aria-controls={dockPanelId}
+                aria-label={
+                  dockExpanded ? shellCopy.hidePlayerControlsAria : shellCopy.showPlayerControlsAria
+                }
+                className="order-1 flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6] sm:gap-3"
+              >
                 <div
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
                   style={{ background: 'linear-gradient(135deg, #3B82F6, #6366F1)' }}
@@ -2425,7 +2264,7 @@ export function WebPlayerShell({
                   )}
                 </div>
 
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                       {activeOfflineTrack?.title ?? activeOfflinePack?.title ?? ''}
@@ -2440,32 +2279,16 @@ export function WebPlayerShell({
                       : activeOfflinePack?.subtitle ?? ''}
                   </p>
                 </div>
-              </div>
+              </button>
 
-              <div className="flex items-center gap-1 sm:gap-1.5">
-                <button
-                  type="button"
-                  onClick={toggleOfflineShuffle}
-                  aria-label={
-                    offlineShuffle ? offlineCopy.shuffleOnAria : offlineCopy.shuffleOffAria
-                  }
-                  aria-pressed={offlineShuffle}
-                  className={`rounded-full p-2 transition ${
-                    offlineShuffle
-                      ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
-                      : 'text-slate-500 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
-                  }`}
-                >
-                  <Shuffle className="h-4 w-4" />
-                </button>
-
+              <div className="order-2 flex shrink-0 items-center gap-0.5 sm:gap-1">
                 <button
                   type="button"
                   onClick={() => {
                     void playAdjacentOfflineTrack(-1);
                   }}
                   aria-label={offlineCopy.prevTrackAria}
-                  className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 md:h-10 md:w-10 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
                 >
                   <SkipBack className="h-4 w-4" />
                 </button>
@@ -2476,7 +2299,7 @@ export function WebPlayerShell({
                     void togglePlayPause();
                   }}
                   aria-label={isPlaying ? dict.common.pause : dict.common.play}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#3b6df6] text-white shadow-sm transition hover:bg-[#2b5ce6]"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#3b6df6] text-white shadow-sm transition hover:bg-[#2b5ce6] md:h-11 md:w-11"
                 >
                   {isPlaying ? (
                     <Pause className="h-4.5 w-4.5" />
@@ -2491,9 +2314,53 @@ export function WebPlayerShell({
                     void playAdjacentOfflineTrack(1);
                   }}
                   aria-label={offlineCopy.nextTrackAria}
-                  className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 md:h-10 md:w-10 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
                 >
                   <SkipForward className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDockExpanded((prev) => !prev)}
+                  aria-expanded={dockExpanded}
+                  aria-controls={dockPanelId}
+                  aria-label={
+                    dockExpanded ? shellCopy.collapseControlsAria : shellCopy.expandControlsAria
+                  }
+                  title={
+                    dockExpanded ? shellCopy.collapseControlsAria : shellCopy.expandControlsAria
+                  }
+                  data-testid="dock-expand-toggle"
+                  className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 md:hidden dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                >
+                  {dockExpanded ? (
+                    <ChevronDown className="h-4 w-4" />
+                  ) : (
+                    <ChevronUp className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+
+              <div
+                id={dockPanelId}
+                className={`${
+                  dockExpanded ? 'flex' : 'hidden'
+                } order-last w-full flex-wrap items-center justify-between gap-1.5 border-t border-slate-900/8 pt-2 md:order-3 md:flex md:w-auto md:flex-nowrap md:border-t-0 md:pt-0 dark:border-white/10`}
+              >
+                <button
+                  type="button"
+                  onClick={toggleOfflineShuffle}
+                  aria-label={
+                    offlineShuffle ? offlineCopy.shuffleOnAria : offlineCopy.shuffleOffAria
+                  }
+                  aria-pressed={offlineShuffle}
+                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition md:h-10 md:w-10 ${
+                    offlineShuffle
+                      ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
+                      : 'text-slate-500 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                  }`}
+                >
+                  <Shuffle className="h-4 w-4" />
                 </button>
 
                 <button
@@ -2506,7 +2373,7 @@ export function WebPlayerShell({
                         ? offlineCopy.repeatAllAria
                         : offlineCopy.repeatOffAria
                   }
-                  className={`rounded-full p-2 transition ${
+                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition md:h-10 md:w-10 ${
                     offlineRepeatMode !== 'off'
                       ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
                       : 'text-slate-500 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
@@ -2523,7 +2390,7 @@ export function WebPlayerShell({
                   type="button"
                   onClick={() => setEqDrawerOpen(true)}
                   aria-label={offlineCopy.openEqAria}
-                  className="hidden rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400 sm:inline-flex"
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] md:h-10 md:w-10 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400"
                 >
                   <Sliders className="h-4 w-4" />
                 </button>
@@ -2534,7 +2401,7 @@ export function WebPlayerShell({
                   aria-label={dict.player.openVisualizerAria}
                   title={dict.player.openVisualizerAria}
                   data-testid="open-visualizer-button"
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#3b6df6] ${
+                  className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#3b6df6] md:min-h-[40px] md:min-w-[40px] ${
                     isPlaying
                       ? 'bg-gradient-to-r from-[#3b6df6] via-violet-500 to-fuchsia-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.45)] hover:brightness-110'
                       : 'border border-[#3b6df6]/25 bg-gradient-to-r from-[#3b6df6]/10 via-violet-500/10 to-fuchsia-500/10 text-[#3b6df6] hover:from-[#3b6df6]/20 hover:via-violet-500/20 hover:to-fuchsia-500/20 dark:border-violet-400/30 dark:text-sky-300'
@@ -2547,12 +2414,12 @@ export function WebPlayerShell({
 
                 <CosmicGameLaunchButton onClick={openCosmicGame} />
 
-                <div className="hidden items-center gap-1.5 pl-1 md:flex">
+                <div className="flex min-w-[130px] flex-1 items-center gap-1.5 pl-0.5 md:min-w-0 md:flex-none md:pl-1">
                   <button
                     type="button"
                     onClick={toggleMute}
                     aria-label={muted ? dict.common.unmute : dict.common.mute}
-                    className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 md:h-10 md:w-10 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
                   >
                     {muted || volume === 0 ? (
                       <VolumeX className="h-4 w-4" />
@@ -2568,7 +2435,7 @@ export function WebPlayerShell({
                     value={muted ? 0 : volume}
                     onChange={(event) => setVolume(Number(event.target.value))}
                     aria-label={dict.player.volumeAria}
-                    className="h-1.5 w-20 cursor-pointer accent-[#3b6df6]"
+                    className="h-2 w-full cursor-pointer accent-[#3b6df6] md:h-1.5 md:w-20"
                   />
                 </div>
               </div>
@@ -2577,7 +2444,7 @@ export function WebPlayerShell({
             <OfflineProgressBar seekAria={offlineCopy.seekAria} onSeek={seekOfflineTrack} />
           </div>
         ) : (
-          <div className="pointer-events-auto mx-auto flex max-w-3xl flex-col gap-2">
+          <div className="pointer-events-auto mx-auto flex max-w-4xl flex-col gap-2">
             {streamErrorPrompt ? (
               <div
                 role="status"
@@ -2601,14 +2468,14 @@ export function WebPlayerShell({
                         dismissStreamErrorPrompt();
                       }
                     }}
-                    className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500"
+                    className="inline-flex min-h-9 items-center rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500"
                   >
                     {dict.feedback.markBrokenAction}
                   </button>
                   <button
                     type="button"
                     onClick={dismissStreamErrorPrompt}
-                    className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-900/5 dark:text-slate-300 dark:hover:bg-white/10"
+                    className="inline-flex min-h-9 items-center rounded-lg px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-900/5 dark:text-slate-300 dark:hover:bg-white/10"
                   >
                     {dict.feedback.dismiss}
                   </button>
@@ -2632,7 +2499,7 @@ export function WebPlayerShell({
                     onClick={() => {
                       void undoReportStationBroken(brokenUndoToast.stationId);
                     }}
-                    className="rounded-lg bg-[#3b6df6] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#2b5ce6]"
+                    className="inline-flex min-h-9 items-center rounded-lg bg-[#3b6df6] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#2b5ce6]"
                   >
                     {dict.feedback.undo}
                   </button>
@@ -2640,7 +2507,7 @@ export function WebPlayerShell({
                     type="button"
                     onClick={dismissBrokenUndoToast}
                     aria-label={dict.feedback.dismiss}
-                    className="rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                    className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -2658,351 +2525,462 @@ export function WebPlayerShell({
                   type="button"
                   onClick={dismissFeedbackErrorToast}
                   aria-label={dict.feedback.dismiss}
-                  className="rounded-lg p-1 text-rose-500 hover:text-rose-700"
+                  className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg p-1 text-rose-500 hover:text-rose-700"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             ) : null}
 
-          <div className="apple-glass-dock flex flex-col gap-2 rounded-3xl px-4 py-2.5">
-            {activeStation ? (
-              <div className="flex items-center justify-between border-b border-slate-900/5 pb-1.5 dark:border-white/5">
-                <StationFeedbackBar
-                  station={activeStation}
-                  summary={stationFeedback[activeStation.id]}
-                  onVote={(id, vote, reason) => {
-                    void voteStation(id, vote, reason);
-                  }}
-                  onReportBroken={(station, reason) => {
-                    void reportStationBroken(station, reason);
-                  }}
-                  compact
-                />
-              </div>
-            ) : null}
-            <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <div
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
-                style={{
-                  background: activeStation
-                    ? `linear-gradient(135deg, ${activeStation.accentPrimary ?? '#60A5FA'}, ${activeStation.accentSecondary ?? '#818CF8'})`
-                    : 'linear-gradient(135deg, #93C5FD, #A5B4FC)',
-                }}
-              >
-                {nowPlaying?.artworkUrl ? (
-                  <img
-                    src={nowPlaying.artworkUrl}
-                    alt={nowPlaying.title}
-                    className="h-11 w-11 rounded-2xl object-cover"
-                  />
-                ) : (
-                  <Radio className="h-5 w-5" />
-                )}
-              </div>
-
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                  {nowPlaying?.title ?? activeStationDisplayName ?? dict.player.chooseCategoryPrompt}
-                </p>
-                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                  {nowPlaying?.artist
-                    ? `${nowPlaying.artist} · ${activeStationDisplayName ?? ''}`
-                    : activeStation
-                      ? isBuffering
-                        ? dict.player.connecting
-                        : activeStation.brandName ?? activeStation.providerId
-                      : dict.player.dockIdleSubtitle}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                disabled={!activeStation}
-                onClick={() => {
-                  void togglePlayPause();
-                }}
-                aria-label={isPlaying ? dict.common.pause : dict.common.play}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#3b6df6] text-white shadow-sm transition hover:bg-[#2b5ce6] disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {isPlaying ? <Pause className="h-4.5 w-4.5" /> : <Play className="h-4.5 w-4.5 translate-x-0.5 fill-current" />}
-              </button>
-
-              <button
-                type="button"
-                disabled={!activeStation}
-                onClick={() => {
-                  void playAdjacentStation(1);
-                }}
-                aria-label={dict.player.nextStation}
-                title={dict.player.nextStation}
-                className="rounded-full p-2 text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-              >
-                <SkipForward className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                disabled={!activeStation}
-                onClick={() => {
-                  if (activeStation) togglePinStation(activeStation);
-                }}
-                aria-label={
-                  isActiveStationPinned
-                    ? dict.player.removeStationFromFavorites
-                    : dict.player.saveStationToFavorites
-                }
-                title={
-                  isActiveStationPinned
-                    ? dict.player.removeStationFromFavorites
-                    : dict.player.saveStationToFavorites
-                }
-                className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                  isActiveStationPinned
-                    ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
-                    : 'text-slate-500 hover:bg-slate-900/5 hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400'
-                }`}
-              >
-                <Pin className={`h-4 w-4 ${isActiveStationPinned ? 'fill-current' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                disabled={!activeStation}
-                onClick={() => toggleLikeSong()}
-                aria-label={dict.player.likeCurrentTrack}
-                className={`rounded-full p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                  isCurrentTrackLiked
-                    ? 'bg-rose-500/12 text-rose-500'
-                    : 'text-slate-500 hover:bg-slate-900/5 hover:text-rose-500 dark:text-slate-300 dark:hover:bg-white/10'
-                }`}
-              >
-                <Heart className={`h-4 w-4 ${isCurrentTrackLiked ? 'fill-current' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                disabled={!activeStation}
-                onClick={() => setShareModalOpen(true)}
-                aria-label={dict.player.shareCurrentTrack}
-                className="rounded-full p-2 text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400"
-              >
-                <Share2 className="h-4 w-4" />
-              </button>
-
-              {pomodoroIsActive ? (
+            <div className="apple-glass-dock flex flex-col gap-2 rounded-3xl px-3 py-2 sm:px-4 sm:py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 md:flex-nowrap md:gap-2">
                 <button
                   type="button"
-                  onClick={() => setPomodoroPanelOpen(true)}
-                  aria-label={dict.pomodoro.activePillAria}
-                  title={dict.pomodoro.activePillAria}
-                  data-testid="pomodoro-countdown-pill"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#3b6df6]/30 bg-[#3b6df6]/12 px-3 py-1.5 text-xs font-semibold text-[#3b6df6] transition hover:bg-[#3b6df6]/20 dark:border-sky-400/35 dark:bg-sky-400/15 dark:text-sky-300"
+                  onClick={() => setDockExpanded((prev) => !prev)}
+                  aria-expanded={dockExpanded}
+                  aria-controls={dockPanelId}
+                  aria-label={
+                    dockExpanded ? shellCopy.hidePlayerControlsAria : shellCopy.showPlayerControlsAria
+                  }
+                  className="order-1 flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6] sm:gap-3"
                 >
-                  <Timer className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden sm:inline">
-                    {pomodoroPhase === 'focus'
-                      ? dict.pomodoro.phaseFocus
-                      : pomodoroPhase === 'short_break'
-                        ? dict.pomodoro.phaseShortBreak
-                        : dict.pomodoro.phaseLongBreak}
-                  </span>
-                  <span className="font-mono text-xs font-bold">
-                    <PomodoroCountdownText />
-                  </span>
+                  <div
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm"
+                    style={{
+                      background: activeStation
+                        ? `linear-gradient(135deg, ${activeStation.accentPrimary ?? '#60A5FA'}, ${activeStation.accentSecondary ?? '#818CF8'})`
+                        : 'linear-gradient(135deg, #93C5FD, #A5B4FC)',
+                    }}
+                  >
+                    {nowPlaying?.artworkUrl ? (
+                      <img
+                        src={nowPlaying.artworkUrl}
+                        alt={nowPlaying.title}
+                        className="h-11 w-11 rounded-2xl object-cover"
+                      />
+                    ) : (
+                      <Radio className="h-5 w-5" />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                      {nowPlaying?.title ?? activeStationDisplayName ?? dict.player.chooseCategoryPrompt}
+                    </p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      {nowPlaying?.artist
+                        ? `${nowPlaying.artist} · ${activeStationDisplayName ?? ''}`
+                        : activeStation
+                          ? isBuffering
+                            ? dict.player.connecting
+                            : activeStation.brandName ?? activeStation.providerId
+                          : dict.player.dockIdleSubtitle}
+                    </p>
+                  </div>
                 </button>
-              ) : null}
 
-              <button
-                type="button"
-                onClick={() => setVisualizerOpen(true)}
-                aria-label={dict.player.openVisualizerAria}
-                title={dict.player.openVisualizerAria}
-                data-testid="open-visualizer-button"
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#3b6df6] ${
-                  isPlaying
-                    ? 'bg-gradient-to-r from-[#3b6df6] via-violet-500 to-fuchsia-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.45)] hover:brightness-110'
-                    : 'border border-[#3b6df6]/25 bg-gradient-to-r from-[#3b6df6]/10 via-violet-500/10 to-fuchsia-500/10 text-[#3b6df6] hover:from-[#3b6df6]/20 hover:via-violet-500/20 hover:to-fuchsia-500/20 dark:border-violet-400/30 dark:text-sky-300'
-                }`}
-              >
-                <Sparkles className={`h-3.5 w-3.5 shrink-0 ${isPlaying ? 'animate-pulse' : ''}`} />
-                <span className="hidden sm:inline">{dict.player.openVisualizerLabel}</span>
-                {isPlaying ? (
-                  <span aria-hidden="true" className="hidden items-end gap-0.5 sm:inline-flex h-3">
-                    <span className="ez-eq-bar h-full w-0.5 rounded-full bg-white/90" />
-                    <span className="ez-eq-bar ez-eq-bar-2 h-full w-0.5 rounded-full bg-white/90" />
-                    <span className="ez-eq-bar ez-eq-bar-3 h-full w-0.5 rounded-full bg-white/90" />
-                  </span>
-                ) : (
-                  <Maximize2 className="hidden h-3 w-3 opacity-80 sm:inline" />
-                )}
-              </button>
-
-              <CosmicGameLaunchButton onClick={openCosmicGame} />
-
-              <div className="hidden items-center gap-1.5 pl-1 md:flex">
-                <button
-                  type="button"
-                  onClick={toggleMute}
-                  aria-label={muted ? dict.common.unmute : dict.common.mute}
-                  className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
-                >
-                  {muted || volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={muted ? 0 : volume}
-                  onChange={(event) => setVolume(Number(event.target.value))}
-                  aria-label={dict.player.volumeAria}
-                  className="h-1.5 w-20 cursor-pointer accent-[#3b6df6]"
-                />
-              </div>
-            </div>
-            </div>
-
-            {/* Compact Radio + Ambience Overlay Quick Pills */}
-            {activeStation && activeStation.providerId !== 'soundscape' ? (
-              <div
-                aria-label="Ambience Overlay"
-                data-testid="ambience-overlay-bar"
-                className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-slate-900/8 pt-2 dark:border-white/10"
-              >
-                <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+                <div className="order-2 flex shrink-0 items-center gap-0.5 sm:gap-1">
                   <button
                     type="button"
-                    data-testid="weather-sync-toggle"
-                    aria-pressed={weatherAmbienceEnabled}
-                    aria-label={
-                      weatherAmbienceEnabled && weatherAmbienceInfo
-                        ? formatTemplate(dict.weather.syncActiveAria, {
-                            condition: dict.weather.categories[weatherAmbienceInfo.category],
-                            temp: Math.round(weatherAmbienceInfo.temperatureC),
-                          })
-                        : dict.weather.syncToggleAria
-                    }
-                    title={dict.weather.privacyHint}
-                    onClick={() => {
-                      void toggleWeatherAmbienceSync(activeCountryCode);
-                    }}
-                    className={`apple-glass-pill inline-flex min-h-[44px] min-w-[44px] max-w-full flex-wrap items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
-                      weatherAmbienceEnabled
-                        ? weatherAmbienceStatus === 'offline' ||
-                          weatherAmbienceStatus === 'error' ||
-                          (isOffline && !weatherAmbienceInfo)
-                          ? 'border-amber-500/40 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:border-amber-400/40 dark:bg-amber-400/15 dark:text-amber-200'
-                          : 'border-[#3b6df6]/40 bg-[#3b6df6]/14 text-[#3b6df6] shadow-xs hover:bg-[#3b6df6]/22 dark:border-sky-400/45 dark:bg-sky-400/18 dark:text-sky-200'
-                        : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
+                    disabled={!activeStation}
+                    onClick={() => toggleLikeSong()}
+                    aria-label={dict.player.likeCurrentTrack}
+                    className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-40 md:h-10 md:w-10 ${
+                      isCurrentTrackLiked
+                        ? 'bg-rose-500/12 text-rose-500'
+                        : 'text-slate-500 hover:bg-slate-900/5 hover:text-rose-500 dark:text-slate-300 dark:hover:bg-white/10'
                     }`}
                   >
-                    {weatherAmbienceEnabled && weatherAmbienceInfo ? (
-                      <>
-                        <span aria-hidden="true" className="text-sm leading-none">
-                          {getWeatherCategoryEmoji(weatherAmbienceInfo.category)}
-                        </span>
-                        <span className="font-mono font-bold">
-                          {Math.round(weatherAmbienceInfo.temperatureC)}°C
-                        </span>
-                        {weatherAmbienceInfo.layers[0] ? (
-                          <span
-                            data-testid="weather-soundscape-badge"
-                            className="max-w-[130px] truncate rounded-full bg-[#3b6df6] px-2 py-0.5 text-[10px] font-bold text-white sm:max-w-[180px] dark:bg-sky-500 dark:text-slate-950"
-                          >
-                            {dict.categories.soundscapes[weatherAmbienceInfo.layers[0].id]?.name ??
-                              weatherAmbienceInfo.layers[0].id}
-                          </span>
-                        ) : null}
-                      </>
-                    ) : weatherAmbienceEnabled &&
-                      !weatherAmbienceLoading &&
-                      (isOffline ||
-                        weatherAmbienceStatus === 'offline' ||
-                        weatherAmbienceStatus === 'error') ? (
-                      <>
-                        <CloudSun className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-300" />
-                        <span data-testid="weather-sync-fallback-status">
-                          {isOffline || weatherAmbienceStatus === 'offline'
-                            ? `${dict.weather.syncLabel} · Offline`
-                            : `${dict.weather.syncLabel} · Unavailable`}
-                        </span>
-                      </>
+                    <Heart className={`h-4 w-4 ${isCurrentTrackLiked ? 'fill-current' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!activeStation}
+                    onClick={() => {
+                      void togglePlayPause();
+                    }}
+                    aria-label={isPlaying ? dict.common.pause : dict.common.play}
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#3b6df6] text-white shadow-sm transition hover:bg-[#2b5ce6] disabled:cursor-not-allowed disabled:opacity-40 md:h-11 md:w-11"
+                  >
+                    {isPlaying ? (
+                      <Pause className="h-4.5 w-4.5" />
                     ) : (
-                      <>
-                        <CloudSun
-                          className={`h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400 ${
-                            weatherAmbienceLoading ? 'animate-pulse motion-reduce:animate-none' : ''
-                          }`}
-                        />
-                        <span>
-                          {weatherAmbienceLoading
-                            ? dict.weather.syncingStatus
-                            : dict.weather.syncLabel}
-                        </span>
-                      </>
+                      <Play className="h-4.5 w-4.5 translate-x-0.5 fill-current" />
                     )}
                   </button>
 
-                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                    Ambience:
-                  </span>
-                  {AMBIENCE_OVERLAY_QUICK_PILLS.map((pill) => {
-                    const isOverlayActive = overlayLayers.some((l) => l.id === pill.id);
-                    return (
-                      <button
-                        key={pill.id}
-                        type="button"
-                        aria-pressed={isOverlayActive}
-                        onClick={() => {
-                          void toggleOverlayLayer(pill.id, pill.defaultGain);
-                        }}
-                        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
-                          isOverlayActive
-                            ? 'bg-[#3b6df6] text-white shadow-xs dark:bg-sky-500 dark:text-slate-950'
-                            : 'bg-slate-900/5 text-slate-700 hover:bg-slate-900/10 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15'
-                        }`}
-                      >
-                        {pill.label}
-                      </button>
-                    );
-                  })}
-                  {overlayLayers.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={clearOverlay}
-                      aria-label="Clear ambience overlay"
-                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-rose-500/10 hover:text-rose-700 dark:text-slate-300 dark:hover:text-rose-300"
-                    >
-                      Off
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    disabled={!activeStation}
+                    onClick={() => {
+                      void playAdjacentStation(1);
+                    }}
+                    aria-label={dict.player.nextStation}
+                    title={dict.player.nextStation}
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-900/5 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 md:h-10 md:w-10 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                  >
+                    <SkipForward className="h-4 w-4" />
+                  </button>
                 </div>
 
-                {overlayLayers.length > 0 ? (
-                  <div className="flex items-center gap-1.5">
-                    <Volume2 className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
+                <button
+                  type="button"
+                  onClick={() => setDockExpanded((prev) => !prev)}
+                  aria-expanded={dockExpanded}
+                  aria-controls={dockPanelId}
+                  aria-label={
+                    dockExpanded ? shellCopy.collapseControlsAria : shellCopy.expandControlsAria
+                  }
+                  title={
+                    dockExpanded ? shellCopy.collapseControlsAria : shellCopy.expandControlsAria
+                  }
+                  data-testid="dock-expand-toggle"
+                  className={`order-3 inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition md:order-last md:h-10 md:min-w-10 md:px-3 ${
+                    dockExpanded || overlayLayers.length > 0
+                      ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300'
+                      : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                  }`}
+                >
+                  {dockExpanded ? (
+                    <ChevronDown className="h-4 w-4 md:hidden" />
+                  ) : (
+                    <ChevronUp className="h-4 w-4 md:hidden" />
+                  )}
+                  <Waves className="hidden h-4 w-4 shrink-0 md:inline-block" />
+                  <span className="hidden md:inline">{shellCopy.ambienceButtonLabel}</span>
+                  {overlayLayers.length > 0 ? (
+                    <span className="hidden rounded-full bg-[#3b6df6] px-1.5 py-0.5 text-[10px] font-bold text-white md:inline-flex dark:bg-sky-500 dark:text-slate-950">
+                      {overlayLayers.length}
+                    </span>
+                  ) : null}
+                </button>
+
+                <div
+                  className={`${
+                    dockExpanded ? 'flex' : 'hidden'
+                  } order-last w-full flex-wrap items-center justify-between gap-1.5 border-t border-slate-900/8 pt-2 md:order-3 md:flex md:w-auto md:flex-nowrap md:border-t-0 md:pt-0 dark:border-white/10`}
+                >
+                  <button
+                    type="button"
+                    disabled={!activeStation}
+                    onClick={() => {
+                      if (activeStation) togglePinStation(activeStation);
+                    }}
+                    aria-label={
+                      isActiveStationPinned
+                        ? dict.player.removeStationFromFavorites
+                        : dict.player.saveStationToFavorites
+                    }
+                    title={
+                      isActiveStationPinned
+                        ? dict.player.removeStationFromFavorites
+                        : dict.player.saveStationToFavorites
+                    }
+                    className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-40 md:h-10 md:w-10 ${
+                      isActiveStationPinned
+                        ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
+                        : 'text-slate-500 hover:bg-slate-900/5 hover:text-[#3b6df6] dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400'
+                    }`}
+                  >
+                    <Pin className={`h-4 w-4 ${isActiveStationPinned ? 'fill-current' : ''}`} />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!activeStation}
+                    onClick={() => setShareModalOpen(true)}
+                    aria-label={dict.player.shareCurrentTrack}
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40 md:h-10 md:w-10 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400"
+                  >
+                    <Share2 className="h-4 w-4" />
+                  </button>
+
+                  {pomodoroIsActive ? (
+                    <button
+                      type="button"
+                      onClick={() => setPomodoroPanelOpen(true)}
+                      aria-label={dict.pomodoro.activePillAria}
+                      title={dict.pomodoro.activePillAria}
+                      data-testid="pomodoro-countdown-pill"
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-[#3b6df6]/30 bg-[#3b6df6]/12 px-3 py-1.5 text-xs font-semibold text-[#3b6df6] transition hover:bg-[#3b6df6]/20 md:min-h-[40px] dark:border-sky-400/35 dark:bg-sky-400/15 dark:text-sky-300"
+                    >
+                      <Timer className="h-3.5 w-3.5 shrink-0" />
+                      <span className="hidden sm:inline">
+                        {pomodoroPhase === 'focus'
+                          ? dict.pomodoro.phaseFocus
+                          : pomodoroPhase === 'short_break'
+                            ? dict.pomodoro.phaseShortBreak
+                            : dict.pomodoro.phaseLongBreak}
+                      </span>
+                      <span className="font-mono text-xs font-bold">
+                        <PomodoroCountdownText />
+                      </span>
+                    </button>
+                  ) : null}
+
+                  <SleepTimerDockChip
+                    sleepEndsAtMs={sleepEndsAtMs}
+                    ariaLabel={shellCopy.sleepChipAria}
+                    onClick={() => setToolsOpen(true)}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setVisualizerOpen(true)}
+                    aria-label={dict.player.openVisualizerAria}
+                    title={dict.player.openVisualizerAria}
+                    data-testid="open-visualizer-button"
+                    className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#3b6df6] md:min-h-[40px] md:min-w-[40px] ${
+                      isPlaying
+                        ? 'bg-gradient-to-r from-[#3b6df6] via-violet-500 to-fuchsia-500 text-white shadow-[0_0_16px_rgba(139,92,246,0.45)] hover:brightness-110'
+                        : 'border border-[#3b6df6]/25 bg-gradient-to-r from-[#3b6df6]/10 via-violet-500/10 to-fuchsia-500/10 text-[#3b6df6] hover:from-[#3b6df6]/20 hover:via-violet-500/20 hover:to-fuchsia-500/20 dark:border-violet-400/30 dark:text-sky-300'
+                    }`}
+                  >
+                    <Sparkles className={`h-3.5 w-3.5 shrink-0 ${isPlaying ? 'animate-pulse' : ''}`} />
+                    <span className="hidden sm:inline">{dict.player.openVisualizerLabel}</span>
+                    {isPlaying ? (
+                      <span aria-hidden="true" className="hidden h-3 items-end gap-0.5 sm:inline-flex">
+                        <span className="ez-eq-bar h-full w-0.5 rounded-full bg-white/90" />
+                        <span className="ez-eq-bar ez-eq-bar-2 h-full w-0.5 rounded-full bg-white/90" />
+                        <span className="ez-eq-bar ez-eq-bar-3 h-full w-0.5 rounded-full bg-white/90" />
+                      </span>
+                    ) : (
+                      <Maximize2 className="hidden h-3 w-3 opacity-80 sm:inline" />
+                    )}
+                  </button>
+
+                  <CosmicGameLaunchButton onClick={openCosmicGame} />
+
+                  <div className="flex min-w-[130px] flex-1 items-center gap-1.5 pl-0.5 md:min-w-0 md:flex-none md:pl-1">
+                    <button
+                      type="button"
+                      onClick={toggleMute}
+                      aria-label={muted ? dict.common.unmute : dict.common.mute}
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 md:h-10 md:w-10 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                    >
+                      {muted || volume === 0 ? (
+                        <VolumeX className="h-4 w-4" />
+                      ) : (
+                        <Volume2 className="h-4 w-4" />
+                      )}
+                    </button>
                     <input
                       type="range"
                       min={0}
                       max={1}
                       step={0.01}
-                      value={overlayVolume}
-                      onChange={(event) => setOverlayVolume(Number(event.target.value))}
-                      aria-label="Ambience overlay volume"
-                      className="h-1.5 w-20 cursor-pointer accent-[#3b6df6]"
+                      value={muted ? 0 : volume}
+                      onChange={(event) => setVolume(Number(event.target.value))}
+                      aria-label={dict.player.volumeAria}
+                      className="h-2 w-full cursor-pointer accent-[#3b6df6] md:h-1.5 md:w-20"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Expanded Panel (below the row, all breakpoints): StationFeedbackBar + Ambience Overlay */}
+              <div
+                id={dockPanelId}
+                className={`${
+                  dockExpanded ? 'flex' : 'hidden'
+                } max-h-[45dvh] flex-col gap-2 overflow-y-auto md:max-h-none md:overflow-visible ${
+                  activeStation ? 'border-t border-slate-900/8 pt-2 dark:border-white/10' : ''
+                }`}
+              >
+                {activeStation ? (
+                  <div className="flex items-center justify-between">
+                    <StationFeedbackBar
+                      station={activeStation}
+                      summary={stationFeedback[activeStation.id]}
+                      onVote={(id, vote, reason) => {
+                        void voteStation(id, vote, reason);
+                      }}
+                      onReportBroken={(station, reason) => {
+                        void reportStationBroken(station, reason);
+                      }}
+                      compact
                     />
                   </div>
                 ) : null}
+
+                {/* Compact Radio + Ambience Overlay Quick Pills */}
+                {activeStation && activeStation.providerId !== 'soundscape' ? (
+                  <div
+                    aria-label="Ambience Overlay"
+                    data-testid="ambience-overlay-bar"
+                    className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/8 pt-2 dark:border-white/10"
+                  >
+                    <div className="flex max-w-full flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="weather-sync-toggle"
+                        aria-pressed={weatherAmbienceEnabled}
+                        aria-label={
+                          weatherAmbienceEnabled && weatherAmbienceInfo
+                            ? formatTemplate(dict.weather.syncActiveAria, {
+                                condition: dict.weather.categories[weatherAmbienceInfo.category],
+                                temp: Math.round(weatherAmbienceInfo.temperatureC),
+                              })
+                            : dict.weather.syncToggleAria
+                        }
+                        title={dict.weather.privacyHint}
+                        onClick={() => {
+                          void toggleWeatherAmbienceSync(activeCountryCode);
+                        }}
+                        className={`apple-glass-pill inline-flex min-h-[44px] min-w-[44px] max-w-full flex-wrap items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                          weatherAmbienceEnabled
+                            ? weatherAmbienceStatus === 'offline' ||
+                              weatherAmbienceStatus === 'error' ||
+                              (isOffline && !weatherAmbienceInfo)
+                              ? 'border-amber-500/40 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:border-amber-400/40 dark:bg-amber-400/15 dark:text-amber-200'
+                              : 'border-[#3b6df6]/40 bg-[#3b6df6]/14 text-[#3b6df6] shadow-xs hover:bg-[#3b6df6]/22 dark:border-sky-400/45 dark:bg-sky-400/18 dark:text-sky-200'
+                            : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
+                        }`}
+                      >
+                        {weatherAmbienceEnabled && weatherAmbienceInfo ? (
+                          <>
+                            <span aria-hidden="true" className="text-sm leading-none">
+                              {getWeatherCategoryEmoji(weatherAmbienceInfo.category)}
+                            </span>
+                            <span className="font-mono font-bold">
+                              {Math.round(weatherAmbienceInfo.temperatureC)}°C
+                            </span>
+                            {weatherAmbienceInfo.layers[0] ? (
+                              <span
+                                data-testid="weather-soundscape-badge"
+                                className="max-w-[130px] truncate rounded-full bg-[#3b6df6] px-2 py-0.5 text-[10px] font-bold text-white sm:max-w-[180px] dark:bg-sky-500 dark:text-slate-950"
+                              >
+                                {dict.categories.soundscapes[weatherAmbienceInfo.layers[0].id]?.name ??
+                                  weatherAmbienceInfo.layers[0].id}
+                              </span>
+                            ) : null}
+                          </>
+                        ) : weatherAmbienceEnabled &&
+                          !weatherAmbienceLoading &&
+                          (isOffline ||
+                            weatherAmbienceStatus === 'offline' ||
+                            weatherAmbienceStatus === 'error') ? (
+                          <>
+                            <CloudSun className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-300" />
+                            <span data-testid="weather-sync-fallback-status">
+                              {isOffline || weatherAmbienceStatus === 'offline'
+                                ? `${dict.weather.syncLabel} · Offline`
+                                : `${dict.weather.syncLabel} · Unavailable`}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <CloudSun
+                              className={`h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400 ${
+                                weatherAmbienceLoading ? 'animate-pulse motion-reduce:animate-none' : ''
+                              }`}
+                            />
+                            <span>
+                              {weatherAmbienceLoading
+                                ? dict.weather.syncingStatus
+                                : dict.weather.syncLabel}
+                            </span>
+                          </>
+                        )}
+                      </button>
+
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Ambience:
+                      </span>
+                      {AMBIENCE_OVERLAY_QUICK_PILLS.map((pill) => {
+                        const isOverlayActive = overlayLayers.some((l) => l.id === pill.id);
+                        return (
+                          <button
+                            key={pill.id}
+                            type="button"
+                            aria-pressed={isOverlayActive}
+                            onClick={() => {
+                              void toggleOverlayLayer(pill.id, pill.defaultGain);
+                            }}
+                            className={`inline-flex min-h-9 items-center rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                              isOverlayActive
+                                ? 'bg-[#3b6df6] text-white shadow-xs'
+                                : 'bg-slate-900/5 text-slate-700 hover:bg-slate-900/10 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15'
+                            }`}
+                          >
+                            {pill.label}
+                          </button>
+                        );
+                      })}
+                      {overlayLayers.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={clearOverlay}
+                          aria-label="Clear ambience overlay"
+                          className="inline-flex min-h-9 items-center rounded-full px-3 py-1 text-[11px] font-medium text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+                        >
+                          Off
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {overlayLayers.length > 0 ? (
+                      <div className="flex items-center gap-1.5">
+                        <Volume2 className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          value={overlayVolume}
+                          onChange={(event) => setOverlayVolume(Number(event.target.value))}
+                          aria-label="Ambience overlay volume"
+                          className="h-2 w-24 cursor-pointer accent-[#3b6df6] sm:h-1.5 sm:w-20"
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-          </div>
+            </div>
           </div>
         )}
       </footer>
+
+      <ShellToolsSheet
+        open={toolsOpen}
+        onClose={() => setToolsOpen(false)}
+        triggerRef={toolsTriggerRef}
+        sleepTimerMinutes={sleepTimerMinutes}
+        sleepDurations={SLEEP_TIMER_DURATIONS}
+        sleepCountdownNode={<SleepTimerCountdownBadge sleepEndsAtMs={sleepEndsAtMs} />}
+        onSetSleepTimer={setSleepTimer}
+        activeMixCount={activeMixLayers.length}
+        dspActive={dspActive}
+        downloadedPacksCount={downloadedPacks.length}
+        onOpenMix={() => setMixModalOpen(true)}
+        onOpenEq={() => setEqDrawerOpen(true)}
+        onOpenTravelPacks={() => setTravelDrawerOpen(true)}
+        pomodoroIsActive={pomodoroIsActive}
+        pomodoroCountdownNode={<PomodoroCountdownText />}
+        onOpenPomodoro={() => setPomodoroPanelOpen(true)}
+        wakeAlarmTimeHHMM={wakeAlarm.timeHHMM}
+        wakeAlarmEnabledOrSnoozed={wakeAlarm.enabled || alarmSnoozedUntilMs !== null}
+        wakeAlarmRinging={alarmRinging}
+        onOpenAlarm={() => setAlarmModalOpen(true)}
+        circadianEnabled={circadianEnabled}
+        activeCircadianSlotLabel={activeCircadianSlotLabel}
+        onOpenCircadian={() => setCircadianModalOpen(true)}
+        onOpenBedside={() => setBedsideOpen(true)}
+        recentlyPlayedCount={recentlyPlayed.length}
+        onOpenRecentlyPlayed={() => setRecentDrawerOpen(true)}
+        activeHeaderShieldId={activeHeaderShieldId}
+        activeHeaderShieldTitle={activeHeaderShieldTitle}
+        passportLevel={passportCompetitionProfile.level.level}
+        onOpenPassport={() => setPassportModalOpen(true)}
+        pipActive={pipActive}
+        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        onTogglePip={() => {
+          void handleToggleDocumentPip();
+        }}
+        onOpenWorldMap={() => setWorldMapOpen(true)}
+      />
 
       {/* 10-Band EQ Drawer — Luminous Frosted Apple Glass */}
       {eqDrawerOpen ? (

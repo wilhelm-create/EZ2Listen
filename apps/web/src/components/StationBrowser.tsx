@@ -306,7 +306,7 @@ function MoreGenresPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#3b6df6] ${
+        className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#3b6df6] sm:min-h-0 ${
           activeMoreGenre
             ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
             : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90'
@@ -402,7 +402,7 @@ function MoreGenresPicker({
                     role="tab"
                     aria-selected={activeGroup === 'ALL'}
                     onClick={() => setActiveGroup('ALL')}
-                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    className={`min-h-9 shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition sm:min-h-0 ${
                       activeGroup === 'ALL'
                         ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
                         : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white'
@@ -419,7 +419,7 @@ function MoreGenresPicker({
                         role="tab"
                         aria-selected={isSelected}
                         onClick={() => setActiveGroup(group)}
-                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                        className={`min-h-9 shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition sm:min-h-0 ${
                           isSelected
                             ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
                             : 'bg-slate-900/5 text-slate-600 hover:bg-slate-900/10 hover:text-slate-900 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15 dark:hover:text-white'
@@ -460,7 +460,7 @@ function MoreGenresPicker({
                   ) : null}
                 </div>
               ) : (
-                <div className="grid gap-2.5 sm:grid-cols-2 md:grid-cols-3">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3">
                   {visibleGenres.map((genre) => {
                     const isSelected = selectedCategoryId === genre.id;
                     const genreText = getCategoryDisplayText(genre, dict);
@@ -630,7 +630,7 @@ function CustomStreamImportModal({
           setOpen(true);
         }}
         data-testid="open-import-streams-button"
-        className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90"
+        className="apple-glass-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white sm:min-h-0 dark:text-slate-200 dark:hover:bg-slate-800/90"
       >
         <Plus className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
         <span>Add Stream / M3U</span>
@@ -1047,7 +1047,7 @@ export const StationBrowser = React.memo(function StationBrowser({
 
   if (loading && availableStations.length === 0) {
     return (
-      <section aria-label={dict.browser.stationBrowserAria} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <section aria-label={dict.browser.stationBrowserAria} className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
         {Array.from({ length: 6 }).map((_, index) => (
           <div key={index} className="apple-glass-card h-28 animate-pulse rounded-3xl p-5" />
         ))}
@@ -1072,7 +1072,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                 })}
               </span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {resolvedFavoriteStations.map((station) => {
                 const isActive = activeStationId === station.id;
                 const isLivePlaying = isActive && isPlaying;
@@ -1080,7 +1080,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                 return (
                   <article
                     key={station.id}
-                    className={`apple-glass-card group flex items-center justify-between gap-2.5 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
+                    className={`apple-glass-card group flex min-w-0 items-center justify-between gap-2.5 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
                       isActive ? 'ring-2 ring-[#3b6df6]/45 dark:ring-sky-400/50' : ''
                     }`}
                   >
@@ -1131,7 +1131,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                 Custom Streams ({customStations.length})
               </h2>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {customStations.map((station) => {
                 const isActive = activeStationId === station.id;
                 const isLivePlaying = isActive && isPlaying;
@@ -1139,7 +1139,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                 return (
                   <article
                     key={station.id}
-                    className={`apple-glass-card group flex items-center justify-between gap-2.5 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
+                    className={`apple-glass-card group flex min-w-0 items-center justify-between gap-2.5 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
                       isActive ? 'ring-2 ring-[#3b6df6]/45 dark:ring-sky-400/50' : ''
                     }`}
                   >
@@ -1153,7 +1153,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                         isActive={isActive}
                         isPlaying={isPlaying}
                       />
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                           {displayName}
                         </p>
@@ -1171,7 +1171,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                         onClick={() => onRemoveCustomStation(station.id)}
                         aria-label={`Remove custom stream ${displayName}`}
                         title="Remove custom stream"
-                        className="shrink-0 rounded-xl p-2 text-slate-400 transition hover:bg-rose-500/12 hover:text-rose-500 dark:text-slate-500 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
+                        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl p-2 text-slate-400 transition hover:bg-rose-500/12 hover:text-rose-500 dark:text-slate-500 dark:hover:bg-rose-500/20 dark:hover:text-rose-400"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -1189,7 +1189,7 @@ export const StationBrowser = React.memo(function StationBrowser({
             <h2 className="mb-3 px-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {dict.browser.featuredLive}
             </h2>
-            <div className="grid gap-3.5 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-3.5">
               {featuredStations.map((station) => {
                 const isActive = activeStationId === station.id;
                 const isLivePlaying = isActive && isPlaying;
@@ -1198,7 +1198,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                 return (
                   <div
                     key={station.id}
-                    className={`apple-glass-card group flex items-center justify-between gap-2 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
+                    className={`apple-glass-card group flex min-w-0 items-center justify-between gap-2 rounded-3xl p-3.5 transition hover:-translate-y-0.5 hover:shadow-md ${
                       isActive ? 'ring-2 ring-[#3b6df6]/45 dark:ring-sky-400/50' : ''
                     }`}
                   >
@@ -1297,7 +1297,7 @@ export const StationBrowser = React.memo(function StationBrowser({
           <div
             role="list"
             aria-label={dict.browser.radioCategoriesListAria}
-            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+            className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3"
           >
             {categoriesWithStations.map(({ category, stations: catStations }) => {
               const Icon = CATEGORY_ICONS[category.id as PrimaryCategoryId] ?? Music2;
@@ -1310,7 +1310,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                   ? `${localCountryFlag} ${categoryTitle}`
                   : categoryTitle;
               return (
-                <div key={category.id} role="listitem">
+                <div key={category.id} role="listitem" className="min-w-0">
                   <button
                     type="button"
                     onClick={() => onSelectCategory(category.id)}
@@ -1320,10 +1320,10 @@ export const StationBrowser = React.memo(function StationBrowser({
                         '--cat-bg-dark': category.darkGradientCss,
                       } as React.CSSProperties
                     }
-                    className="apple-glass ez-category-card group flex w-full items-center justify-between gap-4 rounded-3xl p-5 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6]"
+                    className="apple-glass ez-category-card group flex h-full w-full flex-col-reverse items-start justify-between gap-3 rounded-3xl p-4 text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] sm:flex-row sm:items-center sm:gap-4 sm:p-5"
                   >
-                    <div className="min-w-0">
-                      <h3 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+                    <div className="w-full min-w-0">
+                      <h3 className="line-clamp-2 text-sm font-semibold tracking-tight text-slate-900 sm:line-clamp-none sm:text-lg dark:text-white">
                         {cardTitle}
                       </h3>
                       <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-300">
@@ -1338,7 +1338,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                     </div>
 
                     <div
-                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm transition-transform duration-200 group-hover:scale-105"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-white shadow-sm transition-transform duration-200 group-hover:scale-105 sm:h-12 sm:w-12"
                       style={{ background: category.iconBgCss }}
                     >
                       <Icon className="h-5 w-5" />
@@ -1366,7 +1366,7 @@ export const StationBrowser = React.memo(function StationBrowser({
           <button
             type="button"
             onClick={() => onSelectCategory(null)}
-            className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-[#3b6df6] dark:text-slate-100 dark:hover:bg-slate-800/90"
+            className="apple-glass-pill inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-800 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-[#3b6df6] sm:min-h-0 dark:text-slate-100 dark:hover:bg-slate-800/90"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>{dict.browser.backToCategories}</span>
@@ -1453,7 +1453,7 @@ export const StationBrowser = React.memo(function StationBrowser({
               type="button"
               onClick={() => setSortByRating((prev) => !prev)}
               aria-pressed={sortByRating}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition sm:min-h-0 ${
                 sortByRating
                   ? 'bg-[#3b6df6] text-white shadow-sm'
                   : 'apple-glass-pill text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white'
@@ -1468,7 +1468,7 @@ export const StationBrowser = React.memo(function StationBrowser({
             <button
               type="button"
               onClick={() => onPlayStation(displayedStations[0]!)}
-              className="inline-flex items-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6] sm:min-h-0"
             >
               <Play className="h-3.5 w-3.5 fill-current" />
               <span>{dict.common.play}</span>
@@ -1498,7 +1498,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => onSelectCategory(category.id)}
-                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`min-h-10 shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition sm:min-h-0 ${
                     isSelected
                       ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
                       : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90'
@@ -1528,7 +1528,7 @@ export const StationBrowser = React.memo(function StationBrowser({
               key={genre.id}
               type="button"
               onClick={() => onSelectCategory(genre.id)}
-              className="apple-glass-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-[#3b6df6] transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800/90"
+              className="apple-glass-pill inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold text-[#3b6df6] transition hover:bg-white sm:min-h-0 dark:text-sky-300 dark:hover:bg-slate-800/90"
             >
               <Music2 className="h-3 w-3" />
               <span>{getCategoryDisplayText(genre, dict).title}</span>
@@ -1631,7 +1631,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                           ? formatTemplate(dict.browser.stopPreviewAria, { title: track.title })
                           : formatTemplate(dict.browser.previewTrackAria, { title: track.title })
                       }
-                      className={`inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                      className={`inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition sm:min-h-0 ${
                         isPreviewActive
                           ? 'bg-[#3b6df6] text-white shadow-sm'
                           : 'apple-glass-pill text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/90 dark:hover:text-white'
@@ -1660,7 +1660,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                   {dict.browser.appleMusicLabel}
                 </span>
               </div>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {artistMatch.albums.map((album) => {
                   const safeUrl =
                     album.appleMusicUrl && isSafeExternalUrl(album.appleMusicUrl)
@@ -1742,7 +1742,7 @@ export const StationBrowser = React.memo(function StationBrowser({
       {/* Minimalist Apple Station Rows */}
       {(loadingRemote || (isLocalCategory && loadingLocalCountry)) &&
       displayedStations.length === 0 ? (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {Array.from({ length: 4 }).map((_, index) => (
             <div key={index} className="apple-glass-card h-20 animate-pulse rounded-2xl p-3" />
           ))}
@@ -1762,7 +1762,7 @@ export const StationBrowser = React.memo(function StationBrowser({
           </p>
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {displayedStations.map((station) => {
             const isActive = activeStationId === station.id;
             const isPinned = pinnedSet.has(station.id);
@@ -1771,7 +1771,7 @@ export const StationBrowser = React.memo(function StationBrowser({
             return (
               <article
                 key={station.id}
-                className={`apple-glass-card group flex items-center justify-between gap-3 rounded-2xl p-3 transition hover:-translate-y-0.5 hover:shadow-md ${
+                className={`apple-glass-card group flex min-w-0 items-center justify-between gap-3 rounded-2xl p-3 transition hover:-translate-y-0.5 hover:shadow-md ${
                   isActive ? 'ring-2 ring-[#3b6df6]/50 dark:ring-sky-400/50' : ''
                 }`}
               >
@@ -1796,7 +1796,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                       <LiveTrackPreviewPill liveTrack={liveCardTracks[station.id]} />
                     </div>
                   </button>
-                  <div className="pl-14">
+                  <div className="pl-0 sm:pl-14">
                     <StationFeedbackBar
                       station={station}
                       summary={stationFeedback?.[station.id]}
