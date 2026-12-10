@@ -104,6 +104,7 @@ import { AccountSyncModal } from './AccountSyncModal';
 import { HostReferralModal } from './HostReferralModal';
 import { MixBuilderModal } from './MixBuilderModal';
 import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
+import { CosmicGameLaunchButton, isCosmicGameDeepLink } from './cosmic-runner/CosmicGameLaunchButton';
 import { ListeningPassportModal } from './ListeningPassportModal';
 import { PassportBadgeShield } from './PassportBadgeShield';
 import { WorldLocalRadioSection } from './WorldLocalRadioSection';
@@ -701,6 +702,17 @@ export function WebPlayerShell({
     return parseBedsideFlag(new URLSearchParams(window.location.search).get('bedside'));
   });
   const [visualizerOpen, setVisualizerOpen] = useState(false);
+  const [cosmicGameLaunchNonce, setCosmicGameLaunchNonce] = useState(0);
+  const openCosmicGame = React.useCallback(() => {
+    setVisualizerOpen(true);
+    setCosmicGameLaunchNonce((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (isCosmicGameDeepLink(window.location.search)) {
+      openCosmicGame();
+    }
+  }, [openCosmicGame]);
   const [isOffline, setIsOffline] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [pipActive, setPipActive] = useState(false);
@@ -2533,6 +2545,8 @@ export function WebPlayerShell({
                   <Maximize2 className="hidden h-3 w-3 opacity-80 sm:inline" />
                 </button>
 
+                <CosmicGameLaunchButton onClick={openCosmicGame} />
+
                 <div className="hidden items-center gap-1.5 pl-1 md:flex">
                   <button
                     type="button"
@@ -2826,6 +2840,8 @@ export function WebPlayerShell({
                   <Maximize2 className="hidden h-3 w-3 opacity-80 sm:inline" />
                 )}
               </button>
+
+              <CosmicGameLaunchButton onClick={openCosmicGame} />
 
               <div className="hidden items-center gap-1.5 pl-1 md:flex">
                 <button
@@ -3392,6 +3408,7 @@ export function WebPlayerShell({
 
       <MusicVisualizerOverlay
         open={visualizerOpen}
+        gameLaunchNonce={cosmicGameLaunchNonce}
         onClose={() => setVisualizerOpen(false)}
         activeStation={activeStation}
         nowPlaying={nowPlaying}

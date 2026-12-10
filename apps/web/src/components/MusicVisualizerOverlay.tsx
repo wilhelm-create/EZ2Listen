@@ -69,6 +69,7 @@ export interface MusicVisualizerOverlayProps {
   onToggleLike: () => void;
   onSetVolume: (volume: number) => void;
   onToggleMute: () => void;
+  gameLaunchNonce?: number;
 }
 
 const MODE_STORAGE_KEY = 'ez2listen-visualizer-mode';
@@ -148,6 +149,29 @@ function buildStationPalette(station: Station | null): VisualizerPalette {
   };
 }
 
+const PRIMARY_GENRE_RE =
+  /(synth|retro|80s|darksynth|outrun|vapor|lofi|lo-fi|hip[\s-]?hop|jazz|techno|house|edm|dance|trance|drum|ambient|meditation|classical)/i;
+const SECONDARY_GENRE_RE = /(chill|study|sleep|nature)/i;
+
+function deriveStationGenre(station: Station | null): string | null {
+  if (!station) return null;
+  const candidates = [
+    ...(Array.isArray(station.tags) ? station.tags : []),
+    ...(Array.isArray(station.moods) ? station.moods : []),
+    station.name ?? '',
+  ]
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (PRIMARY_GENRE_RE.test(candidate)) return candidate;
+  }
+  for (const candidate of candidates) {
+    if (SECONDARY_GENRE_RE.test(candidate)) return candidate;
+  }
+  return candidates[0] ?? null;
+}
+
 function isEditableElement(target: EventTarget | null): boolean {
   if (!target || !(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
@@ -209,6 +233,7 @@ export function MusicVisualizerOverlay({
   onToggleLike,
   onSetVolume,
   onToggleMute,
+  gameLaunchNonce = 0,
 }: MusicVisualizerOverlayProps): React.ReactElement | null {
   const { dict, locale } = useI18n();
   const gameCopy = useMemo(() => getCosmicRunnerCopy(locale), [locale]);
@@ -231,6 +256,19 @@ export function MusicVisualizerOverlay({
   const [reducedMotion, setReducedMotion] = useState(false);
   const [gameOpen, setGameOpen] = useState(false);
   const gameOpenRef = useRef(false);
+  const lastHandledGameNonceRef = useRef(0);
+
+  useEffect(() => {
+    if (!open) return;
+    if (
+      typeof gameLaunchNonce === 'number' &&
+      gameLaunchNonce > 0 &&
+      gameLaunchNonce !== lastHandledGameNonceRef.current
+    ) {
+      lastHandledGameNonceRef.current = gameLaunchNonce;
+      setGameOpen(true);
+    }
+  }, [open, gameLaunchNonce]);
 
   useEffect(() => {
     gameOpenRef.current = gameOpen;
@@ -247,6 +285,7 @@ export function MusicVisualizerOverlay({
   }, []);
 
   const palette = useMemo(() => buildStationPalette(activeStation), [activeStation]);
+  const stationGenre = useMemo(() => deriveStationGenre(activeStation), [activeStation]);
 
   // Keep latest render parameters in refs so the rAF loop runs seamlessly without restarts
   const renderParamsRef = useRef({
@@ -1062,6 +1101,7 @@ export function MusicVisualizerOverlay({
         onTogglePlayPause={onTogglePlayPause}
         trackTitle={displayTitle}
         trackSubtitle={displaySubtitle}
+        stationGenre={stationGenre}
       />
     </div>
   );

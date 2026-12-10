@@ -2,27 +2,37 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { VisualizerPalette } from '@ez2listen/core';
+import { Play, RotateCcw } from 'lucide-react';
 import {
-  Clock,
-  Gamepad2,
-  Heart,
-  Pause,
-  Play,
-  RotateCcw,
-  Shield,
-  Sparkles,
-  Trophy,
-  X,
-  Zap,
-} from 'lucide-react';
-import { useI18n } from '../lib/i18n/context';
-import { getWebAudioFrequencyData } from '../lib/web-store';
-import { BeatAnalyzer } from '../lib/game/beat-analyzer';
+  fetchCosmicLeaderboard,
+  startCosmicRun,
+  submitCosmicScore,
+  type CosmicRunnerBoard,
+  type StartCosmicRunResult,
+} from '../lib/cosmic-runner-api-client';
+import { BeatAnalyzer, type AudioFeatureSource } from '../lib/game/beat-analyzer';
 import { getCosmicRunnerCopy } from '../lib/game/cosmic-runner-copy';
 import {
   CosmicRunnerEngine,
+  getCosmicDailyChallenge,
+  getUtcDateKey,
+  loadCosmicProgress,
+  themeForGenre,
+  type CosmicProgress,
+  type CosmicRunnerMode,
   type CosmicRunnerSnapshot,
+  type CosmicThemeId,
 } from '../lib/game/cosmic-runner-engine';
+import { useI18n } from '../lib/i18n/context';
+import { getWebAudioFrequencyData } from '../lib/web-store';
+import { CosmicEndScreen, type CosmicSubmitState } from './cosmic-runner/CosmicEndScreen';
+import { CosmicHangarPanel } from './cosmic-runner/CosmicHangarPanel';
+import { CosmicHud, type CosmicOverlayPhase } from './cosmic-runner/CosmicHud';
+import { CosmicLeaderboardPanel } from './cosmic-runner/CosmicLeaderboardPanel';
+import {
+  CosmicModeSelect,
+  type DailyLeaderboardPreview,
+} from './cosmic-runner/CosmicModeSelect';
 
 export interface CosmicBeatGameOverlayProps {
   open: boolean;
@@ -32,17 +42,36 @@ export interface CosmicBeatGameOverlayProps {
   onTogglePlayPause: () => void;
   trackTitle?: string | null;
   trackSubtitle?: string | null;
+  stationGenre?: string | null;
 }
 
-type OverlayPhase = 'start' | 'countdown' | 'playing' | 'paused' | 'gameover';
+type ActivePanel = 'hangar' | 'leaderboard' | null;
+
+interface ActiveRunContext {
+  runSeq: number;
+  mode: CosmicRunnerMode;
+  tokenPromise: Promise<StartCosmicRunResult>;
+}
 
 const COUNTDOWN_TOTAL_SEC = 1.95; // 3 (0.55s) -> 2 (0.55s) -> 1 (0.55s) -> GO! (0.3s)
+const HUD_THROTTLE_MS = 100; // <= 10 React HUD state updates/s
 
 function formatCountdownLabel(remainingSec: number, goLabel: string): string {
   if (remainingSec > 1.4) return '3';
   if (remainingSec > 0.85) return '2';
   if (remainingSec > 0.3) return '1';
   return goLabel;
+}
+
+function detectTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hasTouchPoints =
+    typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
+  const hasTouchEvent = 'ontouchstart' in window;
+  const coarsePointer =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  return hasTouchPoints || hasTouchEvent || coarsePointer;
 }
 
 export function CosmicBeatGameOverlay({
@@ -53,6 +82,7 @@ export function CosmicBeatGameOverlay({
   onTogglePlayPause,
   trackTitle = null,
   trackSubtitle = null,
+  stationGenre = null,
 }: CosmicBeatGameOverlayProps): React.ReactElement | null {
   const { locale } = useI18n();
   const copy = useMemo(() => getCosmicRunnerCopy(locale), [locale]);
@@ -60,30 +90,82 @@ export function CosmicBeatGameOverlay({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<CosmicRunnerEngine | null>(null);
-  const analyzerRef = useRef<BeatAnalyzer | null>(null);
+  const analyzerRef = useRef<BeatAnalyzer<AudioFeatureSource> | null>(null);
 
   if (!engineRef.current) {
     engineRef.current = new CosmicRunnerEngine();
   }
   if (!analyzerRef.current) {
-    analyzerRef.current = new BeatAnalyzer();
+    analyzerRef.current = new BeatAnalyzer({ forceSynthetic: false });
   }
 
-  const [uiPhase, setUiPhase] = useState<OverlayPhase>('start');
+  const [uiPhase, setUiPhase] = useState<CosmicOverlayPhase>('start');
+  const [selectedMode, setSelectedMode] = useState<CosmicRunnerMode>('classic');
+  const [activePanel, setActivePanel] = useState<ActivePanel>(null);
+  const [leaderboardBoard, setLeaderboardBoard] = useState<CosmicRunnerBoard>('weekly');
   const [countdownText, setCountdownText] = useState<string>('3');
-  const [signalSource, setSignalSource] = useState<'live' | 'synthetic'>('synthetic');
+  const [signalSource, setSignalSource] = useState<AudioFeatureSource>('synthetic');
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [isTouchDevice, setIsTouchDevice] = useState<boolean>(() => detectTouchDevice());
+  const [beatPulse, setBeatPulse] = useState(false);
+  const [utcDateKey, setUtcDateKey] = useState<string>(() => getUtcDateKey());
+  const [progress, setProgress] = useState<CosmicProgress>(() => loadCosmicProgress());
   const [snapshot, setSnapshot] = useState<CosmicRunnerSnapshot>(() =>
     engineRef.current!.getSnapshot(),
   );
+  const [perfectStreak, setPerfectStreak] = useState(0);
+  const [perfectFlashVisible, setPerfectFlashVisible] = useState(false);
+  const [bossOutcomeBanner, setBossOutcomeBanner] = useState<'defeated' | 'escaped' | null>(null);
+  const [submitState, setSubmitState] = useState<CosmicSubmitState>({ status: 'idle' });
+  const [notEnrolledFromApi, setNotEnrolledFromApi] = useState(false);
+  const [dailyPreview, setDailyPreview] = useState<DailyLeaderboardPreview>({
+    loading: false,
+    topScore: null,
+    myRank: null,
+  });
 
-  const phaseRef = useRef<OverlayPhase>('start');
-  const thrustRef = useRef(false);
-  const countdownRemainingRef = useRef(0);
+  const stationThemeId = useMemo(() => themeForGenre(stationGenre), [stationGenre]);
+  const dailyChallenge = useMemo(() => getCosmicDailyChallenge(utcDateKey), [utcDateKey]);
+  const activeThemeId: CosmicThemeId =
+    selectedMode === 'daily' ? dailyChallenge.profile : stationThemeId;
+
+  const phaseRef = useRef<CosmicOverlayPhase>('start');
+  const activePanelRef = useRef<ActivePanel>(null);
+  const selectedModeRef = useRef<CosmicRunnerMode>('classic');
+  const activeThemeRef = useRef<CosmicThemeId>(activeThemeId);
+  const progressRef = useRef<CosmicProgress>(progress);
   const isPlayingRef = useRef(isPlaying);
   const paletteRef = useRef(palette);
   const reducedMotionRef = useRef(reducedMotion);
+  const isTouchDeviceRef = useRef(isTouchDevice);
   const copyGoLabelRef = useRef(copy.goLabel);
+  const containerHeightRef = useRef(600);
+
+  // Input refs
+  const keyThrustRef = useRef(false);
+  const keyFireRef = useRef(false);
+  const fireQueuedRef = useRef(false);
+  const fireButtonHeldRef = useRef(false);
+  const thrustPointerIdsRef = useRef<Set<number>>(new Set());
+  const firePointerIdsRef = useRef<Set<number>>(new Set());
+
+  // Timing & run tracking refs
+  const countdownRemainingRef = useRef(0);
+  const runSeqRef = useRef(0);
+  const activeRunRef = useRef<ActiveRunContext | null>(null);
+  const perfectStreakRef = useRef(0);
+  const perfectFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bossBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (perfectFlashTimerRef.current) clearTimeout(perfectFlashTimerRef.current);
+      if (bossBannerTimerRef.current) clearTimeout(bossBannerTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -100,36 +182,337 @@ export function CosmicBeatGameOverlay({
   }, [reducedMotion]);
 
   useEffect(() => {
+    isTouchDeviceRef.current = isTouchDevice;
+  }, [isTouchDevice]);
+
+  useEffect(() => {
     copyGoLabelRef.current = copy.goLabel;
   }, [copy.goLabel]);
 
-  const setPhase = useCallback((next: OverlayPhase) => {
-    phaseRef.current = next;
-    setUiPhase(next);
-    if (next !== 'playing' && next !== 'countdown') {
-      thrustRef.current = false;
-    }
+  useEffect(() => {
+    activePanelRef.current = activePanel;
+  }, [activePanel]);
+
+  useEffect(() => {
+    selectedModeRef.current = selectedMode;
+  }, [selectedMode]);
+
+  useEffect(() => {
+    activeThemeRef.current = activeThemeId;
+    engineRef.current?.setTheme(activeThemeId);
+  }, [activeThemeId]);
+
+  useEffect(() => {
+    progressRef.current = progress;
+    engineRef.current?.setCosmetics({
+      shipId: progress.selectedShip,
+      pilotId: progress.selectedPilot,
+    });
+  }, [progress]);
+
+  const clearInputs = useCallback(() => {
+    keyThrustRef.current = false;
+    keyFireRef.current = false;
+    fireQueuedRef.current = false;
+    fireButtonHeldRef.current = false;
+    thrustPointerIdsRef.current.clear();
+    firePointerIdsRef.current.clear();
   }, []);
 
-  const startMission = useCallback(() => {
-    const engine = engineRef.current;
-    const analyzer = analyzerRef.current;
-    if (!engine || !analyzer) return;
+  const setPhase = useCallback(
+    (next: CosmicOverlayPhase) => {
+      phaseRef.current = next;
+      setUiPhase(next);
+      if (next !== 'playing' && next !== 'countdown') {
+        clearInputs();
+      }
+    },
+    [clearInputs],
+  );
 
-    if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
+  const triggerPerfectFlash = useCallback(() => {
+    if (perfectFlashTimerRef.current) {
+      clearTimeout(perfectFlashTimerRef.current);
     }
+    setPerfectFlashVisible(true);
+    perfectFlashTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) {
+        setPerfectFlashVisible(false);
+      }
+    }, 650);
+  }, []);
 
-    analyzer.reset();
-    engine.reset(Date.now() >>> 0);
-    engine.setPalette(paletteRef.current);
-    engine.setReducedMotion(reducedMotionRef.current);
+  const triggerBossBanner = useCallback((kind: 'defeated' | 'escaped') => {
+    if (bossBannerTimerRef.current) {
+      clearTimeout(bossBannerTimerRef.current);
+    }
+    setBossOutcomeBanner(kind);
+    bossBannerTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) {
+        setBossOutcomeBanner(null);
+      }
+    }, kind === 'defeated' ? 2600 : 2200);
+  }, []);
 
-    countdownRemainingRef.current = COUNTDOWN_TOTAL_SEC;
-    setCountdownText('3');
+  const configureModePreview = useCallback(
+    (mode: CosmicRunnerMode, dateKeyOverride?: string) => {
+      const engine = engineRef.current;
+      const analyzer = analyzerRef.current;
+      if (!engine || !analyzer) return;
+
+      const dateKey = dateKeyOverride ?? getUtcDateKey();
+      const daily = getCosmicDailyChallenge(dateKey);
+      const themeId = mode === 'daily' ? daily.profile : stationThemeId;
+
+      if (mode === 'daily') {
+        analyzer.setSyntheticSource(
+          {
+            seed: daily.seed,
+            bpm: daily.bpm,
+            profile: daily.profile,
+            source: 'daily',
+          },
+          true,
+        );
+        analyzer.reset();
+        setSignalSource('daily');
+      } else {
+        analyzer.setSyntheticSource(null, false);
+        analyzer.reset();
+        setSignalSource(isPlayingRef.current ? 'live' : 'synthetic');
+      }
+
+      engine.configure({
+        mode,
+        themeId,
+        dateKey,
+        shipId: progressRef.current.selectedShip,
+        pilotId: progressRef.current.selectedPilot,
+      });
+      setSnapshot(engine.getSnapshot());
+    },
+    [stationThemeId],
+  );
+
+  const handleSelectMode = useCallback(
+    (mode: CosmicRunnerMode) => {
+      selectedModeRef.current = mode;
+      setSelectedMode(mode);
+      if (phaseRef.current === 'start') {
+        configureModePreview(mode);
+      }
+    },
+    [configureModePreview],
+  );
+
+  const submitScoreForRun = useCallback(
+    async (finalSnap: CosmicRunnerSnapshot, runCtx: ActiveRunContext | null) => {
+      if (!finalSnap.leaderboardEligible) {
+        setSubmitState({ status: 'idle' });
+        return;
+      }
+
+      if (!runCtx) {
+        setSubmitState({ status: 'offline' });
+        return;
+      }
+
+      setSubmitState({ status: 'submitting' });
+
+      const tokenRes = await runCtx.tokenPromise;
+      if (!mountedRef.current || runSeqRef.current !== runCtx.runSeq) return;
+
+      if (!tokenRes.ok) {
+        setSubmitState({ status: 'offline', reason: tokenRes.reason });
+        return;
+      }
+
+      if (!tokenRes.eligible) {
+        if (tokenRes.reason === 'not_enrolled') {
+          setNotEnrolledFromApi(true);
+        }
+        setSubmitState({ status: 'ineligible', reason: tokenRes.reason });
+        return;
+      }
+
+      const submitRes = await submitCosmicScore(tokenRes.token, {
+        score: finalSnap.score,
+        distance: finalSnap.distance,
+        elapsedSec: finalSnap.elapsedSec,
+        orbs: finalSnap.orbs,
+        maxCombo: finalSnap.maxCombo,
+        bossesDefeated: finalSnap.bossesDefeated,
+        perfectShots: finalSnap.perfectShots,
+        ufosDestroyed: finalSnap.ufosDestroyed,
+        shipId: finalSnap.shipId,
+        pilotId: finalSnap.pilotId,
+      });
+
+      if (!mountedRef.current || runSeqRef.current !== runCtx.runSeq) return;
+
+      if (submitRes.accepted) {
+        setSubmitState({ status: 'accepted', boards: submitRes.boards });
+      } else {
+        if (submitRes.reason === 'not_enrolled') {
+          setNotEnrolledFromApi(true);
+        }
+        if (submitRes.reason === 'network') {
+          setSubmitState({ status: 'offline', reason: submitRes.reason });
+        } else {
+          setSubmitState({
+            status: 'rejected',
+            reason: submitRes.reason,
+            error: submitRes.error,
+          });
+        }
+      }
+    },
+    [],
+  );
+
+  const handleRunGameOver = useCallback(
+    (finalSnap: CosmicRunnerSnapshot) => {
+      const engine = engineRef.current;
+      if (engine) {
+        const updatedProgress = engine.finishRun();
+        setProgress(updatedProgress);
+      }
+      setPhase('gameover');
+      void submitScoreForRun(finalSnap, activeRunRef.current);
+    },
+    [setPhase, submitScoreForRun],
+  );
+
+  const handleExitZen = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const updatedProgress = engine.finishRun();
+    setProgress(updatedProgress);
     setSnapshot(engine.getSnapshot());
-    setPhase('countdown');
+    setSubmitState({ status: 'idle' });
+    setPhase('zen_summary');
   }, [setPhase]);
+
+  const handleOverlayClose = useCallback(() => {
+    const engine = engineRef.current;
+    const phase = phaseRef.current;
+    if (
+      engine &&
+      engine.getSnapshot().zen &&
+      (phase === 'playing' || phase === 'paused' || phase === 'countdown')
+    ) {
+      const updated = engine.finishRun();
+      setProgress(updated);
+    }
+    onClose();
+  }, [onClose]);
+
+  const startMission = useCallback(
+    (modeOverride?: CosmicRunnerMode) => {
+      const engine = engineRef.current;
+      const analyzer = analyzerRef.current;
+      if (!engine || !analyzer) return;
+
+      const modeToRun = modeOverride ?? selectedModeRef.current;
+      setSelectedMode(modeToRun);
+      setActivePanel(null);
+
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+
+      const dateKey = getUtcDateKey();
+      setUtcDateKey(dateKey);
+      const daily = modeToRun === 'daily' ? getCosmicDailyChallenge(dateKey) : null;
+      const seed = daily ? daily.seed : (Date.now() >>> 0);
+      const themeId = daily ? daily.profile : stationThemeId;
+
+      if (daily) {
+        analyzer.setSyntheticSource(
+          {
+            seed: daily.seed,
+            bpm: daily.bpm,
+            profile: daily.profile,
+            source: 'daily',
+          },
+          true,
+        );
+        analyzer.reset();
+        setSignalSource('daily');
+      } else {
+        analyzer.setSyntheticSource(null, false);
+        analyzer.reset();
+        setSignalSource(isPlayingRef.current ? 'live' : 'synthetic');
+      }
+
+      const currentProgress = progressRef.current;
+      engine.reset(seed, {
+        mode: modeToRun,
+        shipId: currentProgress.selectedShip,
+        pilotId: currentProgress.selectedPilot,
+        themeId,
+        dateKey,
+      });
+      engine.setPalette(paletteRef.current);
+      engine.setReducedMotion(reducedMotionRef.current);
+
+      const runSeq = ++runSeqRef.current;
+      const tokenPromise = startCosmicRun(modeToRun);
+      tokenPromise
+        .then((res) => {
+          if (mountedRef.current && runSeqRef.current === runSeq && res.ok && !res.eligible) {
+            if (res.reason === 'not_enrolled') {
+              setNotEnrolledFromApi(true);
+            }
+          }
+        })
+        .catch(() => {
+          // Non-blocking: run continues as unranked
+        });
+
+      activeRunRef.current = {
+        runSeq,
+        mode: modeToRun,
+        tokenPromise,
+      };
+
+      clearInputs();
+      perfectStreakRef.current = 0;
+      setPerfectStreak(0);
+      setPerfectFlashVisible(false);
+      setBossOutcomeBanner(null);
+      setBeatPulse(false);
+      setSubmitState({ status: 'idle' });
+
+      countdownRemainingRef.current = COUNTDOWN_TOTAL_SEC;
+      setCountdownText('3');
+      setSnapshot(engine.getSnapshot());
+      setPhase('countdown');
+    },
+    [clearInputs, setPhase, stationThemeId],
+  );
+
+  const returnToModeSelect = useCallback(() => {
+    const engine = engineRef.current;
+    if (engine) {
+      const dateKey = getUtcDateKey();
+      setUtcDateKey(dateKey);
+      const mode = selectedModeRef.current;
+      const daily = mode === 'daily' ? getCosmicDailyChallenge(dateKey) : null;
+      engine.reset(daily ? daily.seed : undefined, {
+        mode,
+        shipId: progressRef.current.selectedShip,
+        pilotId: progressRef.current.selectedPilot,
+        themeId: daily ? daily.profile : stationThemeId,
+        dateKey,
+      });
+      configureModePreview(mode, dateKey);
+    }
+    setSubmitState({ status: 'idle' });
+    setPerfectStreak(0);
+    setBossOutcomeBanner(null);
+    setPhase('start');
+  }, [configureModePreview, setPhase, stationThemeId]);
 
   const togglePause = useCallback(() => {
     const current = phaseRef.current;
@@ -144,35 +527,106 @@ export function CosmicBeatGameOverlay({
     }
   }, [setPhase]);
 
-  // Reset to start screen whenever overlay opens
+  // Reset to start screen and fetch daily leaderboard preview whenever overlay opens
   useEffect(() => {
     if (!open) return;
+
+    const freshProgress = loadCosmicProgress();
+    setProgress(freshProgress);
+    progressRef.current = freshProgress;
+
+    const today = getUtcDateKey();
+    setUtcDateKey(today);
+    setSelectedMode('classic');
+    selectedModeRef.current = 'classic';
+    setActivePanel(null);
+    setSubmitState({ status: 'idle' });
+    setPerfectStreak(0);
+    perfectStreakRef.current = 0;
+    setPerfectFlashVisible(false);
+    setBossOutcomeBanner(null);
+    setBeatPulse(false);
+    countdownRemainingRef.current = 0;
+    clearInputs();
+
     const engine = engineRef.current;
     const analyzer = analyzerRef.current;
     if (engine && analyzer) {
+      analyzer.setSyntheticSource(null, false);
       analyzer.reset();
-      engine.reset();
+      engine.reset(undefined, {
+        mode: 'classic',
+        shipId: freshProgress.selectedShip,
+        pilotId: freshProgress.selectedPilot,
+        themeId: stationThemeId,
+        dateKey: today,
+      });
       engine.setPalette(paletteRef.current);
       engine.setReducedMotion(reducedMotionRef.current);
       setSnapshot(engine.getSnapshot());
     }
-    countdownRemainingRef.current = 0;
-    thrustRef.current = false;
     setSignalSource(isPlayingRef.current ? 'live' : 'synthetic');
     setPhase('start');
-  }, [open, setPhase]);
 
-  // Track prefers-reduced-motion media query
+    const controller = new AbortController();
+    setDailyPreview((prev) => ({ ...prev, loading: true }));
+    void fetchCosmicLeaderboard('daily', {
+      limit: 1,
+      date: today,
+      signal: controller.signal,
+    }).then((res) => {
+      if (controller.signal.aborted || !mountedRef.current) return;
+      if (res.ok && res.configured) {
+        setDailyPreview({
+          loading: false,
+          topScore: res.entries[0]?.score ?? null,
+          myRank: res.me?.rank ?? null,
+        });
+      } else {
+        setDailyPreview({ loading: false, topScore: null, myRank: null });
+      }
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [clearInputs, open, setPhase, stationThemeId]);
+
+  // Update preview theme when stationGenre changes on start screen
+  useEffect(() => {
+    if (!open || uiPhase !== 'start') return;
+    if (selectedMode !== 'daily') {
+      engineRef.current?.setTheme(stationThemeId);
+    }
+  }, [open, uiPhase, selectedMode, stationThemeId]);
+
+  // Track prefers-reduced-motion & coarse pointer
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const sync = (): void => setReducedMotion(mq.matches);
-    sync();
-    if (typeof mq.addEventListener === 'function') {
-      mq.addEventListener('change', sync);
-      return () => mq.removeEventListener('change', sync);
+    const motionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncMotion = (): void => setReducedMotion(motionMq.matches);
+    syncMotion();
+
+    const pointerMq = window.matchMedia('(pointer: coarse)');
+    const syncPointer = (): void => {
+      setIsTouchDevice(detectTouchDevice());
+    };
+    syncPointer();
+
+    if (typeof motionMq.addEventListener === 'function') {
+      motionMq.addEventListener('change', syncMotion);
     }
-    return undefined;
+    if (typeof pointerMq.addEventListener === 'function') {
+      pointerMq.addEventListener('change', syncPointer);
+    }
+    return () => {
+      if (typeof motionMq.removeEventListener === 'function') {
+        motionMq.removeEventListener('change', syncMotion);
+      }
+      if (typeof pointerMq.removeEventListener === 'function') {
+        pointerMq.removeEventListener('change', syncPointer);
+      }
+    };
   }, []);
 
   // Lock body scroll while open
@@ -199,11 +653,19 @@ export function CosmicBeatGameOverlay({
       if (key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
+        if (activePanelRef.current !== null) {
+          setActivePanel(null);
+          return;
+        }
         if (phase === 'playing' || phase === 'countdown') {
           setPhase('paused');
         } else {
-          onClose();
+          handleOverlayClose();
         }
+        return;
+      }
+
+      if (activePanelRef.current !== null) {
         return;
       }
 
@@ -221,7 +683,14 @@ export function CosmicBeatGameOverlay({
           event.stopPropagation();
           return;
         }
-        if (phase === 'start' || phase === 'gameover') {
+        if (phase === 'playing') {
+          event.preventDefault();
+          event.stopPropagation();
+          keyFireRef.current = true;
+          fireQueuedRef.current = true;
+          return;
+        }
+        if (phase === 'start' || phase === 'gameover' || phase === 'zen_summary') {
           event.preventDefault();
           event.stopPropagation();
           startMission();
@@ -235,13 +704,23 @@ export function CosmicBeatGameOverlay({
         }
       }
 
+      if (lower === 'f' || lower === 'j' || lower === 'x') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (phase === 'playing') {
+          keyFireRef.current = true;
+          fireQueuedRef.current = true;
+        }
+        return;
+      }
+
       const isThrustKey =
         key === ' ' || event.code === 'Space' || key === 'ArrowUp' || lower === 'w';
       if (isThrustKey) {
         event.preventDefault();
         event.stopPropagation();
         if (phase === 'playing' || phase === 'countdown') {
-          thrustRef.current = true;
+          keyThrustRef.current = true;
         }
       }
     };
@@ -250,23 +729,21 @@ export function CosmicBeatGameOverlay({
       const key = event.key;
       const lower = key.toLowerCase();
       if (key === ' ' || event.code === 'Space' || key === 'ArrowUp' || lower === 'w') {
-        thrustRef.current = false;
+        keyThrustRef.current = false;
+      } else if (lower === 'f' || lower === 'j' || lower === 'x' || key === 'Enter') {
+        keyFireRef.current = false;
       }
-    };
-
-    const clearThrust = (): void => {
-      thrustRef.current = false;
     };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', clearThrust);
+    window.addEventListener('blur', clearInputs);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', clearThrust);
+      window.removeEventListener('blur', clearInputs);
     };
-  }, [open, onClose, setPhase, startMission, togglePause]);
+  }, [clearInputs, handleOverlayClose, open, setPhase, startMission, togglePause]);
 
   // High-DPI Canvas sizing, visibility auto-pause, and rAF loop (runs only while open)
   useEffect(() => {
@@ -280,12 +757,14 @@ export function CosmicBeatGameOverlay({
 
     let cssWidth = Math.max(1, container.clientWidth || window.innerWidth || 1280);
     let cssHeight = Math.max(1, container.clientHeight || window.innerHeight || 720);
+    containerHeightRef.current = cssHeight;
     let dpr = Math.min(2, window.devicePixelRatio || 1);
 
     const syncCanvasSize = (): void => {
       const rect = container.getBoundingClientRect();
       cssWidth = Math.max(1, Math.round(rect.width || window.innerWidth || 1280));
       cssHeight = Math.max(1, Math.round(rect.height || window.innerHeight || 720));
+      containerHeightRef.current = cssHeight;
       dpr = Math.min(2, window.devicePixelRatio || 1);
 
       const pixelWidth = Math.max(1, Math.floor(cssWidth * dpr));
@@ -321,15 +800,26 @@ export function CosmicBeatGameOverlay({
     let elapsedSec = 0;
     let lastHudSyncAt = 0;
     let lastSnapshot = engine.getSnapshot();
-    let lastSource: 'live' | 'synthetic' = signalSource;
+    let lastSource: AudioFeatureSource | null = null;
     let lastCountdownLabel = '3';
+
+    let prevShotsFired = lastSnapshot.shotsFired;
+    let prevPerfectShots = lastSnapshot.perfectShots;
+    let prevBossesDefeated = lastSnapshot.bossesDefeated;
+    let prevLastEvent = lastSnapshot.lastEvent ?? null;
+
+    let lastBeatSec = -10;
+    let beatIntervalSec = 60 / 118;
+    let nextPredictedBeatSec = Number.POSITIVE_INFINITY;
+    let beatPulseUntilSec = -10;
+    let lastBeatPulseState = false;
 
     const isHidden = (): boolean =>
       typeof document !== 'undefined' && Boolean(document.hidden);
 
     const handleVisibilityChange = (): void => {
       if (isHidden()) {
-        thrustRef.current = false;
+        clearInputs();
         if (phaseRef.current === 'playing' || phaseRef.current === 'countdown') {
           setPhase('paused');
         }
@@ -354,13 +844,35 @@ export function CosmicBeatGameOverlay({
 
       const phase = phaseRef.current;
 
-      // Read live audio bins when music is playing; fall back automatically when paused or unanalysable
       const rawBins = isPlayingRef.current ? getWebAudioFrequencyData() : null;
       const features = analyzer.analyze(rawBins, dtSec);
 
       if (features.source !== lastSource) {
         lastSource = features.source;
         setSignalSource(features.source);
+      }
+
+      if (features.isBeat) {
+        const diff = elapsedSec - lastBeatSec;
+        if (lastBeatSec > 0 && diff >= 0.22 && diff <= 1.5) {
+          beatIntervalSec = beatIntervalSec * 0.65 + diff * 0.35;
+        }
+        lastBeatSec = elapsedSec;
+        nextPredictedBeatSec = elapsedSec + beatIntervalSec;
+        beatPulseUntilSec = elapsedSec + 0.14;
+      } else if (elapsedSec >= nextPredictedBeatSec - 0.05 && lastBeatSec > 0) {
+        beatPulseUntilSec = elapsedSec + 0.14;
+        nextPredictedBeatSec += beatIntervalSec;
+      }
+
+      const pulseNow =
+        phase === 'playing' &&
+        isTouchDeviceRef.current &&
+        !reducedMotionRef.current &&
+        elapsedSec <= beatPulseUntilSec;
+      if (pulseNow !== lastBeatPulseState) {
+        lastBeatPulseState = pulseNow;
+        setBeatPulse(pulseNow);
       }
 
       if (phase === 'countdown') {
@@ -373,18 +885,56 @@ export function CosmicBeatGameOverlay({
           lastCountdownLabel = label;
           setCountdownText(label);
         }
-        engine.update(dtSec, { thrust: false }, features);
+        engine.update(dtSec, { thrust: false, fire: false }, features);
 
         if (countdownRemainingRef.current <= 0) {
           engine.start();
           setPhase('playing');
           const startedSnap = engine.getSnapshot();
           lastSnapshot = startedSnap;
+          prevShotsFired = startedSnap.shotsFired;
+          prevPerfectShots = startedSnap.perfectShots;
+          prevBossesDefeated = startedSnap.bossesDefeated;
+          prevLastEvent = startedSnap.lastEvent ?? null;
           setSnapshot(startedSnap);
         }
       } else if (phase === 'playing') {
-        engine.update(dtSec, { thrust: thrustRef.current }, features);
+        const thrust = keyThrustRef.current || thrustPointerIdsRef.current.size > 0;
+        const fire =
+          fireQueuedRef.current ||
+          keyFireRef.current ||
+          firePointerIdsRef.current.size > 0 ||
+          fireButtonHeldRef.current;
+        fireQueuedRef.current = false;
+
+        engine.update(dtSec, { thrust, fire }, features);
         const nextSnap = engine.getSnapshot();
+
+        if (nextSnap.perfectShots > prevPerfectShots) {
+          perfectStreakRef.current += nextSnap.perfectShots - prevPerfectShots;
+          setPerfectStreak(perfectStreakRef.current);
+          triggerPerfectFlash();
+        } else if (nextSnap.shotsFired > prevShotsFired && !nextSnap.lastShotPerfect) {
+          perfectStreakRef.current = 0;
+          setPerfectStreak(0);
+        }
+
+        if (
+          nextSnap.bossesDefeated > prevBossesDefeated ||
+          (nextSnap.lastEvent === 'boss_defeated' && prevLastEvent !== 'boss_defeated')
+        ) {
+          triggerBossBanner('defeated');
+        } else if (
+          nextSnap.lastEvent === 'boss_escaped' &&
+          prevLastEvent !== 'boss_escaped'
+        ) {
+          triggerBossBanner('escaped');
+        }
+
+        prevShotsFired = nextSnap.shotsFired;
+        prevPerfectShots = nextSnap.perfectShots;
+        prevBossesDefeated = nextSnap.bossesDefeated;
+        prevLastEvent = nextSnap.lastEvent ?? null;
 
         const discreteChanged =
           nextSnap.state !== lastSnapshot.state ||
@@ -393,19 +943,24 @@ export function CosmicBeatGameOverlay({
           nextSnap.orbs !== lastSnapshot.orbs ||
           nextSnap.shield !== lastSnapshot.shield ||
           nextSnap.slowmo !== lastSnapshot.slowmo ||
-          nextSnap.hyperdrive !== lastSnapshot.hyperdrive;
+          nextSnap.hyperdrive !== lastSnapshot.hyperdrive ||
+          nextSnap.bossIncoming !== lastSnapshot.bossIncoming ||
+          Boolean(nextSnap.boss?.active) !== Boolean(lastSnapshot.boss?.active) ||
+          nextSnap.boss?.phase !== lastSnapshot.boss?.phase ||
+          nextSnap.bossesDefeated !== lastSnapshot.bossesDefeated ||
+          nextSnap.perfectShots !== lastSnapshot.perfectShots;
 
         if (nextSnap.state === 'gameover') {
           lastSnapshot = nextSnap;
           setSnapshot(nextSnap);
-          setPhase('gameover');
-        } else if (discreteChanged || timestamp - lastHudSyncAt >= 75) {
+          handleRunGameOver(nextSnap);
+        } else if (discreteChanged || timestamp - lastHudSyncAt >= HUD_THROTTLE_MS) {
           lastHudSyncAt = timestamp;
           lastSnapshot = nextSnap;
           setSnapshot(nextSnap);
         }
-      } else if (phase === 'start' || phase === 'gameover') {
-        engine.update(dtSec, { thrust: false }, features);
+      } else if (phase === 'start' || phase === 'gameover' || phase === 'zen_summary') {
+        engine.update(dtSec, { thrust: false, fire: false }, features);
       }
 
       if (ctx) {
@@ -415,6 +970,9 @@ export function CosmicBeatGameOverlay({
         engine.render(ctx, cssWidth, cssHeight, elapsedSec, {
           palette: paletteRef.current,
           reducedMotion: reducedMotionRef.current,
+          themeId: activeThemeRef.current,
+          shipId: progressRef.current.selectedShip,
+          pilotId: progressRef.current.selectedPilot,
         });
       }
 
@@ -438,14 +996,29 @@ export function CosmicBeatGameOverlay({
       resizeObserver?.disconnect();
       window.removeEventListener('resize', syncCanvasSize);
     };
-  }, [open, setPhase]);
+  }, [clearInputs, handleRunGameOver, open, setPhase, triggerBossBanner, triggerPerfectFlash]);
 
   if (!open) return null;
 
   const handleCanvasPointerDown = (event: React.PointerEvent<HTMLCanvasElement>): void => {
     if (uiPhase !== 'playing' && uiPhase !== 'countdown') return;
+    if (event.pointerType === 'touch') {
+      setIsTouchDevice(true);
+    }
     event.preventDefault();
-    thrustRef.current = true;
+
+    if (event.button === 2) {
+      if (uiPhase === 'playing') {
+        firePointerIdsRef.current.add(event.pointerId);
+        fireQueuedRef.current = true;
+      }
+    } else if (thrustPointerIdsRef.current.size === 0) {
+      thrustPointerIdsRef.current.add(event.pointerId);
+    } else if (uiPhase === 'playing') {
+      firePointerIdsRef.current.add(event.pointerId);
+      fireQueuedRef.current = true;
+    }
+
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -453,9 +1026,29 @@ export function CosmicBeatGameOverlay({
     }
   };
 
-  const handleCanvasPointerRelease = (): void => {
-    thrustRef.current = false;
+  const handleCanvasPointerRelease = (event: React.PointerEvent<HTMLCanvasElement>): void => {
+    thrustPointerIdsRef.current.delete(event.pointerId);
+    firePointerIdsRef.current.delete(event.pointerId);
   };
+
+  const handleFireButtonPointerDown = (event: React.PointerEvent<HTMLButtonElement>): void => {
+    fireButtonHeldRef.current = true;
+    fireQueuedRef.current = true;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Ignore synthetic pointer events in tests
+    }
+  };
+
+  const handleFireButtonPointerUp = (): void => {
+    fireButtonHeldRef.current = false;
+  };
+
+  const shipYPercent =
+    containerHeightRef.current > 0
+      ? (snapshot.shipY / containerHeightRef.current) * 100
+      : 50;
 
   return (
     <div
@@ -465,6 +1058,7 @@ export function CosmicBeatGameOverlay({
       aria-label={copy.dialogAria}
       data-testid="cosmic-game-overlay"
       data-phase={uiPhase}
+      data-mode={selectedMode}
       className="fixed inset-0 z-[60] overflow-hidden bg-[#040714] text-white select-none"
     >
       {/* Full-bleed Game Canvas */}
@@ -476,242 +1070,64 @@ export function CosmicBeatGameOverlay({
         onPointerUp={handleCanvasPointerRelease}
         onPointerCancel={handleCanvasPointerRelease}
         onLostPointerCapture={handleCanvasPointerRelease}
+        onContextMenu={(e) => {
+          if (uiPhase === 'playing' || uiPhase === 'countdown') {
+            e.preventDefault();
+          }
+        }}
         style={{ touchAction: 'none' }}
         className="block h-full w-full touch-none"
       />
 
-      {/* Top Glassmorphic Game HUD */}
-      <header className="ez-safe-top pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-wrap items-start justify-between gap-2 px-3 py-3 sm:px-5 sm:py-4">
-        {/* Top-Left: Score + Combo + Best */}
-        <div className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-white/15 bg-[#0a1024]/65 px-3.5 py-2 backdrop-blur-2xl shadow-lg">
-          <div>
-            <p className="text-[10px] font-semibold tracking-wider text-slate-300/80 uppercase">
-              {copy.scoreLabel}
-            </p>
-            <p
-              data-testid="cosmic-game-score"
-              className="font-mono text-lg font-bold leading-tight tabular-nums text-white sm:text-xl"
-            >
-              {snapshot.score.toLocaleString()}
-            </p>
-          </div>
+      {/* Top HUD + Boss HUD + Perfect Flash + Touch Fire Button */}
+      <CosmicHud
+        copy={copy}
+        uiPhase={uiPhase}
+        snapshot={snapshot}
+        signalSource={signalSource}
+        isPlaying={isPlaying}
+        reducedMotion={reducedMotion}
+        trackTitle={trackTitle}
+        trackSubtitle={trackSubtitle}
+        perfectStreak={perfectStreak}
+        perfectFlashVisible={perfectFlashVisible}
+        shipYPercent={shipYPercent}
+        bossOutcomeBanner={bossOutcomeBanner}
+        showTouchFire={isTouchDevice}
+        beatPulse={beatPulse}
+        onTogglePause={togglePause}
+        onExitZen={handleExitZen}
+        onTogglePlayPause={onTogglePlayPause}
+        onClose={handleOverlayClose}
+        onFirePointerDown={handleFireButtonPointerDown}
+        onFirePointerUp={handleFireButtonPointerUp}
+      />
 
-          <div className="h-7 w-px bg-white/15" />
-
-          <div>
-            <p className="text-[10px] font-semibold tracking-wider text-slate-300/80 uppercase">
-              {copy.comboLabel}
-            </p>
-            <p
-              className={`font-mono text-sm font-bold leading-tight tabular-nums sm:text-base ${
-                snapshot.combo >= 4
-                  ? 'text-fuchsia-300'
-                  : snapshot.combo > 1
-                    ? 'text-cyan-300'
-                    : 'text-slate-200'
-              }`}
-            >
-              x{snapshot.combo}
-            </p>
-          </div>
-
-          <div className="hidden h-7 w-px bg-white/15 sm:block" />
-
-          <div className="hidden sm:block">
-            <p className="text-[10px] font-semibold tracking-wider text-slate-300/80 uppercase">
-              {copy.bestLabel}
-            </p>
-            <p className="font-mono text-sm font-semibold leading-tight tabular-nums text-amber-300">
-              {(snapshot.best ?? 0).toLocaleString()}
-            </p>
-          </div>
-        </div>
-
-        {/* Top-Center: Hearts + Active Power-ups / Hyperdrive */}
-        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
-          <div
-            aria-label={`${copy.livesAria}: ${snapshot.lives}/3`}
-            className="flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#0a1024]/65 px-3 py-2 backdrop-blur-2xl shadow-lg"
-          >
-            {[0, 1, 2].map((idx) => {
-              const alive = idx < snapshot.lives;
-              return (
-                <Heart
-                  key={idx}
-                  className={`h-4 w-4 transition sm:h-4.5 sm:w-4.5 ${
-                    alive
-                      ? 'fill-rose-500 text-rose-400 drop-shadow-[0_0_8px_rgba(244,63,94,0.7)]'
-                      : 'text-slate-600'
-                  }`}
-                />
-              );
-            })}
-          </div>
-
-          {snapshot.shield ? (
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/45 bg-cyan-500/20 px-3 py-1.5 text-xs font-bold tracking-wide text-cyan-200 backdrop-blur-xl shadow-[0_0_14px_rgba(34,211,238,0.3)]">
-              <Shield className="h-3.5 w-3.5" />
-              <span>{copy.shieldChip}</span>
-            </div>
-          ) : null}
-
-          {snapshot.slowmo ? (
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-400/45 bg-blue-500/20 px-3 py-1.5 text-xs font-bold tracking-wide text-blue-200 backdrop-blur-xl shadow-[0_0_14px_rgba(96,165,250,0.3)]">
-              <Clock className="h-3.5 w-3.5" />
-              <span>
-                {copy.slowmoChip} {snapshot.slowmoRemainingSec.toFixed(1)}s
-              </span>
-            </div>
-          ) : null}
-
-          {snapshot.hyperdrive ? (
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-fuchsia-400/50 bg-gradient-to-r from-violet-600/45 via-fuchsia-500/40 to-cyan-500/40 px-3 py-1.5 text-xs font-extrabold tracking-wider text-white backdrop-blur-xl shadow-[0_0_18px_rgba(244,114,182,0.45)]">
-              <Zap className="h-3.5 w-3.5 text-amber-300" />
-              <span>{copy.hyperdriveChip}</span>
-            </div>
-          ) : null}
-        </div>
-
-        {/* Top-Right: Signal Badge + Now Playing + Music & Game Controls */}
-        <div className="pointer-events-auto flex items-center gap-2">
-          <div
-            role="status"
-            data-testid="cosmic-game-signal-badge"
-            className="hidden items-center gap-2 rounded-2xl border border-white/15 bg-[#0a1024]/65 px-3 py-2 text-xs font-medium text-slate-100 backdrop-blur-2xl shadow-lg md:inline-flex"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                signalSource === 'live'
-                  ? 'animate-pulse bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.85)]'
-                  : 'animate-pulse bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,0.85)]'
-              }`}
-            />
-            <span>
-              {signalSource === 'live' ? copy.liveSyncBadge : copy.demoSignalBadge}
-            </span>
-          </div>
-
-          {trackTitle ? (
-            <div className="hidden max-w-[180px] rounded-2xl border border-white/15 bg-[#0a1024]/65 px-3 py-1.5 backdrop-blur-2xl shadow-lg lg:block">
-              <p className="truncate text-xs font-semibold text-white">{trackTitle}</p>
-              {trackSubtitle ? (
-                <p className="truncate text-[10px] text-slate-300/75">{trackSubtitle}</p>
-              ) : null}
-            </div>
-          ) : null}
-
-          {uiPhase === 'playing' || uiPhase === 'paused' || uiPhase === 'countdown' ? (
-            <button
-              type="button"
-              onClick={togglePause}
-              aria-label={uiPhase === 'paused' ? copy.resumeAria : copy.pauseAria}
-              title={uiPhase === 'paused' ? copy.resumeAria : copy.pauseAria}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-[#0a1024]/70 text-slate-100 backdrop-blur-2xl transition hover:border-white/30 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-sky-400"
-            >
-              {uiPhase === 'paused' ? (
-                <Play className="h-4 w-4 translate-x-0.5 fill-current" />
-              ) : (
-                <Pause className="h-4 w-4" />
-              )}
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={onTogglePlayPause}
-            aria-label={isPlaying ? copy.pauseMusicAria : copy.playMusicAria}
-            title={isPlaying ? copy.pauseMusicAria : copy.playMusicAria}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/15 bg-[#0a1024]/70 px-3 text-xs font-semibold text-slate-100 backdrop-blur-2xl transition hover:border-cyan-400/40 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-sky-400"
-          >
-            {isPlaying ? (
-              <Pause className="h-3.5 w-3.5 text-cyan-300" />
-            ) : (
-              <Play className="h-3.5 w-3.5 fill-current text-violet-300" />
-            )}
-            <span className="hidden sm:inline">
-              {signalSource === 'live' ? 'LIVE' : 'DEMO'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={copy.closeAria}
-            title={copy.closeAria}
-            data-testid="cosmic-game-close-button"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-[#0a1024]/70 text-slate-200 backdrop-blur-2xl transition hover:border-rose-400/45 hover:bg-rose-500/20 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
-          >
-            <X className="h-4.5 w-4.5" />
-          </button>
-        </div>
-      </header>
-
-      {/* Center Screen Overlays: START / COUNTDOWN / PAUSED / GAMEOVER */}
+      {/* Start Screen */}
       {uiPhase === 'start' ? (
-        <div className="absolute inset-0 z-20 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-3xl border border-white/15 bg-[#0a1024]/78 p-6 text-center backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(0,0,0,0.9)] sm:p-8">
-            <div className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-3 py-1 text-xs font-semibold text-cyan-200">
-              <Gamepad2 className="h-3.5 w-3.5" />
-              <span>{signalSource === 'live' ? copy.liveSyncBadge : copy.demoSignalBadge}</span>
-            </div>
-
-            <h2 className="bg-gradient-to-r from-cyan-300 via-violet-300 to-fuchsia-400 bg-clip-text text-3xl font-extrabold tracking-tight text-transparent sm:text-4xl">
-              {copy.title}
-            </h2>
-
-            <p className="mt-3 text-sm leading-relaxed text-slate-200/90 sm:text-base">
-              {copy.pitch}
-            </p>
-
-            <div className="mt-5 space-y-1.5 rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-slate-200/85">
-              <p className="font-semibold text-white">{copy.controlsHintPrimary}</p>
-              <p className="text-slate-300/75">{copy.controlsHintSecondary}</p>
-            </div>
-
-            <div className="mt-4 flex items-center justify-center gap-2 text-sm font-semibold text-amber-300">
-              <Trophy className="h-4 w-4" />
-              <span>
-                {copy.bestLabel}: {(snapshot.best ?? 0).toLocaleString()}
-              </span>
-            </div>
-
-            {!isPlaying ? (
-              <div className="mt-4 flex flex-col items-center gap-2 rounded-2xl border border-violet-400/25 bg-violet-500/10 px-4 py-2.5 text-xs text-violet-100">
-                <p>{copy.musicSyncTip}</p>
-                <button
-                  type="button"
-                  onClick={onTogglePlayPause}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-violet-300/35 bg-violet-500/25 px-3 py-1 text-xs font-semibold text-white transition hover:bg-violet-500/40"
-                >
-                  <Play className="h-3 w-3 fill-current" />
-                  <span>{copy.startMusicAction}</span>
-                </button>
-              </div>
-            ) : null}
-
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={startMission}
-                data-testid="cosmic-game-start-button"
-                className="inline-flex min-w-[168px] items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-cyan-500 px-7 py-3 text-base font-bold text-white shadow-[0_0_28px_rgba(139,92,246,0.5)] transition hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-sky-400"
-              >
-                <Sparkles className="h-4.5 w-4.5" />
-                <span>{copy.startButton}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="inline-flex items-center justify-center rounded-full border border-white/15 bg-white/5 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
-              >
-                {copy.backToVisualsButton}
-              </button>
-            </div>
-          </div>
-        </div>
+        <CosmicModeSelect
+          copy={copy}
+          selectedMode={selectedMode}
+          onSelectMode={handleSelectMode}
+          onStart={(mode) => startMission(mode)}
+          onOpenHangar={() => setActivePanel('hangar')}
+          onOpenLeaderboard={() => {
+            setLeaderboardBoard(selectedMode === 'daily' ? 'daily' : 'weekly');
+            setActivePanel('leaderboard');
+          }}
+          onClose={handleOverlayClose}
+          onTogglePlayPause={onTogglePlayPause}
+          isPlaying={isPlaying}
+          signalSource={signalSource}
+          activeThemeId={activeThemeId}
+          dailyChallenge={dailyChallenge}
+          dailyPreview={dailyPreview}
+          progress={progress}
+          bestScore={snapshot.best ?? 0}
+        />
       ) : null}
 
+      {/* Countdown */}
       {uiPhase === 'countdown' ? (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
           <div
@@ -725,17 +1141,18 @@ export function CosmicBeatGameOverlay({
         </div>
       ) : null}
 
+      {/* Paused Modal */}
       {uiPhase === 'paused' ? (
         <div className="absolute inset-0 z-20 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl border border-white/15 bg-[#0a1024]/82 p-6 text-center backdrop-blur-2xl shadow-2xl sm:p-7">
+          <div className="w-full max-w-md rounded-3xl border border-white/15 bg-[#0a1024]/85 p-6 text-center backdrop-blur-2xl shadow-2xl sm:p-7">
             <h2 className="text-2xl font-extrabold text-white">{copy.pausedTitle}</h2>
             <p className="mt-2 text-sm text-slate-300/85">{copy.pausedHint}</p>
 
-            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:justify-center">
               <button
                 type="button"
                 onClick={togglePause}
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-cyan-500 px-6 py-2.5 text-sm font-bold text-white shadow-lg transition hover:scale-105"
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-cyan-500 px-6 py-2.5 text-sm font-bold text-white shadow-lg transition hover:scale-105 focus-visible:outline-2 focus-visible:outline-sky-400"
               >
                 <Play className="h-4 w-4 fill-current" />
                 <span>{copy.resumeButton}</span>
@@ -743,17 +1160,27 @@ export function CosmicBeatGameOverlay({
 
               <button
                 type="button"
-                onClick={startMission}
-                className="inline-flex items-center justify-center gap-2 rounded-full border border-white/15 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
+                onClick={() => startMission(selectedMode)}
+                className="inline-flex items-center justify-center gap-2 rounded-full border border-white/15 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-sky-400"
               >
                 <RotateCcw className="h-4 w-4" />
                 <span>{copy.restartButton}</span>
               </button>
 
+              {snapshot.zen ? (
+                <button
+                  type="button"
+                  onClick={handleExitZen}
+                  className="inline-flex items-center justify-center rounded-full border border-teal-400/40 bg-teal-500/20 px-5 py-2.5 text-sm font-bold text-teal-100 transition hover:bg-teal-500/35 focus-visible:outline-2 focus-visible:outline-sky-400"
+                >
+                  {copy.exitZenButton}
+                </button>
+              ) : null}
+
               <button
                 type="button"
-                onClick={onClose}
-                className="inline-flex items-center justify-center rounded-full border border-white/15 bg-white/5 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-white/15"
+                onClick={handleOverlayClose}
+                className="inline-flex items-center justify-center rounded-full border border-white/15 bg-white/5 px-5 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-sky-400"
               >
                 {copy.backToVisualsButton}
               </button>
@@ -762,71 +1189,54 @@ export function CosmicBeatGameOverlay({
         </div>
       ) : null}
 
-      {uiPhase === 'gameover' ? (
-        <div className="absolute inset-0 z-20 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl border border-white/15 bg-[#0a1024]/84 p-6 text-center backdrop-blur-2xl shadow-[0_24px_70px_-15px_rgba(0,0,0,0.9)] sm:p-8">
-            {snapshot.isNewRecord ? (
-              <div className="mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-300/45 bg-amber-400/20 px-3 py-1 text-xs font-bold text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.35)]">
-                <Trophy className="h-3.5 w-3.5" />
-                <span>{copy.newRecordBadge}</span>
-              </div>
-            ) : null}
-
-            <h2 className="bg-gradient-to-r from-rose-300 via-fuchsia-300 to-violet-300 bg-clip-text text-3xl font-extrabold text-transparent">
-              {copy.gameOverTitle}
-            </h2>
-
-            <div className="mt-5 grid grid-cols-2 gap-2.5 text-left">
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
-                <p className="text-[11px] font-medium text-slate-300/75">{copy.scoreLabel}</p>
-                <p className="font-mono text-xl font-bold text-white tabular-nums">
-                  {snapshot.score.toLocaleString()}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
-                <p className="text-[11px] font-medium text-slate-300/75">{copy.bestLabel}</p>
-                <p className="font-mono text-xl font-bold text-amber-300 tabular-nums">
-                  {(snapshot.best ?? 0).toLocaleString()}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
-                <p className="text-[11px] font-medium text-slate-300/75">{copy.distanceLabel}</p>
-                <p className="font-mono text-base font-semibold text-cyan-200 tabular-nums">
-                  {snapshot.distance.toLocaleString()} m
-                </p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
-                <p className="text-[11px] font-medium text-slate-300/75">
-                  {copy.orbsLabel} · {copy.maxComboLabel}
-                </p>
-                <p className="font-mono text-base font-semibold text-fuchsia-200 tabular-nums">
-                  {snapshot.orbs} · x{snapshot.maxCombo}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={startMission}
-                data-testid="cosmic-game-play-again-button"
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-cyan-500 px-6 py-3 text-sm font-bold text-white shadow-[0_0_24px_rgba(139,92,246,0.45)] transition hover:scale-105"
-              >
-                <RotateCcw className="h-4 w-4" />
-                <span>{copy.playAgainButton}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="inline-flex items-center justify-center rounded-full border border-white/15 bg-white/5 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/15"
-              >
-                {copy.backToVisualsButton}
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Game Over / Zen Summary */}
+      {uiPhase === 'gameover' || uiPhase === 'zen_summary' ? (
+        <CosmicEndScreen
+          variant={uiPhase === 'zen_summary' ? 'zen_summary' : 'gameover'}
+          copy={copy}
+          snapshot={snapshot}
+          progress={progress}
+          submitState={submitState}
+          reducedMotion={reducedMotion}
+          onPlayAgain={() => startMission(selectedMode)}
+          onBackToMenu={returnToModeSelect}
+          onOpenLeaderboard={() => {
+            setLeaderboardBoard(selectedMode === 'daily' ? 'daily' : 'weekly');
+            setActivePanel('leaderboard');
+          }}
+          onOpenHangar={() => setActivePanel('hangar')}
+          onClose={handleOverlayClose}
+        />
       ) : null}
+
+      {/* Hangar Panel */}
+      <CosmicHangarPanel
+        open={activePanel === 'hangar'}
+        copy={copy}
+        progress={progress}
+        activeThemeId={activeThemeId}
+        palette={palette}
+        reducedMotion={reducedMotion}
+        onProgressChange={(next) => {
+          progressRef.current = next;
+          setProgress(next);
+          engineRef.current?.setCosmetics({
+            shipId: next.selectedShip,
+            pilotId: next.selectedPilot,
+          });
+        }}
+        onClose={() => setActivePanel(null)}
+      />
+
+      {/* Global Leaderboard Panel */}
+      <CosmicLeaderboardPanel
+        open={activePanel === 'leaderboard'}
+        initialBoard={leaderboardBoard}
+        copy={copy}
+        reducedMotion={reducedMotion}
+        notEnrolled={notEnrolledFromApi}
+        onClose={() => setActivePanel(null)}
+      />
     </div>
   );
 }
