@@ -176,6 +176,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Scan voor gratis slaap- en reisaudio',
     localBadgePrefix: 'Lokaal',
   },
+  hu: {
+    proBadge: '100% Jogdíjmentes · Artisjus-mentes',
+    proPopoverTitle: 'Miért mentesek a procedurális hangterek a jogdíjfizetés alól?',
+    proPopoverBody:
+      'Mind a 8 hangtér valós időben, matematikailag szintetizálódik közvetlenül a böngészőjében a Web Audio API segítségével. Nulla szerzői joggal védett felvétel, nulla harmadik féltől származó rádióadás és nulla Artisjus / EJI / MAHASZ repertoár.',
+    proPopoverClose: 'Jogi információk bezárása',
+    receptionLabel: 'Recepciós és lobby kioszk',
+    qrToggleLabel: 'Vendég QR',
+    qrCaption: 'Olvassa be az ingyenes alvási és utazási hangokhoz',
+    localBadgePrefix: 'Helyi',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
