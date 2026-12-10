@@ -39,7 +39,7 @@ export const ALL_TARGET_LOCALES = [
 
 export type TargetLocale = (typeof ALL_TARGET_LOCALES)[number];
 
-export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl', 'hu', 'bg', 'ru', 'tr', 'uk', 'sv', 'da', 'fi', 'sk', 'sr', 'ja', 'zh', 'ko', 'vi', 'id', 'hi'] as const;
+export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl', 'hu', 'bg', 'ru', 'tr', 'uk', 'sv', 'da', 'fi', 'sk', 'sr', 'ja', 'zh', 'ko', 'vi', 'id', 'hi', 'bn'] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
@@ -255,6 +255,13 @@ export const LOCALE_META: Record<Locale, LocaleMeta> = {
     shortLabel: 'HI',
     intlTag: 'hi-IN',
     ogLocale: 'hi_IN',
+  },
+  bn: {
+    code: 'bn',
+    nativeName: 'বাংলা',
+    shortLabel: 'BN',
+    intlTag: 'bn-BD',
+    ogLocale: 'bn_BD',
   },
 };
 

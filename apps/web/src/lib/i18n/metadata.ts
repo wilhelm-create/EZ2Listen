@@ -289,6 +289,16 @@ const LOCALIZED_KEYWORDS: Record<Locale, string[]> = {
     'एयरप्लेन मोड स्लीप ऑडियो',
     'Windows 11 रेडियो ऐप',
   ],
+  bn: [
+    'EZ2Listen',
+    'বিজ্ঞাপন-মুক্ত বিশ্ব রেডিও',
+    'লসলেস FLAC রেডিও',
+    'অফলাইন ঘুমের সাউন্ডস্কেপ',
+    'ব্রাউন নয়েজ',
+    'পিঙ্ক নয়েজ',
+    'এয়ারপ্লেন মোড ঘুমের অডিও',
+    'Windows 11 রেডিও অ্যাপ',
+  ],
 };
 
 export function buildLocalizedMetadata(locale: Locale, pagePath: SitePagePath): Metadata {

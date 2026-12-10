@@ -352,6 +352,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'मुफ़्त नींद और यात्रा ऑडियो के लिए स्कैन करें',
     localBadgePrefix: 'स्थानीय',
   },
+  bn: {
+    proBadge: '১০০% রয়্যালটি-মুক্ত · PRO-লাইসেন্সমুক্ত',
+    proPopoverTitle: 'প্রসিডিউরাল সাউন্ডস্কেপের জন্য কেন PRO লাইসেন্সের প্রয়োজন হয় না',
+    proPopoverBody:
+      'সব ৮টি সাউন্ডস্কেপ Web Audio API-এর মাধ্যমে আপনার ব্রাউজারের ভেতরে রিয়েল টাইমে গাণিতিকভাবে সংশ্লেষিত হয়। এতে কোনো কপিরাইটযুক্ত রেকর্ডিং, তৃতীয় পক্ষের সম্প্রচার বা কোনো PRO জনসাধারণের পরিবেশনা স্বত্বভুক্ত সংকলন নেই।',
+    proPopoverClose: 'লাইসেন্স তথ্য বন্ধ করুন',
+    receptionLabel: 'অভ্যর্থনা ও লবি কিয়স্ক',
+    qrToggleLabel: 'অতিথি QR',
+    qrCaption: 'বিনামূল্যে ঘুম ও ভ্রমণের অডিওর জন্য স্ক্যান করুন',
+    localBadgePrefix: 'স্থানীয়',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
