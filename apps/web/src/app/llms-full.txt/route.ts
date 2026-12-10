@@ -96,6 +96,7 @@ ${SOUNDSCAPES_SECTION}
 - Smooth 10-second Sleep Timer fade-out for dorms, flights, and hotel rooms.
 - Direct origin audio streaming with zero audio re-streaming and optional 16 KB ICY burst metadata discovery.
 - Independent Radio + Ambience Overlay: blend procedural rain, vinyl crackle, café murmur, 40Hz focus, or generative ambient pads underneath any live radio stream.
+- Integrated Focus Pomodoro Audio Timer: Classic 25/5, Deep Work 50/10, Sprint 15/3, and custom 1–180m focus intervals with automatic 40Hz Binaural + Soft Rain focus layering, break easing, and 2.5s offline Web Audio Tibetan singing bowl chimes.
 - Custom stream URLs & M3U/OPML playlist import/export stored locally in the browser, plus live Archive.org Creative Commons (CC0/CC-BY) offline pack discovery.
 - Local-first favorites and liked songs exportable as JSON, CSV, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
 
@@ -113,7 +114,8 @@ ${SOUNDSCAPES_SECTION}
 - Built-in Offline Mix Recipes: Hostel Dorm Shield (brown-noise:80,pink-noise:45), Red-Eye Flight Cabin (cabin-flight:85,brown-noise:40), Rainy Cabin Fireplace (soft-rain:75,warm-fireplace:55,mountain-creek:25), 40Hz Deep Coding (binaural-40hz:65,pink-noise:35)
 - Locked Commercial Lobby-Safe Mode: ${SITE_BASE_URL}/?preset=lobby-safe and ${SITE_BASE_URL}/embed?preset=lobby-safe
 - Pre-Flight PWA Install Trigger: ${SITE_BASE_URL}/?install=1
-- Programmatic Guides: /lobby-music-no-fees, /obs-stream-radio, /airplane-mode-sleep-sounds, /radio/[country], /genre/[slug], /soundscapes/[slug]
+- Pomodoro Focus Radio Deep-Link: ${SITE_BASE_URL}/?pomodoro=25-5&overlay=binaural-40hz:60,soft-rain:40 (also supports 50-10, 15-3, and custom focus-break durations)
+- Programmatic Guides: /lobby-music-no-fees, /obs-stream-radio, /airplane-mode-sleep-sounds, /pomodoro-focus-radio, /radio/[country], /genre/[slug], /soundscapes/[slug]
 
 ## Hospitality & Guest Guidebook Embed (/embed)
 - Lightweight iframe player at ${SITE_BASE_URL}/embed (marked noindex for search engines).

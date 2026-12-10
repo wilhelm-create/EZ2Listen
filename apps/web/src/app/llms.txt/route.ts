@@ -30,6 +30,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
 - Verified Zero-Ad & Lossless World Radio (133+ curated stations): Radio Paradise (FLAC Lossless & AAC 320k), Lossless FLAC Showcase (Radio Calico 24-bit FLAC, Naim Radio/Jazz/Classical FLAC, JB Radio-2 FLAC, Radio BluesFlac, Intense Radio 1411k FLAC), Rondo Classic Klasu Pro (FLAC Lossless), France Musique (10 classical, baroque, piano zen, opera, jazz & Ocora world channels), Concertzender NL (9 baroque, Bach, early music, jazz, folk & Balkan channels), World Public & Community Radio (WFMU, KCRW, WWOZ, WBGO, Jazz24, KUTX, Venice Classic, ByteFM, Radio Meuh, Ambient Sleeping Pill), FluxFM Berlin (320k), SomaFM (35+ channels), FIP & Mouv' (Radio France), Radio Swiss (Jazz, Classic, Pop), KEXP 90.3 FM Seattle, WQXR New York, Dublab Los Angeles, NTS Radio & 16 Infinite Mixtapes, Nightride FM & Nightwave Plaza, plus Romanian public & cultural streams.
 - 21 Procedural Offline Soundscapes & 0-MB Generative Music (0 MB network traffic, works in Airplane Mode, 100% royalty-free & lobby-safe): 4 infinite 0-MB Generative Music beds (Generative Ambient Drift, Generative Lo-Fi Rhodes, Deep Space Harmonic Bed, Tibetan Singing Bowls), plus Brown/Pink/White/Green Noise, Soft Rain, Rain on Tent, Distant Thunderstorm, Ocean Waves, Alpine Creek, Warm Fireplace, Summer Crickets, Airplane Cabin Mask, Night Train, Cozy Café Murmur, Warm Vinyl Crackle, 40Hz Binaural Focus, and 4Hz Theta Sleep Waves.
 - Radio + Ambience Overlay: Layer procedural rain, vinyl crackle, café murmur, 40Hz focus, or generative ambient pads underneath any live radio stream with independent volume control and zero CORS issues.
+- Integrated Focus Pomodoro Audio Timer: Built-in 25/5 Classic, 50/10 Deep Work, 15/3 Sprint, and custom Pomodoro timer with automatic 40Hz Binaural + Soft Rain focus overlay layering, subtle radio ducking, 4-cycle long breaks, and 2.5s offline Web Audio Tibetan singing bowl phase chimes.
 - Custom Streams & M3U/OPML Playlists: Add direct Icecast/HLS stream URLs, import .m3u/.m3u8/.opml playlists, and export station lists to #EXTM3U.
 - Offline Travel Packs & Archive.org CC Search: Download curated Creative Commons packs (with clear Commercial/Lobby Safe CC0/CC-BY vs Personal Only NC badges) or search Archive.org for thousands of CC0/CC-BY albums.
 - Mobile & Desktop PWA: Installable on iOS, Android, macOS, and Windows with lock-screen MediaSession controls, 10-second smooth Sleep Timer fade-out, and 100% offline procedural audio on flights.
@@ -39,6 +40,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
 - Canonical Deep-Links:
   - Direct Station: https://ez2listen.com/?station=<slug-or-id>
   - Multi-Layer Offline Soundscape Mix (up to 4 layers): https://ez2listen.com/?mix=brown-noise:80,soft-rain:45
+  - Pomodoro Focus Radio Workspace: https://ez2listen.com/?pomodoro=25-5&overlay=binaural-40hz:60,soft-rain:40
   - Locked Commercial Lobby-Safe Player: https://ez2listen.com/?preset=lobby-safe and https://ez2listen.com/embed?preset=lobby-safe
   - Country & Category Filters: https://ez2listen.com/?country=RO and https://ez2listen.com/?cat=jazz-lounge
 
@@ -58,6 +60,7 @@ ${OFFICIAL_SOCIAL_SECTION}
 - Royalty-Free Lobby Audio (Zero PRO Fees): https://ez2listen.com/lobby-music-no-fees
 - OBS Stream Radio Overlay: https://ez2listen.com/obs-stream-radio
 - Airplane Mode Sleep Sounds: https://ez2listen.com/airplane-mode-sleep-sounds
+- Pomodoro Focus Radio Timer: https://ez2listen.com/pomodoro-focus-radio
 - Country Radio Guides: https://ez2listen.com/radio/ro (and /radio/<country-code>)
 - Genre Guides: https://ez2listen.com/genre/chill-lofi (and /genre/<slug>)
 - Soundscape Guides: https://ez2listen.com/soundscapes/brown-noise (and /soundscapes/<slug>)

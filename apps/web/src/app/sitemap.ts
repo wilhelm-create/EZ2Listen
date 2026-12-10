@@ -29,6 +29,7 @@ const STATIC_SEO_ROUTES: readonly {
   { path: '/lobby-music-no-fees', changeFrequency: 'weekly', priority: 0.85 },
   { path: '/obs-stream-radio', changeFrequency: 'weekly', priority: 0.8 },
   { path: '/airplane-mode-sleep-sounds', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/pomodoro-focus-radio', changeFrequency: 'weekly', priority: 0.85 },
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {

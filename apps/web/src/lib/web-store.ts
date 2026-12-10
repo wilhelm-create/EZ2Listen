@@ -5,7 +5,10 @@ import {
   MAX_RECENTLY_PLAYED_ENTRIES,
   MAX_SOUNDSCAPE_MIX_LAYERS,
   VALID_SOUNDSCAPE_IDS,
+  advancePomodoroPhase,
+  buildPomodoroConfig,
   createEmptyPassportStats,
+  createInitialPomodoroState,
   dedupeLikedSongs,
   getCuratedZeroAdStations,
   getOfflinePackById,
@@ -13,9 +16,11 @@ import {
   getSomaFmFallbackStations,
   getSoundscapeStations,
   historyEntryToNowPlayingTrack,
+  parsePomodoroParam,
   parseSoundscapeMix,
   recordHistoryTrackEntry,
   recordListeningMinute,
+  sanitizePomodoroConfig,
   serializeSoundscapeMix,
   type AdShieldMode,
   type DownloadedOfflinePack,
@@ -28,6 +33,10 @@ import {
   type NowPlayingTrack,
   type OfflineDownloadProgress,
   type OfflinePackCatalogItem,
+  type PomodoroConfig,
+  type PomodoroPhase,
+  type PomodoroPresetId,
+  type PomodoroState,
   type ProviderId,
   type SoundscapeId,
   type SoundscapeMixLayer,
@@ -35,16 +44,26 @@ import {
 } from '@ez2listen/core';
 import {
   getWebAudioEngine,
+  playSingingBowlChime,
   type SoundscapeMixPreset,
 } from './web-audio-engine';
 
 export {
   MAX_SOUNDSCAPE_MIX_LAYERS,
+  parsePomodoroParam,
   parseSoundscapeMix,
   serializeSoundscapeMix,
   type SoundscapeMixLayer,
   type SoundscapeMixPreset,
 };
+
+export const POMODORO_DEFAULT_FOCUS_OVERLAY: readonly SoundscapeMixLayer[] = [
+  { id: 'binaural-40hz', gain: 60 },
+  { id: 'soft-rain', gain: 35 },
+] as const;
+
+export const POMODORO_RADIO_DUCK_FACTOR = 0.82;
+export const POMODORO_BREAK_OVERLAY_FACTOR = 0.3;
 
 export const BUILTIN_SOUNDSCAPE_MIX_PRESETS: readonly SoundscapeMixPreset[] = [
   {
@@ -246,6 +265,12 @@ export interface WebPlayerState {
   lastStayName: string | null;
   sleepSessionCompleted: SleepSessionCompleted | null;
   listeningPassport: ListeningPassportStats;
+  pomodoro: PomodoroState;
+  pomodoroAutoFocusAmbience: boolean;
+  pomodoroChimeEnabled: boolean;
+  pomodoroPreFocusVolume: number | null;
+  pomodoroPreFocusOverlayVolume: number | null;
+  pomodoroManagedOverlay: boolean;
 
   setStations: (stations: Station[]) => void;
   markStationOffline: (stationId: string) => void;
@@ -304,6 +329,22 @@ export interface WebPlayerState {
   setOverlayVolume: (volume: number) => void;
   recordPassportListeningMinute: (isZeroMbSoundscape?: boolean) => void;
   resetListeningPassport: () => void;
+  startPomodoro: (configOrPreset?: Partial<PomodoroConfig> | PomodoroPresetId) => void;
+  pausePomodoro: () => void;
+  resumePomodoro: () => void;
+  resetPomodoro: () => void;
+  skipPomodoroPhase: () => void;
+  setPomodoroPreset: (
+    presetId: PomodoroPresetId,
+    customMinutes?: {
+      focusMinutes?: number;
+      shortBreakMinutes?: number;
+      longBreakMinutes?: number;
+    },
+  ) => void;
+  tickPomodoro: (elapsedSeconds?: number) => void;
+  setPomodoroAutoFocusAmbience: (enabled: boolean) => void;
+  setPomodoroChimeEnabled: (enabled: boolean) => void;
 }
 
 const STORAGE_KEY = 'ez2listen-web-v1';
@@ -589,6 +630,12 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         lastStayName: null,
         sleepSessionCompleted: null,
         listeningPassport: createEmptyPassportStats(),
+        pomodoro: createInitialPomodoroState('classic-25-5'),
+        pomodoroAutoFocusAmbience: true,
+        pomodoroChimeEnabled: true,
+        pomodoroPreFocusVolume: null,
+        pomodoroPreFocusOverlayVolume: null,
+        pomodoroManagedOverlay: false,
 
         setStations: (stations: Station[]) => {
           set({ stations });
@@ -1654,6 +1701,284 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         resetListeningPassport: (): void => {
           set({ listeningPassport: createEmptyPassportStats() });
         },
+
+        startPomodoro: (configOrPreset?: Partial<PomodoroConfig> | PomodoroPresetId): void => {
+          const state = get();
+          const resolvedConfig =
+            configOrPreset !== undefined
+              ? typeof configOrPreset === 'string'
+                ? buildPomodoroConfig(configOrPreset)
+                : sanitizePomodoroConfig(configOrPreset)
+              : state.pomodoro.config;
+
+          const initial = createInitialPomodoroState(resolvedConfig);
+          const nextPomodoro: PomodoroState = {
+            ...initial,
+            isActive: true,
+            isRunning: true,
+          };
+
+          if (state.pomodoroChimeEnabled) {
+            playSingingBowlChime();
+          }
+
+          const engine = getWebAudioEngine();
+          const canAutomateOverlay =
+            state.pomodoroAutoFocusAmbience &&
+            !state.lobbySafeLocked &&
+            state.activeStation?.providerId !== 'soundscape';
+
+          if (canAutomateOverlay) {
+            const baseVolume = state.pomodoroPreFocusVolume ?? state.volume;
+            const baseOverlayVolume =
+              state.pomodoroPreFocusOverlayVolume ??
+              (state.overlayVolume > 0 ? state.overlayVolume : 0.35);
+            const focusOverlayVolume = Math.max(baseOverlayVolume, 0.35);
+            const duckedRadioVolume =
+              Math.round(clamp(baseVolume * POMODORO_RADIO_DUCK_FACTOR, 0.05, 1) * 100) / 100;
+            const shouldManageOverlay = state.overlayLayers.length === 0;
+            const targetLayers = shouldManageOverlay
+              ? [...POMODORO_DEFAULT_FOCUS_OVERLAY]
+              : state.overlayLayers;
+
+            set({
+              pomodoro: nextPomodoro,
+              pomodoroPreFocusVolume: baseVolume,
+              pomodoroPreFocusOverlayVolume: baseOverlayVolume,
+              pomodoroManagedOverlay: shouldManageOverlay || state.pomodoroManagedOverlay,
+              volume: duckedRadioVolume,
+              overlayVolume: focusOverlayVolume,
+              overlayLayers: targetLayers,
+            });
+
+            engine.setVolume(duckedRadioVolume);
+            engine.setOverlayVolume?.(focusOverlayVolume);
+            void engine.startOverlay?.(targetLayers);
+            return;
+          }
+
+          set({ pomodoro: nextPomodoro });
+        },
+
+        pausePomodoro: (): void => {
+          set((prev) => ({
+            pomodoro: prev.pomodoro.isActive
+              ? { ...prev.pomodoro, isRunning: false }
+              : prev.pomodoro,
+          }));
+        },
+
+        resumePomodoro: (): void => {
+          const state = get();
+          if (!state.pomodoro.isActive) {
+            get().startPomodoro();
+            return;
+          }
+          set({
+            pomodoro: {
+              ...state.pomodoro,
+              isRunning: true,
+            },
+          });
+        },
+
+        resetPomodoro: (): void => {
+          const state = get();
+          const engine = getWebAudioEngine();
+          const restoredVolume = state.pomodoroPreFocusVolume ?? state.volume;
+          const restoredOverlayVolume = state.pomodoroPreFocusOverlayVolume ?? state.overlayVolume;
+
+          if (state.pomodoroPreFocusVolume !== null) {
+            engine.setVolume(restoredVolume);
+          }
+          if (state.pomodoroPreFocusOverlayVolume !== null) {
+            engine.setOverlayVolume?.(restoredOverlayVolume);
+          }
+          if (state.pomodoroManagedOverlay) {
+            engine.stopOverlay?.();
+          }
+
+          set({
+            pomodoro: createInitialPomodoroState(state.pomodoro.config),
+            volume: restoredVolume,
+            overlayVolume: restoredOverlayVolume,
+            overlayLayers: state.pomodoroManagedOverlay ? [] : state.overlayLayers,
+            pomodoroPreFocusVolume: null,
+            pomodoroPreFocusOverlayVolume: null,
+            pomodoroManagedOverlay: false,
+          });
+        },
+
+        skipPomodoroPhase: (): void => {
+          const state = get();
+          const advanced = advancePomodoroPhase({
+            ...state.pomodoro,
+            isActive: true,
+          });
+
+          if (state.pomodoroChimeEnabled) {
+            playSingingBowlChime();
+          }
+
+          const engine = getWebAudioEngine();
+          const canAutomate =
+            state.pomodoroAutoFocusAmbience &&
+            !state.lobbySafeLocked &&
+            state.activeStation?.providerId !== 'soundscape';
+
+          if (!canAutomate) {
+            set({ pomodoro: advanced });
+            return;
+          }
+
+          const baseVolume = state.pomodoroPreFocusVolume ?? state.volume;
+          const baseOverlayVolume =
+            state.pomodoroPreFocusOverlayVolume ??
+            (state.overlayVolume > 0 ? state.overlayVolume : 0.35);
+
+          if (advanced.phase === 'short_break' || advanced.phase === 'long_break') {
+            const breakOverlayVolume =
+              Math.round(
+                clamp(baseOverlayVolume * POMODORO_BREAK_OVERLAY_FACTOR, 0.08, 0.25) * 100,
+              ) / 100;
+
+            set({
+              pomodoro: advanced,
+              pomodoroPreFocusVolume: baseVolume,
+              pomodoroPreFocusOverlayVolume: baseOverlayVolume,
+              volume: baseVolume,
+              overlayVolume: breakOverlayVolume,
+            });
+            engine.setVolume(baseVolume);
+            engine.setOverlayVolume?.(breakOverlayVolume);
+            return;
+          }
+
+          // Returning from break to focus phase
+          const focusOverlayVolume = Math.max(baseOverlayVolume, 0.35);
+          const duckedRadioVolume =
+            Math.round(clamp(baseVolume * POMODORO_RADIO_DUCK_FACTOR, 0.05, 1) * 100) / 100;
+          const shouldManageOverlay = state.overlayLayers.length === 0;
+          const targetLayers = shouldManageOverlay
+            ? [...POMODORO_DEFAULT_FOCUS_OVERLAY]
+            : state.overlayLayers;
+
+          set({
+            pomodoro: advanced,
+            pomodoroPreFocusVolume: baseVolume,
+            pomodoroPreFocusOverlayVolume: baseOverlayVolume,
+            pomodoroManagedOverlay: shouldManageOverlay || state.pomodoroManagedOverlay,
+            volume: duckedRadioVolume,
+            overlayVolume: focusOverlayVolume,
+            overlayLayers: targetLayers,
+          });
+          engine.setVolume(duckedRadioVolume);
+          engine.setOverlayVolume?.(focusOverlayVolume);
+          void engine.startOverlay?.(targetLayers);
+        },
+
+        setPomodoroPreset: (
+          presetId: PomodoroPresetId,
+          customMinutes?: {
+            focusMinutes?: number;
+            shortBreakMinutes?: number;
+            longBreakMinutes?: number;
+          },
+        ): void => {
+          const state = get();
+          const nextConfig = buildPomodoroConfig(presetId, customMinutes);
+          if (state.pomodoro.isActive) {
+            get().resetPomodoro();
+          }
+          set({
+            pomodoro: createInitialPomodoroState(nextConfig),
+          });
+        },
+
+        tickPomodoro: (elapsedSeconds = 1): void => {
+          const state = get();
+          if (!state.pomodoro.isRunning || !state.pomodoro.isActive) {
+            return;
+          }
+          const delta = Number.isFinite(elapsedSeconds) ? Math.max(0, elapsedSeconds) : 1;
+          const nextRemaining = state.pomodoro.remainingSeconds - delta;
+          if (nextRemaining > 0) {
+            set({
+              pomodoro: {
+                ...state.pomodoro,
+                remainingSeconds: nextRemaining,
+              },
+            });
+            return;
+          }
+          get().skipPomodoroPhase();
+        },
+
+        setPomodoroAutoFocusAmbience: (enabled: boolean): void => {
+          const state = get();
+          const engine = getWebAudioEngine();
+
+          if (!enabled) {
+            const restoredVolume = state.pomodoroPreFocusVolume ?? state.volume;
+            const restoredOverlayVolume =
+              state.pomodoroPreFocusOverlayVolume ?? state.overlayVolume;
+            if (state.pomodoroPreFocusVolume !== null) {
+              engine.setVolume(restoredVolume);
+            }
+            if (state.pomodoroPreFocusOverlayVolume !== null) {
+              engine.setOverlayVolume?.(restoredOverlayVolume);
+            }
+            if (state.pomodoroManagedOverlay) {
+              engine.stopOverlay?.();
+            }
+            set({
+              pomodoroAutoFocusAmbience: false,
+              volume: restoredVolume,
+              overlayVolume: restoredOverlayVolume,
+              overlayLayers: state.pomodoroManagedOverlay ? [] : state.overlayLayers,
+              pomodoroPreFocusVolume: null,
+              pomodoroPreFocusOverlayVolume: null,
+              pomodoroManagedOverlay: false,
+            });
+            return;
+          }
+
+          set({ pomodoroAutoFocusAmbience: true });
+          if (
+            state.pomodoro.isActive &&
+            state.pomodoro.phase === 'focus' &&
+            !state.lobbySafeLocked &&
+            state.activeStation?.providerId !== 'soundscape'
+          ) {
+            const baseVolume = state.pomodoroPreFocusVolume ?? state.volume;
+            const baseOverlayVolume =
+              state.pomodoroPreFocusOverlayVolume ??
+              (state.overlayVolume > 0 ? state.overlayVolume : 0.35);
+            const focusOverlayVolume = Math.max(baseOverlayVolume, 0.35);
+            const duckedRadioVolume =
+              Math.round(clamp(baseVolume * POMODORO_RADIO_DUCK_FACTOR, 0.05, 1) * 100) / 100;
+            const shouldManageOverlay = state.overlayLayers.length === 0;
+            const targetLayers = shouldManageOverlay
+              ? [...POMODORO_DEFAULT_FOCUS_OVERLAY]
+              : state.overlayLayers;
+
+            set({
+              pomodoroPreFocusVolume: baseVolume,
+              pomodoroPreFocusOverlayVolume: baseOverlayVolume,
+              pomodoroManagedOverlay: shouldManageOverlay || state.pomodoroManagedOverlay,
+              volume: duckedRadioVolume,
+              overlayVolume: focusOverlayVolume,
+              overlayLayers: targetLayers,
+            });
+            engine.setVolume(duckedRadioVolume);
+            engine.setOverlayVolume?.(focusOverlayVolume);
+            void engine.startOverlay?.(targetLayers);
+          }
+        },
+
+        setPomodoroChimeEnabled: (enabled: boolean): void => {
+          set({ pomodoroChimeEnabled: enabled });
+        },
       };
     },
     {
@@ -1689,6 +2014,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         activeMixLayers: state.activeMixLayers,
         activeMixName: state.activeMixName,
         listeningPassport: state.listeningPassport,
+        pomodoroAutoFocusAmbience: state.pomodoroAutoFocusAmbience,
+        pomodoroChimeEnabled: state.pomodoroChimeEnabled,
       }),
     },
   ),

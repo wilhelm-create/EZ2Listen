@@ -2156,6 +2156,22 @@ export class WebAudioEngine {
     return this.activeEndpoint;
   }
 
+  /**
+   * Synthesizes a gentle, warm ~2.5s Tibetan singing bowl harmonic bell
+   * (modal sine partials + soft exponential envelope) via Web Audio API
+   * for non-jarring Pomodoro phase transitions — 100% offline (0 MB).
+   */
+  public playSingingBowlChime(): boolean {
+    if (this.muted) return false;
+    const ctx = this.ensureDspGraph();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      void ctx.resume().catch(() => {});
+    }
+    const destination = this.masterGain ?? ctx.destination;
+    return synthesizeSingingBowlChime(ctx, destination, 1);
+  }
+
   public destroy(): void {
     this.stop();
     this.stopOverlay();
@@ -2201,4 +2217,100 @@ export function getWebAudioFrequencyData(): Uint8Array | null {
     return data && data.length > 0 ? data : null;
   }
   return null;
+}
+
+const SINGING_BOWL_FUNDAMENTAL_HZ = 261.63;
+const SINGING_BOWL_PARTIALS: readonly {
+  ratio: number;
+  amp: number;
+  decaySec: number;
+}[] = [
+  { ratio: 1.0, amp: 0.16, decaySec: 2.5 },
+  { ratio: 1.004, amp: 0.11, decaySec: 2.4 },
+  { ratio: 2.756, amp: 0.055, decaySec: 1.55 },
+  { ratio: 5.404, amp: 0.02, decaySec: 0.85 },
+];
+
+function synthesizeSingingBowlChime(
+  ctx: AudioContext,
+  destination: AudioNode,
+  gainMultiplier = 1,
+): boolean {
+  if (typeof ctx.createOscillator !== 'function' || typeof ctx.createGain !== 'function') {
+    return false;
+  }
+  const now =
+    typeof ctx.currentTime === 'number' && Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+  const bowlBus = ctx.createGain();
+  bowlBus.gain.value = clamp(gainMultiplier, 0, 1);
+  bowlBus.connect(destination);
+
+  let longestOsc: OscillatorNode | null = null;
+  let maxDecay = 0;
+
+  for (const partial of SINGING_BOWL_PARTIALS) {
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const freq = SINGING_BOWL_FUNDAMENTAL_HZ * partial.ratio;
+    if (typeof osc.frequency?.setValueAtTime === 'function') {
+      osc.frequency.setValueAtTime(freq, now);
+    } else if (osc.frequency) {
+      osc.frequency.value = freq;
+    }
+
+    const env = ctx.createGain();
+    const peak = Math.max(0.0002, partial.amp);
+    if (typeof env.gain?.setValueAtTime === 'function') {
+      env.gain.setValueAtTime(0.0001, now);
+    } else if (env.gain) {
+      env.gain.value = 0.0001;
+    }
+    if (typeof env.gain?.linearRampToValueAtTime === 'function') {
+      env.gain.linearRampToValueAtTime(peak, now + 0.035);
+    } else if (env.gain) {
+      env.gain.value = peak;
+    }
+    if (typeof env.gain?.exponentialRampToValueAtTime === 'function') {
+      env.gain.exponentialRampToValueAtTime(0.0001, now + partial.decaySec);
+    }
+
+    osc.connect(env);
+    env.connect(bowlBus);
+    osc.start(now);
+    osc.stop(now + partial.decaySec + 0.05);
+
+    if (partial.decaySec > maxDecay) {
+      maxDecay = partial.decaySec;
+      longestOsc = osc;
+    }
+  }
+
+  if (longestOsc) {
+    longestOsc.onended = () => {
+      try {
+        bowlBus.disconnect();
+      } catch {
+        // Ignore already-disconnected chime bus.
+      }
+    };
+  }
+
+  return true;
+}
+
+export function playSingingBowlChime(
+  customCtx?: AudioContext | null,
+  destination?: AudioNode | null,
+): boolean {
+  if (customCtx === null) {
+    return false;
+  }
+  if (customCtx !== undefined) {
+    return synthesizeSingingBowlChime(customCtx, destination ?? customCtx.destination, 1);
+  }
+  const engine = getWebAudioEngine();
+  if (typeof engine.playSingingBowlChime === 'function') {
+    return engine.playSingingBowlChime();
+  }
+  return false;
 }

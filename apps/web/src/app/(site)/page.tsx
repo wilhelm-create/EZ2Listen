@@ -10,7 +10,12 @@ import { DEFAULT_LOCALE } from '../../lib/i18n/locales';
 import { buildLocalizedMetadata } from '../../lib/i18n/metadata';
 import { buildPageJsonLd } from '../../lib/seo/json-ld';
 import { sanitizeStayName } from '../../lib/stay-params';
-import { parseMixRecipeParams, serializeSoundscapeMix } from '@ez2listen/core';
+import {
+  formatPomodoroParam,
+  parseMixRecipeParams,
+  parsePomodoroParam,
+  serializeSoundscapeMix,
+} from '@ez2listen/core';
 import {
   parseCountryParam,
   parseExtendedWelcomePreset,
@@ -29,6 +34,7 @@ interface HomePageProps {
     cat?: string;
     country?: string;
     soundscape?: string;
+    pomodoro?: string;
     install?: string;
     amb?: string;
     hostRef?: string;
@@ -52,6 +58,8 @@ export default async function HomePage({
       : null;
   const initialCountryParam = !isLobbySafe ? parseCountryParam(params.country) : null;
   const initialSoundscapeParam = parseSoundscapeParam(params.soundscape);
+  const parsedPomodoro = parsePomodoroParam(params.pomodoro);
+  const initialPomodoroParam = parsedPomodoro ? formatPomodoroParam(parsedPomodoro) : null;
   const recipeParams = parseMixRecipeParams({
     mix: params.mix,
     station: params.station,
@@ -96,6 +104,7 @@ export default async function HomePage({
         initialCategoryId={initialCategory}
         initialCountryParam={initialCountryParam}
         initialSoundscapeParam={initialSoundscapeParam}
+        initialPomodoroParam={initialPomodoroParam}
         initialInstallOpen={initialInstallOpen}
         initialAmbassadorCode={initialAmbassadorCode}
         initialHostRef={initialHostRef}

@@ -6,8 +6,10 @@ import {
   BUILTIN_EQ_PRESETS,
   SOUNDSCAPE_CONFIGS,
   formatOfflineDuration,
+  formatPomodoroCountdown,
   getSoundscapeStations,
   parseMixRecipeParams,
+  parsePomodoroParam,
 } from '@ez2listen/core';
 import {
   Clock,
@@ -32,6 +34,7 @@ import {
   Sliders,
   Smartphone,
   Sparkles,
+  Timer,
   User,
   Volume2,
   VolumeX,
@@ -72,6 +75,7 @@ import { HostReferralModal } from './HostReferralModal';
 import { MixBuilderModal } from './MixBuilderModal';
 import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
 import { ListeningPassportModal } from './ListeningPassportModal';
+import { PomodoroPanel } from './PomodoroPanel';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
@@ -89,6 +93,7 @@ export interface WebPlayerShellProps {
   initialCategoryId?: CategoryId | null;
   initialCountryParam?: string | null;
   initialSoundscapeParam?: SoundscapeId | null;
+  initialPomodoroParam?: string | null;
   initialInstallOpen?: boolean;
   initialAmbassadorCode?: string | null;
   initialHostRef?: string | null;
@@ -157,6 +162,7 @@ export function WebPlayerShell({
   initialCategoryId = null,
   initialCountryParam = null,
   initialSoundscapeParam = null,
+  initialPomodoroParam = null,
   initialInstallOpen = false,
   initialAmbassadorCode = null,
   initialHostRef = null,
@@ -207,6 +213,9 @@ export function WebPlayerShell({
     ambassadorCode,
     sleepSessionCompleted,
     listeningPassport,
+    pomodoro,
+    pomodoroAutoFocusAmbience,
+    pomodoroChimeEnabled,
     loadStations,
     playStation,
     playAdjacentStation,
@@ -251,6 +260,15 @@ export function WebPlayerShell({
     setOverlayVolume,
     recordPassportListeningMinute,
     resetListeningPassport,
+    startPomodoro,
+    pausePomodoro,
+    resumePomodoro,
+    resetPomodoro,
+    skipPomodoroPhase,
+    setPomodoroPreset,
+    tickPomodoro,
+    setPomodoroAutoFocusAmbience,
+    setPomodoroChimeEnabled,
   } = useWebPlayerStore();
 
   const [activePreset, setActivePreset] = useState<ExtendedWelcomePreset | null>(initialPreset);
@@ -272,6 +290,9 @@ export function WebPlayerShell({
   const [installModalOpen, setInstallModalOpen] = useState(initialInstallOpen);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [passportModalOpen, setPassportModalOpen] = useState(false);
+  const [pomodoroPanelOpen, setPomodoroPanelOpen] = useState(
+    () => parsePomodoroParam(initialPomodoroParam) !== null,
+  );
   const [visualizerOpen, setVisualizerOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
 
@@ -291,6 +312,7 @@ export function WebPlayerShell({
     },
   );
   const deepLinkOverlayAutoAppliedRef = useRef(false);
+  const deepLinkPomodoroAppliedRef = useRef(false);
 
   const {
     configured: googleConfigured,
@@ -461,11 +483,22 @@ export function WebPlayerShell({
     if (hostRefFromUrl) {
       setHostRefCode(hostRefFromUrl);
     }
+
+    if (!deepLinkPomodoroAppliedRef.current) {
+      const parsedPomodoro =
+        parsePomodoroParam(params.get('pomodoro')) ?? parsePomodoroParam(initialPomodoroParam);
+      if (parsedPomodoro) {
+        deepLinkPomodoroAppliedRef.current = true;
+        setPomodoroPreset(parsedPomodoro.presetId, parsedPomodoro);
+        setPomodoroPanelOpen(true);
+      }
+    }
   }, [
     initialPreset,
     initialStayName,
     initialCategoryId,
     initialCountryParam,
+    initialPomodoroParam,
     initialAmbassadorCode,
     initialHostRef,
     setLobbySafeLocked,
@@ -473,6 +506,7 @@ export function WebPlayerShell({
     setAmbassadorCode,
     setHostRefCode,
     setPreferredCountryCode,
+    setPomodoroPreset,
   ]);
 
   // Automatically apply shared Radio + Ambience Overlay (?station=...&overlay=...) on initial load
@@ -743,6 +777,15 @@ export function WebPlayerShell({
     recordPassportListeningMinute,
   ]);
 
+  // Integrated Focus Pomodoro 1-second countdown ticker
+  useEffect(() => {
+    if (!pomodoro.isActive || !pomodoro.isRunning) return;
+    const intervalId = window.setInterval(() => {
+      tickPomodoro(1);
+    }, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [pomodoro.isActive, pomodoro.isRunning, tickPomodoro]);
+
   useEffect(() => {
     if (!sleepEndsAtMs) return;
     setNowMs(Date.now());
@@ -897,6 +940,29 @@ export function WebPlayerShell({
               <span className="rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 text-[11px] font-bold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
                 {downloadedPacks.length}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPomodoroPanelOpen(true)}
+              aria-label={
+                pomodoro.isActive ? dict.pomodoro.activePillAria : dict.pomodoro.triggerAria
+              }
+              title={pomodoro.isActive ? dict.pomodoro.activePillAria : dict.pomodoro.triggerAria}
+              data-testid="open-pomodoro-button"
+              className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                pomodoro.isActive
+                  ? 'border-[#3b6df6]/40 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
+              }`}
+            >
+              <Timer className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="hidden sm:inline">{dict.pomodoro.triggerLabel}</span>
+              {pomodoro.isActive ? (
+                <span className="rounded-full bg-[#3b6df6] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white dark:bg-sky-500 dark:text-slate-950">
+                  {formatPomodoroCountdown(pomodoro.remainingSeconds)}
+                </span>
+              ) : null}
             </button>
 
             <button
@@ -1557,6 +1623,29 @@ export function WebPlayerShell({
                 <Share2 className="h-4 w-4" />
               </button>
 
+              {pomodoro.isActive ? (
+                <button
+                  type="button"
+                  onClick={() => setPomodoroPanelOpen(true)}
+                  aria-label={dict.pomodoro.activePillAria}
+                  title={dict.pomodoro.activePillAria}
+                  data-testid="pomodoro-countdown-pill"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#3b6df6]/30 bg-[#3b6df6]/12 px-3 py-1.5 text-xs font-semibold text-[#3b6df6] transition hover:bg-[#3b6df6]/20 dark:border-sky-400/35 dark:bg-sky-400/15 dark:text-sky-300"
+                >
+                  <Timer className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">
+                    {pomodoro.phase === 'focus'
+                      ? dict.pomodoro.phaseFocus
+                      : pomodoro.phase === 'short_break'
+                        ? dict.pomodoro.phaseShortBreak
+                        : dict.pomodoro.phaseLongBreak}
+                  </span>
+                  <span className="font-mono text-xs font-bold">
+                    {formatPomodoroCountdown(pomodoro.remainingSeconds)}
+                  </span>
+                </button>
+              ) : null}
+
               <button
                 type="button"
                 onClick={() => setVisualizerOpen(true)}
@@ -1959,6 +2048,23 @@ export function WebPlayerShell({
         onClose={() => setPassportModalOpen(false)}
         stats={listeningPassport}
         onResetStats={resetListeningPassport}
+      />
+
+      <PomodoroPanel
+        open={pomodoroPanelOpen}
+        onClose={() => setPomodoroPanelOpen(false)}
+        pomodoro={pomodoro}
+        autoFocusAmbience={pomodoroAutoFocusAmbience}
+        chimeEnabled={pomodoroChimeEnabled}
+        lobbySafeLocked={isLobbySafeLocked}
+        onStart={() => startPomodoro()}
+        onPause={() => pausePomodoro()}
+        onResume={() => resumePomodoro()}
+        onReset={() => resetPomodoro()}
+        onSkipPhase={() => skipPomodoroPhase()}
+        onSelectPreset={(presetId, customMinutes) => setPomodoroPreset(presetId, customMinutes)}
+        onToggleAutoFocusAmbience={setPomodoroAutoFocusAmbience}
+        onToggleChimeEnabled={setPomodoroChimeEnabled}
       />
 
       <MusicVisualizerOverlay

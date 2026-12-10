@@ -1,7 +1,12 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
-import { parseMixRecipeParams, serializeSoundscapeMix } from '@ez2listen/core';
+import {
+  formatPomodoroParam,
+  parseMixRecipeParams,
+  parsePomodoroParam,
+  serializeSoundscapeMix,
+} from '@ez2listen/core';
 import { AeoKnowledgeSection, getAeoFaqItems } from '../../components/AeoKnowledgeSection';
 import { JsonLdScript } from '../../components/JsonLdScript';
 import { WebPlayerShell } from '../../components/WebPlayerShell';
@@ -21,6 +26,7 @@ interface LocalizedHomePageProps {
     mix?: string;
     overlay?: string;
     soundscape?: string;
+    pomodoro?: string;
   }>;
 }
 
@@ -57,6 +63,8 @@ export default async function LocalizedHomePage({
   const initialPreset = parseExtendedWelcomePreset(resolvedSearchParams.preset);
   const isLobbySafe = initialPreset === 'lobby-safe';
   const initialSoundscapeParam = parseSoundscapeParam(resolvedSearchParams.soundscape);
+  const parsedPomodoro = parsePomodoroParam(resolvedSearchParams.pomodoro);
+  const initialPomodoroParam = parsedPomodoro ? formatPomodoroParam(parsedPomodoro) : null;
   const recipeParams = parseMixRecipeParams({
     mix: resolvedSearchParams.mix,
     station: resolvedSearchParams.station,
@@ -95,6 +103,7 @@ export default async function LocalizedHomePage({
         initialMixParam={initialMixParam}
         initialOverlayParam={initialOverlayParam}
         initialSoundscapeParam={initialSoundscapeParam}
+        initialPomodoroParam={initialPomodoroParam}
         beforeFooter={<AeoKnowledgeSection locale={rawLocale} variant="home" />}
       />
     </>
