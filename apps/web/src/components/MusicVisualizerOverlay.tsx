@@ -20,6 +20,7 @@ import {
   Eye,
   EyeOff,
   Flame,
+  Gamepad2,
   Heart,
   Maximize2,
   Minimize2,
@@ -42,7 +43,9 @@ import {
 import { getWebAudioFrequencyData } from '../lib/web-store';
 import { useI18n } from '../lib/i18n/context';
 import { getStationDisplayName } from '../lib/i18n/display';
+import { getCosmicRunnerCopy } from '../lib/game/cosmic-runner-copy';
 import { BrandLogo } from './BrandLogo';
+import { CosmicBeatGameOverlay } from './CosmicBeatGameOverlay';
 
 export type VisualizerIntensityId = 'calm' | 'balanced' | 'vivid';
 
@@ -207,7 +210,8 @@ export function MusicVisualizerOverlay({
   onSetVolume,
   onToggleMute,
 }: MusicVisualizerOverlayProps): React.ReactElement | null {
-  const { dict } = useI18n();
+  const { dict, locale } = useI18n();
+  const gameCopy = useMemo(() => getCosmicRunnerCopy(locale), [locale]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -225,6 +229,15 @@ export function MusicVisualizerOverlay({
   const [hudManuallyHidden, setHudManuallyHidden] = useState(false);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [gameOpen, setGameOpen] = useState(false);
+  const gameOpenRef = useRef(false);
+
+  useEffect(() => {
+    gameOpenRef.current = gameOpen;
+    if (open && !gameOpen) {
+      syncPlaybackRef.current?.();
+    }
+  }, [gameOpen, open]);
 
   const modeList = useMemo<readonly VisualizerModeId[]>(() => {
     if (Array.isArray(VISUALIZER_MODES) && VISUALIZER_MODES.length > 0) {
@@ -373,7 +386,10 @@ export function MusicVisualizerOverlay({
 
   // Reset HUD visibility and lock body scroll while open
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setGameOpen(false);
+      return;
+    }
     setHudVisible(true);
     setHudManuallyHidden(false);
 
@@ -424,6 +440,7 @@ export function MusicVisualizerOverlay({
     if (!open || typeof window === 'undefined') return;
 
     const handleKeyDown = (event: KeyboardEvent): void => {
+      if (gameOpen) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
 
       if (event.key === 'Escape') {
@@ -493,6 +510,7 @@ export function MusicVisualizerOverlay({
     onTogglePlayPause,
     hudManuallyHidden,
     wakeHud,
+    gameOpen,
   ]);
 
   // High-DPI Canvas sizing + requestAnimationFrame render loop
@@ -574,7 +592,7 @@ export function MusicVisualizerOverlay({
       const dtSec = Math.min(0.1, Math.max(0.001, (timestamp - lastTimestamp) / 1000));
       lastTimestamp = timestamp;
 
-      if (ctx) {
+      if (ctx && !gameOpenRef.current) {
         const params = renderParamsRef.current;
         const bins = getWebAudioFrequencyData();
         if (typeof ctx.setTransform === 'function') {
@@ -797,6 +815,19 @@ export function MusicVisualizerOverlay({
             />
             <span>{syncLabel}</span>
           </div>
+
+          {/* Launch Cosmic Beat Runner Arcade Game */}
+          <button
+            type="button"
+            onClick={() => setGameOpen(true)}
+            aria-label={gameCopy.launchButtonAria}
+            title={gameCopy.launchButtonAria}
+            data-testid="open-cosmic-game-button"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-cyan-400/40 bg-gradient-to-r from-violet-500/25 via-[#0a1024]/75 to-cyan-500/25 px-3 text-xs font-semibold text-white backdrop-blur-2xl shadow-[0_0_16px_rgba(34,211,238,0.22)] transition hover:border-cyan-300/70 hover:from-violet-500/35 hover:to-cyan-500/35 focus-visible:outline-2 focus-visible:outline-sky-400"
+          >
+            <Gamepad2 className="h-4 w-4 text-cyan-300" />
+            <span className="hidden sm:inline">{gameCopy.launchButtonLabel}</span>
+          </button>
 
           {/* Zen / Hide HUD Toggle */}
           <button
@@ -1022,6 +1053,16 @@ export function MusicVisualizerOverlay({
           <span className="hidden sm:inline">{dict.visualizer.showHud}</span>
         </button>
       ) : null}
+
+      <CosmicBeatGameOverlay
+        open={gameOpen}
+        onClose={() => setGameOpen(false)}
+        palette={palette}
+        isPlaying={isPlaying}
+        onTogglePlayPause={onTogglePlayPause}
+        trackTitle={displayTitle}
+        trackSubtitle={displaySubtitle}
+      />
     </div>
   );
 }
