@@ -19,6 +19,7 @@ import {
   Heart,
   Layers,
   Maximize2,
+  Moon,
   Pause,
   Pin,
   Plane,
@@ -43,6 +44,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  parseBedsideFlag,
   parseCountryParam,
   parseExtendedWelcomePreset,
   parseInstallFlag,
@@ -78,6 +80,7 @@ import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
 import { ListeningPassportModal } from './ListeningPassportModal';
 import { PomodoroPanel } from './PomodoroPanel';
 import { AlarmModal, AlarmRingingBanner } from './AlarmModal';
+import { BedsideModeOverlay } from './BedsideModeOverlay';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
@@ -97,6 +100,7 @@ export interface WebPlayerShellProps {
   initialSoundscapeParam?: SoundscapeId | null;
   initialPomodoroParam?: string | null;
   initialInstallOpen?: boolean;
+  initialBedsideOpen?: boolean;
   initialAmbassadorCode?: string | null;
   initialHostRef?: string | null;
   beforeFooter?: React.ReactNode;
@@ -166,6 +170,7 @@ export function WebPlayerShell({
   initialSoundscapeParam = null,
   initialPomodoroParam = null,
   initialInstallOpen = false,
+  initialBedsideOpen = false,
   initialAmbassadorCode = null,
   initialHostRef = null,
   beforeFooter,
@@ -305,6 +310,11 @@ export function WebPlayerShell({
     () => parsePomodoroParam(initialPomodoroParam) !== null,
   );
   const [alarmModalOpen, setAlarmModalOpen] = useState(false);
+  const [bedsideOpen, setBedsideOpen] = useState<boolean>(() => {
+    if (initialBedsideOpen) return true;
+    if (typeof window === 'undefined') return false;
+    return parseBedsideFlag(new URLSearchParams(window.location.search).get('bedside'));
+  });
   const [visualizerOpen, setVisualizerOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
 
@@ -484,6 +494,10 @@ export function WebPlayerShell({
 
     if (parseInstallFlag(params.get('install'))) {
       setInstallModalOpen(true);
+    }
+
+    if (parseBedsideFlag(params.get('bedside'))) {
+      setBedsideOpen(true);
     }
 
     const ambFromUrl = sanitizeAffiliateParam(params.get('amb'));
@@ -1020,6 +1034,18 @@ export function WebPlayerShell({
                   {wakeAlarm.timeHHMM}
                 </span>
               ) : null}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBedsideOpen(true)}
+              aria-label={dict.bedside.triggerAria}
+              title={dict.bedside.triggerAria}
+              data-testid="open-bedside-button"
+              className="apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+            >
+              <Moon className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="hidden sm:inline">{dict.bedside.triggerLabel}</span>
             </button>
 
             <button
@@ -2186,6 +2212,35 @@ export function WebPlayerShell({
         onToggleLike={() => toggleLikeSong()}
         onSetVolume={setVolume}
         onToggleMute={toggleMute}
+      />
+
+      <BedsideModeOverlay
+        open={bedsideOpen}
+        onClose={() => setBedsideOpen(false)}
+        activeStation={activeStation}
+        nowPlaying={nowPlaying}
+        offlineTrackTitle={activeOfflineTrack?.title ?? activeOfflinePack?.title ?? null}
+        offlineTrackSubtitle={
+          activeOfflinePackId
+            ? activeOfflineTrack?.artist
+              ? `${activeOfflineTrack.artist} · ${activeOfflinePack?.title ?? ''}`
+              : activeOfflinePack?.subtitle ?? null
+            : null
+        }
+        isPlaying={isPlaying}
+        sleepEndsAtMs={sleepEndsAtMs}
+        wakeAlarm={wakeAlarm}
+        alarmSnoozedUntilMs={alarmSnoozedUntilMs}
+        onTogglePlayPause={() => {
+          void togglePlayPause();
+        }}
+        onAddSleepMinutes={(minutesToAdd) => {
+          const currentNow = Date.now();
+          const remainingMs =
+            sleepEndsAtMs && sleepEndsAtMs > currentNow ? sleepEndsAtMs - currentNow : 0;
+          const nextMinutes = (remainingMs + minutesToAdd * 60_000) / 60_000;
+          setSleepTimer(nextMinutes);
+        }}
       />
     </div>
   );

@@ -17,6 +17,7 @@ import {
   serializeSoundscapeMix,
 } from '@ez2listen/core';
 import {
+  parseBedsideFlag,
   parseCountryParam,
   parseExtendedWelcomePreset,
   parseInstallFlag,
@@ -36,6 +37,7 @@ interface HomePageProps {
     soundscape?: string;
     pomodoro?: string;
     install?: string;
+    bedside?: string;
     amb?: string;
     hostRef?: string;
   }>;
@@ -73,6 +75,7 @@ export default async function HomePage({
       ? serializeSoundscapeMix(recipeParams.overlayLayers)
       : null;
   const initialInstallOpen = parseInstallFlag(params.install);
+  const initialBedsideOpen = parseBedsideFlag(params.bedside);
   const initialAmbassadorCode = sanitizeAffiliateParam(params.amb);
   const initialHostRef = sanitizeAffiliateParam(params.hostRef);
 
@@ -106,6 +109,7 @@ export default async function HomePage({
         initialSoundscapeParam={initialSoundscapeParam}
         initialPomodoroParam={initialPomodoroParam}
         initialInstallOpen={initialInstallOpen}
+        initialBedsideOpen={initialBedsideOpen}
         initialAmbassadorCode={initialAmbassadorCode}
         initialHostRef={initialHostRef}
         beforeFooter={<AeoKnowledgeSection locale={DEFAULT_LOCALE} variant="home" />}

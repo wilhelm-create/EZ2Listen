@@ -15,7 +15,11 @@ import { DEFAULT_LOCALE, isLocale } from '../../lib/i18n/locales';
 import { buildLocalizedMetadata } from '../../lib/i18n/metadata';
 import { buildPageJsonLd } from '../../lib/seo/json-ld';
 import { sanitizeStayName } from '../../lib/stay-params';
-import { parseExtendedWelcomePreset, parseSoundscapeParam } from '../../lib/web-store';
+import {
+  parseBedsideFlag,
+  parseExtendedWelcomePreset,
+  parseSoundscapeParam,
+} from '../../lib/web-store';
 
 interface LocalizedHomePageProps {
   params: Promise<{ locale: string }>;
@@ -27,6 +31,7 @@ interface LocalizedHomePageProps {
     overlay?: string;
     soundscape?: string;
     pomodoro?: string;
+    bedside?: string;
   }>;
 }
 
@@ -65,6 +70,7 @@ export default async function LocalizedHomePage({
   const initialSoundscapeParam = parseSoundscapeParam(resolvedSearchParams.soundscape);
   const parsedPomodoro = parsePomodoroParam(resolvedSearchParams.pomodoro);
   const initialPomodoroParam = parsedPomodoro ? formatPomodoroParam(parsedPomodoro) : null;
+  const initialBedsideOpen = parseBedsideFlag(resolvedSearchParams.bedside);
   const recipeParams = parseMixRecipeParams({
     mix: resolvedSearchParams.mix,
     station: resolvedSearchParams.station,
@@ -104,6 +110,7 @@ export default async function LocalizedHomePage({
         initialOverlayParam={initialOverlayParam}
         initialSoundscapeParam={initialSoundscapeParam}
         initialPomodoroParam={initialPomodoroParam}
+        initialBedsideOpen={initialBedsideOpen}
         beforeFooter={<AeoKnowledgeSection locale={rawLocale} variant="home" />}
       />
     </>

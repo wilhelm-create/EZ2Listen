@@ -209,6 +209,12 @@ export function parseInstallFlag(raw: string | null | undefined): boolean {
   return normalized === '1' || normalized === 'true' || normalized === 'yes';
 }
 
+export function parseBedsideFlag(raw: string | null | undefined): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === '1' || normalized === 'true' || normalized === 'yes';
+}
+
 export interface LoadStationsParams {
   provider?: ProviderId;
   preset?: EmbedPreset;

@@ -605,4 +605,34 @@ export interface SiteDictionary {
     snoozeButtonTemplate: string;
     dismissAwakeButton: string;
   };
+  bedside: {
+    triggerLabel: string;
+    triggerAria: string;
+    dialogAria: string;
+    modeBadge: string;
+    themeGroupAria: string;
+    themeAmber: string;
+    themeRed: string;
+    themeWhite: string;
+    cycleThemeButton: string;
+    cycleThemeAria: string;
+    dimmerLabel: string;
+    dimmerAria: string;
+    dimmerValue: string;
+    sleepActiveBadge: string;
+    sleepInactiveBadge: string;
+    alarmActiveBadge: string;
+    alarmSnoozedBadge: string;
+    alarmOffBadge: string;
+    noStationLabel: string;
+    pausedBadge: string;
+    liveBadge: string;
+    addSleep15Button: string;
+    addSleep15Aria: string;
+    playButton: string;
+    pauseButton: string;
+    exitButton: string;
+    exitAria: string;
+    wakeLockActiveBadge: string;
+  };
 }
