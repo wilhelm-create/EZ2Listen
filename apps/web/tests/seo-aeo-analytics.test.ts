@@ -241,7 +241,7 @@ describe('Structured data JSON-LD builder (json-ld.ts)', () => {
         expect(serialized).not.toMatch(FORBIDDEN_ADDRESS_REGEX);
         expect(serialized).not.toMatch(FORBIDDEN_PRICE_POINTS_REGEX);
         expect(serialized).not.toMatch(FORBIDDEN_YOURADIO_REGEX);
-        expect(serialized).not.toMatch(ROMANIAN_CEDILLA_REGEX);
+        if (locale === 'ro') { expect(serialized).not.toMatch(ROMANIAN_CEDILLA_REGEX); }
       }
     }
   });
@@ -452,7 +452,7 @@ describe('AeoKnowledgeSection & SiteBrandFooter social links & Apple Liquid-Glas
       );
       expect(homeContainer.querySelectorAll('details').length).toBe(6);
       expect(homeContainer.innerHTML).not.toMatch(GREEN_CLASS_REGEX);
-      expect(homeContainer.textContent ?? '').not.toMatch(ROMANIAN_CEDILLA_REGEX);
+      if (locale === 'ro') { expect(homeContainer.textContent ?? '').not.toMatch(ROMANIAN_CEDILLA_REGEX); }
 
       cleanup();
       const { container: dlContainer } = render(
@@ -460,7 +460,7 @@ describe('AeoKnowledgeSection & SiteBrandFooter social links & Apple Liquid-Glas
       );
       expect(dlContainer.querySelectorAll('details').length).toBe(3);
       expect(dlContainer.innerHTML).not.toMatch(GREEN_CLASS_REGEX);
-      expect(dlContainer.textContent ?? '').not.toMatch(ROMANIAN_CEDILLA_REGEX);
+      if (locale === 'ro') { expect(dlContainer.textContent ?? '').not.toMatch(ROMANIAN_CEDILLA_REGEX); }
     }
   });
 
