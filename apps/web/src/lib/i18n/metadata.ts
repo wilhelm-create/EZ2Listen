@@ -309,6 +309,16 @@ const LOCALIZED_KEYWORDS: Record<Locale, string[]> = {
     'صوت للنوم في وضع الطيران',
     'تطبيق راديو Windows 11',
   ],
+  he: [
+    'EZ2Listen',
+    'רדיו עולמי ללא פרסומות',
+    'רדיו FLAC ללא אובדן איכות',
+    'נופי צליל לא מקוונים לשינה',
+    'רעש חום',
+    'רעש ורוד',
+    'שמע לשינה במצב טיסה',
+    'אפליקציית רדיו Windows 11',
+  ],
 };
 
 export function buildLocalizedMetadata(locale: Locale, pagePath: SitePagePath): Metadata {

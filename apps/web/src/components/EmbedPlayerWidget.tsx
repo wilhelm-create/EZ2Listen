@@ -374,6 +374,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'امسح الرمز لصوت مجاني للنوم والسفر',
     localBadgePrefix: 'محلي',
   },
+  he: {
+    proBadge: '100% ללא תמלוגים · פטור מתמלוגי PRO',
+    proPopoverTitle: 'מדוע נופי צליל פרוצדורליים פטורים מרישיון PRO',
+    proPopoverBody:
+      'כל 8 נופי הצליל מסונתזים מתמטית בזמן אמת בתוך הדפדפן שלכם באמצעות Web Audio API. אפס הקלטות מוגנות בזכויות יוצרים, אפס שידורים של צד שלישי ואפס רפרטואר של אגודות תמלוגים (אקו״ם / הפי״ל / PRO).',
+    proPopoverClose: 'סגירת פרטי הרישוי',
+    receptionLabel: 'עמדת קבלה ולובי',
+    qrToggleLabel: 'QR לאורחים',
+    qrCaption: 'סרקו לשמע חינמי לשינה ולנסיעות',
+    localBadgePrefix: 'מקומי',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
