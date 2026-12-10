@@ -270,7 +270,14 @@ describe('CircadianScheduleModal & WebPlayerShell UI', () => {
 
     const dialog = screen.getByRole('dialog');
     expect(dialog).toBeTruthy();
-    expect(screen.getByTestId('circadian-modal-card').className).toContain('apple-glass-card');
+    const modalCardClass = screen.getByTestId('circadian-modal-card').className;
+    expect(modalCardClass).toContain('apple-glass-card');
+    expect(modalCardClass).toContain('pb-[max(1rem,env(safe-area-inset-bottom))]');
+    expect(modalCardClass).toContain('sm:pb-6');
+    expect(screen.getByTestId('circadian-slot-card-morning').className).toContain('min-w-0');
+    expect(screen.getByTestId('circadian-master-switch').innerHTML).toContain(
+      'motion-reduce:transition-none',
+    );
     expect(container.innerHTML).not.toMatch(GREEN_CLASS_REGEX);
 
     // 24-hour timeline bar highlights Night (22..6) at 23:30 including overnight wrap hours 0..5 and 22..23
@@ -392,5 +399,20 @@ describe('CircadianScheduleModal & WebPlayerShell UI', () => {
 
     expect(useWebPlayerStore.getState().activeStation?.id).toBe('swiss:classic');
     expect(useWebPlayerStore.getState().overlayLayers).toEqual([{ id: 'binaural-40hz', gain: 40 }]);
+  });
+
+  it('activates circadian auto-mood and opens modal on ?circadian=1 deep-link', () => {
+    window.history.replaceState({}, '', '/?circadian=1');
+
+    render(
+      <I18nProvider locale="en">
+        <WebPlayerShell initialStations={allStations} />
+      </I18nProvider>,
+    );
+
+    expect(useWebPlayerStore.getState().circadianEnabled).toBe(true);
+    expect(screen.getByTestId('circadian-modal-card')).toBeTruthy();
+
+    window.history.replaceState({}, '', '/');
   });
 });

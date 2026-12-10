@@ -230,7 +230,7 @@ export function CircadianScheduleModal({
     >
       <div
         data-testid="circadian-modal-card"
-        className="apple-glass-card max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto rounded-t-3xl p-4 sm:rounded-3xl sm:p-6"
+        className="apple-glass-card max-h-[92vh] w-full max-w-2xl overflow-x-hidden overflow-y-auto rounded-t-3xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6 sm:pb-6"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
@@ -279,14 +279,14 @@ export function CircadianScheduleModal({
             </div>
             <span
               aria-hidden="true"
-              className={`inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
+              className={`inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition motion-reduce:transition-none ${
                 circadianEnabled
                   ? 'bg-[#3b6df6] dark:bg-sky-500'
                   : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <span
-                className={`h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                className={`h-5 w-5 rounded-full bg-white shadow-xs transition-transform motion-reduce:transition-none ${
                   circadianEnabled ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
@@ -422,7 +422,7 @@ export function CircadianScheduleModal({
                 key={slot.id}
                 data-testid={`circadian-slot-card-${slot.id}`}
                 data-active={isSlotActiveNow ? 'true' : 'false'}
-                className={`rounded-2xl border bg-white/70 p-3.5 transition dark:bg-slate-900/60 ${
+                className={`min-w-0 rounded-2xl border bg-white/70 p-3.5 transition motion-reduce:transition-none dark:bg-slate-900/60 ${
                   isSlotActiveNow
                     ? meta.activeBorderClass
                     : 'border-slate-900/10 dark:border-white/10'
@@ -479,14 +479,14 @@ export function CircadianScheduleModal({
                   >
                     <span
                       aria-hidden="true"
-                      className={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition ${
+                      className={`inline-flex h-5 w-9 items-center rounded-full p-0.5 transition motion-reduce:transition-none ${
                         slot.enabled
                           ? 'bg-[#3b6df6] dark:bg-sky-500'
                           : 'bg-slate-300 dark:bg-slate-700'
                       }`}
                     >
                       <span
-                        className={`h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                        className={`h-4 w-4 rounded-full bg-white shadow-xs transition-transform motion-reduce:transition-none ${
                           slot.enabled ? 'translate-x-4' : 'translate-x-0'
                         }`}
                       />
@@ -496,7 +496,7 @@ export function CircadianScheduleModal({
 
                 {/* Start / End Hour Selectors */}
                 <div className="mt-3 grid grid-cols-2 gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor={`circadian-start-${slot.id}`}
                       className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300"
@@ -521,7 +521,7 @@ export function CircadianScheduleModal({
                     </select>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label
                       htmlFor={`circadian-end-${slot.id}`}
                       className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300"
@@ -548,7 +548,7 @@ export function CircadianScheduleModal({
                 </div>
 
                 {/* Curated Station Picker */}
-                <div className="mt-2.5">
+                <div className="mt-2.5 min-w-0">
                   <label
                     htmlFor={`circadian-station-${slot.id}`}
                     className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300"
@@ -586,7 +586,7 @@ export function CircadianScheduleModal({
                 </div>
 
                 {/* Optional Ambience Overlay Selector */}
-                <div className="mt-2.5">
+                <div className="mt-2.5 min-w-0">
                   <label
                     htmlFor={`circadian-overlay-${slot.id}`}
                     className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300"

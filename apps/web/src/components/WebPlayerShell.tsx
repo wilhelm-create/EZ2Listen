@@ -22,6 +22,7 @@ import {
   getActiveShowcaseBadgeId,
   getSoundscapeStations,
   getWeatherCategoryEmoji,
+  parseCircadianDeepLink,
   parseMixRecipeParams,
   parsePomodoroParam,
 } from '@ez2listen/core';
@@ -680,6 +681,7 @@ export function WebPlayerShell({
   const deepLinkOverlayAutoAppliedRef = useRef(false);
   const deepLinkPomodoroAppliedRef = useRef(false);
   const deepLinkAlarmAppliedRef = useRef(false);
+  const deepLinkCircadianAppliedRef = useRef(false);
 
   const {
     configured: googleConfigured,
@@ -852,6 +854,17 @@ export function WebPlayerShell({
         setAlarmModalOpen(true);
         if (parsedAlarm.timeHHMM) {
           updateWakeAlarm({ timeHHMM: parsedAlarm.timeHHMM, enabled: true });
+        }
+      }
+    }
+
+    if (!deepLinkCircadianAppliedRef.current) {
+      const parsedCircadian = parseCircadianDeepLink(params.get('circadian'));
+      if (parsedCircadian.enabled) {
+        deepLinkCircadianAppliedRef.current = true;
+        setCircadianEnabled(true);
+        if (parsedCircadian.openModal) {
+          setCircadianModalOpen(true);
         }
       }
     }

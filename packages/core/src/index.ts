@@ -218,6 +218,28 @@ export {
   type CircadianSlotConfig,
 } from './circadian';
 export {
+  CIRCADIAN_SCHEDULE_BLOCK_IDS,
+  DEFAULT_CIRCADIAN_CROSSFADE_MS,
+  DEFAULT_CIRCADIAN_SCHEDULE,
+  isCircadianScheduleBlockId,
+  slotIdToScheduleBlockId,
+  scheduleBlockIdToSlotId,
+  normalizeCircadianBlockOrSlotId,
+  sanitizeCircadianSchedule,
+  resolveActiveCircadianSlot,
+  resolveCircadianManualOverride,
+  parseCircadianDeepLink,
+  type CircadianScheduleBlockId,
+  type CircadianScheduleConfig,
+  type CircadianScheduleInput,
+  type CircadianResolutionReason,
+  type ResolveCircadianSlotOptions,
+  type CircadianSlotResolution,
+  type ResolveCircadianManualOverrideOptions,
+  type CircadianManualOverrideResult,
+  type CircadianDeepLinkResult,
+} from './circadian-schedule';
+export {
   CROSSFEED_LPF_HZ,
   CROSSFEED_DELAY_SEC,
   CROSSFEED_FEED_GAIN,

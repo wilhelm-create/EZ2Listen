@@ -45,6 +45,8 @@ import {
   recordCommunityFeedbackXp,
   recordHistoryTrackEntry,
   recordListeningMinute,
+  resolveActiveCircadianSlot,
+  resolveCircadianManualOverride,
   roundCoarseCoordinates,
   sanitizeCircadianSlots,
   sanitizePomodoroConfig,
@@ -936,18 +938,37 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         }
       };
 
-      const resolveActiveCircadianSlotNow = (
-        state: WebPlayerState,
-      ): CircadianSlotConfig | null => {
-        if (!state.circadianEnabled) return null;
-        const slots = sanitizeCircadianSlots(state.circadianSlots);
+      const getCircadianRefDate = (state: WebPlayerState): Date => {
         const useOffset =
           circadianClockOffsetMs !== null &&
           (state.circadianLastAppliedSlotId !== null || state.circadianPausedSlotId !== null);
-        const refDate = useOffset
-          ? new Date(Date.now() + (circadianClockOffsetMs ?? 0))
-          : new Date();
-        return getActiveCircadianSlot(refDate, slots);
+        return useOffset ? new Date(Date.now() + (circadianClockOffsetMs ?? 0)) : new Date();
+      };
+
+      const resolveCircadianOverridePatch = (
+        state: WebPlayerState,
+        pickedStationId: string | null,
+      ): Partial<Pick<WebPlayerState, 'circadianPausedSlotId' | 'circadianLastAppliedSlotId'>> => {
+        if (circadianInternalApplyDepth > 0 || !state.circadianEnabled) {
+          return {};
+        }
+        const result = resolveCircadianManualOverride(
+          getCircadianRefDate(state),
+          { enabled: state.circadianEnabled, slots: state.circadianSlots },
+          pickedStationId,
+          {
+            isInternalApply: false,
+            currentPausedSlotId: state.circadianPausedSlotId,
+            currentLastAppliedSlotId: state.circadianLastAppliedSlotId,
+          },
+        );
+        if (!result.activeSlot) {
+          return {};
+        }
+        return {
+          circadianPausedSlotId: result.nextPausedSlotId,
+          circadianLastAppliedSlotId: result.nextLastAppliedSlotId,
+        };
       };
 
       return {
@@ -1113,31 +1134,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           engine.setCrossfeedPreset?.(state.crossfeedPreset);
           engine.setWarmthMode?.(state.warmthMode);
 
-          let circadianOverridePatch: Partial<
-            Pick<WebPlayerState, 'circadianPausedSlotId' | 'circadianLastAppliedSlotId'>
-          > = {};
-          if (circadianInternalApplyDepth === 0 && state.circadianEnabled) {
-            const slots = sanitizeCircadianSlots(state.circadianSlots);
-            const useOffset =
-              circadianClockOffsetMs !== null &&
-              (state.circadianLastAppliedSlotId !== null || state.circadianPausedSlotId !== null);
-            const refDate = useOffset
-              ? new Date(Date.now() + (circadianClockOffsetMs ?? 0))
-              : new Date();
-            const activeSlot = getActiveCircadianSlot(refDate, slots);
-            if (activeSlot) {
-              const isSlotStation =
-                station.id.trim().toLowerCase() === activeSlot.stationId.trim().toLowerCase();
-              circadianOverridePatch = isSlotStation
-                ? {
-                    circadianPausedSlotId: null,
-                    circadianLastAppliedSlotId: activeSlot.id,
-                  }
-                : {
-                    circadianPausedSlotId: activeSlot.id,
-                  };
-            }
-          }
+          const circadianOverridePatch = resolveCircadianOverridePatch(state, station.id);
 
           set({
             activeStation: station,
@@ -1807,8 +1804,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           engine.setWarmthMode?.(state.warmthMode);
 
           set((prev) => {
-            const manualPausedSlot =
-              circadianInternalApplyDepth === 0 ? resolveActiveCircadianSlotNow(prev) : null;
+            const overridePatch = resolveCircadianOverridePatch(prev, null);
             return {
               downloadedPacks: prev.downloadedPacks.some((p) => p.packId === pack.packId)
                 ? prev.downloadedPacks
@@ -1821,7 +1817,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
               activeOfflineTrackIndex: safeIndex,
               offlineCurrentTimeSec: 0,
               offlineDurationSec: track.durationSeconds ?? 0,
-              ...(manualPausedSlot ? { circadianPausedSlotId: manualPausedSlot.id } : {}),
+              ...overridePatch,
             };
           });
 
@@ -2051,8 +2047,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           engine.setWarmthMode?.(state.warmthMode);
 
           const mixStation = buildSoundscapeMixStation(normalized, name);
-          const manualPausedSlot =
-            circadianInternalApplyDepth === 0 ? resolveActiveCircadianSlotNow(state) : null;
+          const overridePatch = resolveCircadianOverridePatch(state, null);
           clearNowPlayingPoll();
           set({
             activeStation: mixStation,
@@ -2065,7 +2060,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             offlineDurationSec: 0,
             activeMixLayers: normalized,
             activeMixName: mixStation.name,
-            ...(manualPausedSlot ? { circadianPausedSlotId: manualPausedSlot.id } : {}),
+            ...overridePatch,
           });
           await engine.playSoundscapeMix?.(normalized, mixStation.name);
         },
@@ -2818,29 +2813,33 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             return;
           }
 
-          const slots = sanitizeCircadianSlots(state.circadianSlots);
-          const activeSlot = getActiveCircadianSlot(effectiveDate, slots);
+          const resolution = resolveActiveCircadianSlot(
+            effectiveDate,
+            {
+              enabled: state.circadianEnabled,
+              slots: state.circadianSlots,
+            },
+            {
+              lastAppliedSlotId: state.circadianLastAppliedSlotId,
+              pausedSlotId: state.circadianPausedSlotId,
+              fallbackCrossfadeMs: state.crossfadeMs,
+            },
+          );
 
-          if (!activeSlot) {
-            if (state.circadianPausedSlotId !== null || state.circadianLastAppliedSlotId !== null) {
+          if (!resolution.activeSlot || !resolution.shouldTransition) {
+            if (
+              state.circadianPausedSlotId !== resolution.nextPausedSlotId ||
+              state.circadianLastAppliedSlotId !== resolution.nextAppliedSlotId
+            ) {
               set({
-                circadianPausedSlotId: null,
-                circadianLastAppliedSlotId: null,
+                circadianPausedSlotId: resolution.nextPausedSlotId,
+                circadianLastAppliedSlotId: resolution.nextAppliedSlotId,
               });
             }
             return;
           }
 
-          if (state.circadianPausedSlotId !== null) {
-            if (state.circadianPausedSlotId === activeSlot.id) {
-              return;
-            }
-            set({ circadianPausedSlotId: null });
-          }
-
-          if (get().circadianLastAppliedSlotId === activeSlot.id) {
-            return;
-          }
+          const activeSlot = resolution.activeSlot;
 
           const catalog = [
             ...state.stations,
