@@ -187,6 +187,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Olvassa be az ingyenes alvási és utazási hangokhoz',
     localBadgePrefix: 'Helyi',
   },
+  bg: {
+    proBadge: '100% без авторски такси · Без Музикаутор/ПРОФОН',
+    proPopoverTitle: 'Защо процедурните звукови пейзажи не изискват лиценз',
+    proPopoverBody:
+      'Всички 8 звукови пейзажа се синтезират математически в реално време директно във вашия браузър чрез Web Audio API. Нула защитени с авторско право записи, нула излъчвания на трети страни и нулев репертоар на организации за колективно управление (Музикаутор, ПРОФОН).',
+    proPopoverClose: 'Затвори лицензионната информация',
+    receptionLabel: 'Киоск за рецепция и лоби',
+    qrToggleLabel: 'QR за гости',
+    qrCaption: 'Сканирайте за безплатно аудио за сън и пътуване',
+    localBadgePrefix: 'Местно',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;

@@ -139,6 +139,16 @@ const LOCALIZED_KEYWORDS: Record<Locale, string[]> = {
     'repülőgép-üzemmódú alvóhangok',
     'Windows 11 rádióalkalmazás',
   ],
+  bg: [
+    'EZ2Listen',
+    'световно радио без реклами',
+    'FLAC радио без загуба',
+    'офлайн звукови пейзажи за сън',
+    'кафяв шум',
+    'розов шум',
+    'аудио за сън в самолетен режим',
+    'радио приложение за Windows 11',
+  ],
 };
 
 export function buildLocalizedMetadata(locale: Locale, pagePath: SitePagePath): Metadata {
