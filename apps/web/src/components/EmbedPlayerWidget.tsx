@@ -341,6 +341,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Pindai untuk audio tidur & perjalanan gratis',
     localBadgePrefix: 'Lokal',
   },
+  hi: {
+    proBadge: '100% रॉयल्टी-फ़्री · PRO-लाइसेंस मुक्त',
+    proPopoverTitle: 'प्रोसीजरल साउंडस्केप्स को PRO लाइसेंस की आवश्यकता क्यों नहीं होती',
+    proPopoverBody:
+      'सभी 8 साउंडस्केप्स Web Audio API के माध्यम से आपके ब्राउज़र के भीतर वास्तविक समय में गणितीय रूप से संश्लेषित किए जाते हैं। इनमें कोई कॉपीराइट रिकॉर्डिंग नहीं, कोई थर्ड-पार्टी प्रसारण नहीं और कोई IPRS / PPL / PRO सार्वजनिक-प्रदर्शन संग्रह शामिल नहीं है।',
+    proPopoverClose: 'लाइसेंस जानकारी बंद करें',
+    receptionLabel: 'रिसेप्शन और लॉबी कियोस्क',
+    qrToggleLabel: 'अतिथि QR',
+    qrCaption: 'मुफ़्त नींद और यात्रा ऑडियो के लिए स्कैन करें',
+    localBadgePrefix: 'स्थानीय',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
