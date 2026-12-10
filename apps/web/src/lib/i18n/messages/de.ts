@@ -95,6 +95,12 @@ export const DE_DICTIONARY: SiteDictionary = {
     },
     manualAdSkipReason: 'Werbung manuell übersprungen',
     commercialBreakReason: 'Werbepause erkannt',
+    stationGainLabel: 'Sender-Lautstärkeabgleich',
+    stationGainReset: 'Zurücksetzen',
+    stationGainAria: 'Senderbezogener Lautstärkeabgleich in Dezibel',
+    stationGainNoStation: 'Sender zum Abgleichen auswählen',
+    crossfadeLabel: 'Sanftes Sender-Crossfade',
+    crossfadeOff: 'Aus',
   },
   browser: {
     stationBrowserAria: 'Sender-Browser',

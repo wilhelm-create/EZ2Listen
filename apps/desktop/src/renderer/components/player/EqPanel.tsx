@@ -11,11 +11,17 @@ export function EqPanel() {
   const eqPresets = usePlayerStore((s) => s.eqPresets);
   const activeEqBands = usePlayerStore((s) => s.activeEqBands);
   const settings = usePlayerStore((s) => s.settings);
+  const activeStation = usePlayerStore((s) => s.activeStation);
+  const stationVolumeOffsets = usePlayerStore((s) => s.stationVolumeOffsets);
   const setEqPreset = usePlayerStore((s) => s.setEqPreset);
   const setEqBandGain = usePlayerStore((s) => s.setEqBandGain);
+  const setStationVolumeOffset = usePlayerStore((s) => s.setStationVolumeOffset);
+  const resetStationVolumeOffset = usePlayerStore((s) => s.resetStationVolumeOffset);
   const updateSettings = usePlayerStore((s) => s.updateSettings);
 
   if (!eqPanelOpen) return null;
+
+  const activeStationGainDb = activeStation ? (stationVolumeOffsets[activeStation.id] ?? 0) : 0;
 
   return (
     <aside
@@ -114,6 +120,55 @@ export function EqPanel() {
             }`}
           />
         </button>
+      </div>
+
+      {/* Per-Station Volume Trim */}
+      <div className="mt-3 rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor="desktop-station-gain-slider"
+            className="text-xs font-medium text-slate-100"
+          >
+            Station Volume Trim
+          </label>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-blue-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-300">
+              {activeStationGainDb > 0
+                ? `+${activeStationGainDb.toFixed(1)}`
+                : activeStationGainDb.toFixed(1)}{' '}
+              dB
+            </span>
+            <button
+              type="button"
+              disabled={!activeStation || activeStationGainDb === 0}
+              onClick={() => {
+                if (activeStation) {
+                  resetStationVolumeOffset(activeStation.id);
+                }
+              }}
+              className="rounded-lg border border-slate-700/80 bg-slate-800/80 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+        {activeStation ? (
+          <input
+            id="desktop-station-gain-slider"
+            type="range"
+            min={-12}
+            max={6}
+            step={0.5}
+            value={activeStationGainDb}
+            aria-label="Per-station volume trim in decibels"
+            onChange={(e) => setStationVolumeOffset(activeStation.id, Number(e.target.value))}
+            className="mt-2 h-1.5 w-full cursor-pointer accent-blue-500"
+          />
+        ) : (
+          <p className="mt-1.5 text-[11px] text-slate-400">
+            Select a station to adjust its saved volume trim
+          </p>
+        )}
       </div>
     </aside>
   );

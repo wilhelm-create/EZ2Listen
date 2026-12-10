@@ -61,6 +61,7 @@ export interface PlayerStoreState {
 
   volume: number;
   muted: boolean;
+  stationVolumeOffsets: Record<string, number>;
   overlayLayers: SoundscapeMixLayer[];
   overlayVolume: number;
   sleepTimerRemainingSec: number;
@@ -119,6 +120,8 @@ export interface PlayerStoreState {
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   setVolume: (volume: number) => void;
   toggleMute: () => void;
+  setStationVolumeOffset: (stationId: string, db: number) => void;
+  resetStationVolumeOffset: (stationId: string) => void;
   startSoundscapeMix: (layers: SoundscapeMixLayer[]) => void;
   toggleOverlayLayer: (id: SoundscapeId, defaultGain?: number) => void;
   setOverlayVolume: (volume: number) => void;
@@ -153,6 +156,64 @@ export interface PlayerStoreState {
   seekOfflineTrack: (seconds: number) => void;
   toggleOfflineShuffle: () => void;
   cycleOfflineRepeatMode: () => void;
+}
+
+const STATION_OFFSETS_STORAGE_KEY = 'ez2listen.desktop.stationVolumeOffsets.v1';
+const MAX_STATION_VOLUME_OFFSETS = 200;
+
+function readPersistedStationOffsets(): Record<string, number> {
+  if (typeof window === 'undefined' || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(STATION_OFFSETS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: Record<string, number> = {};
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        result[key] = Math.round(Math.max(-12, Math.min(6, val)) * 2) / 2;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function writePersistedStationOffsets(offsets: Record<string, number>): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(STATION_OFFSETS_STORAGE_KEY, JSON.stringify(offsets));
+  } catch {
+    // Ignore storage quota or sandbox errors
+  }
+}
+
+function upsertDesktopStationOffset(
+  current: Record<string, number>,
+  stationId: string,
+  db: number
+): Record<string, number> {
+  const safeDb = Number.isFinite(db) ? db : 0;
+  const clamped = Math.round(Math.max(-12, Math.min(6, safeDb)) * 2) / 2;
+  const next: Record<string, number> = {};
+  for (const [key, value] of Object.entries(current)) {
+    if (key !== stationId) {
+      next[key] = value;
+    }
+  }
+  next[stationId] = clamped;
+  const keys = Object.keys(next);
+  if (keys.length > MAX_STATION_VOLUME_OFFSETS) {
+    const excess = keys.length - MAX_STATION_VOLUME_OFFSETS;
+    for (let i = 0; i < excess; i += 1) {
+      const oldestKey = keys[i];
+      if (oldestKey !== undefined) {
+        delete next[oldestKey];
+      }
+    }
+  }
+  return next;
 }
 
 const DEFAULT_TELEMETRY: StreamTelemetry = {
@@ -271,6 +332,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
   volume: 0.85,
   muted: false,
+  stationVolumeOffsets: readPersistedStationOffsets(),
   overlayLayers: [],
   overlayVolume: 0.35,
   sleepTimerRemainingSec: 0,
@@ -470,6 +532,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
         applyThemeAttribute(persisted.settings.theme);
         engine.setSmartLoudness(persisted.settings.smartLoudnessEnabled);
+        engine.setCrossfadeSeconds(persisted.settings.crossfadeSeconds);
         if (activePreset) {
           engine.applyEqPreset(activePreset);
         }
@@ -599,6 +662,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const engine = getDesktopAudioEngine();
     const bridge = getBridge();
     const currentSettings = get().settings;
+    const stationGainDb = get().stationVolumeOffsets[station.id] ?? 0;
+    engine.setCrossfadeSeconds(currentSettings.crossfadeSeconds);
+    engine.setStationGainDb(stationGainDb);
 
     set((state) => ({
       activeStation: station,
@@ -899,6 +965,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     if (patch.smartLoudnessEnabled !== undefined) {
       engine.setSmartLoudness(merged.smartLoudnessEnabled);
     }
+    if (patch.crossfadeSeconds !== undefined) {
+      engine.setCrossfadeSeconds(merged.crossfadeSeconds);
+    }
     if (patch.preferredAudioOutputDeviceId !== undefined) {
       void engine.setOutputDevice(merged.preferredAudioOutputDeviceId);
     }
@@ -927,6 +996,29 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const nextMuted = !get().muted;
     getDesktopAudioEngine().setMuted(nextMuted);
     set({ muted: nextMuted });
+  },
+
+  setStationVolumeOffset: (stationId, db) => {
+    if (!stationId) return;
+    const nextOffsets = upsertDesktopStationOffset(get().stationVolumeOffsets, stationId, db);
+    writePersistedStationOffsets(nextOffsets);
+    set({ stationVolumeOffsets: nextOffsets });
+    if (get().activeStation?.id === stationId) {
+      getDesktopAudioEngine().setStationGainDb(nextOffsets[stationId] ?? 0);
+    }
+  },
+
+  resetStationVolumeOffset: (stationId) => {
+    if (!stationId) return;
+    const current = get().stationVolumeOffsets;
+    if (!(stationId in current)) return;
+    const nextOffsets = { ...current };
+    delete nextOffsets[stationId];
+    writePersistedStationOffsets(nextOffsets);
+    set({ stationVolumeOffsets: nextOffsets });
+    if (get().activeStation?.id === stationId) {
+      getDesktopAudioEngine().setStationGainDb(0);
+    }
   },
 
   startSoundscapeMix: (layers) => {

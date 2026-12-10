@@ -178,6 +178,8 @@ export function WebPlayerShell({
     favoriteStations,
     volume,
     muted,
+    stationVolumeOffsets,
+    crossfadeMs,
     activeEqPresetId,
     eqBands,
     sleepTimerMinutes,
@@ -209,6 +211,9 @@ export function WebPlayerShell({
     togglePinStation,
     setVolume,
     toggleMute,
+    setStationVolumeOffset,
+    resetStationVolumeOffset,
+    setCrossfadeMs,
     setPreferredCountryCode,
     setEqPreset,
     setEqBandGain,
@@ -1694,6 +1699,95 @@ export function WebPlayerShell({
                   </span>
                 </div>
               ))}
+            </div>
+
+            {/* Per-Station Volume Trim & Smooth Crossfade */}
+            <div className="mt-4 space-y-3 border-t border-slate-900/10 pt-4 dark:border-white/10">
+              <div className="rounded-2xl border border-slate-900/10 bg-white/60 p-3 dark:border-white/10 dark:bg-slate-900/50">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="web-station-gain-slider"
+                    className="text-xs font-medium text-slate-700 dark:text-slate-200"
+                  >
+                    {dict.player.stationGainLabel}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full bg-[#3b6df6]/10 px-2 py-0.5 font-mono text-xs font-semibold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
+                      {(() => {
+                        const activeGain = activeStation
+                          ? (stationVolumeOffsets[activeStation.id] ?? 0)
+                          : 0;
+                        return `${activeGain > 0 ? `+${activeGain.toFixed(1)}` : activeGain.toFixed(1)} dB`;
+                      })()}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!activeStation || (stationVolumeOffsets[activeStation.id] ?? 0) === 0}
+                      onClick={() => {
+                        if (activeStation) {
+                          resetStationVolumeOffset(activeStation.id);
+                        }
+                      }}
+                      className="min-h-[44px] rounded-xl border border-slate-900/10 bg-white/80 px-3 text-xs font-medium text-slate-700 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-45 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      {dict.player.stationGainReset}
+                    </button>
+                  </div>
+                </div>
+                {activeStation ? (
+                  <input
+                    id="web-station-gain-slider"
+                    type="range"
+                    min={-12}
+                    max={6}
+                    step={0.5}
+                    value={stationVolumeOffsets[activeStation.id] ?? 0}
+                    aria-label={dict.player.stationGainAria}
+                    onChange={(event) =>
+                      setStationVolumeOffset(activeStation.id, Number(event.target.value))
+                    }
+                    className="mt-2 h-2 min-h-[44px] w-full cursor-pointer accent-[#3b6df6]"
+                  />
+                ) : (
+                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                    {dict.player.stationGainNoStation}
+                  </p>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-slate-900/10 bg-white/60 p-3 dark:border-white/10 dark:bg-slate-900/50">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                    {dict.player.crossfadeLabel}
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={dict.player.crossfadeLabel}>
+                    {(
+                      [
+                        { ms: 0, label: dict.player.crossfadeOff },
+                        { ms: 1000, label: '1s' },
+                        { ms: 1500, label: '1.5s' },
+                      ] as const
+                    ).map((option) => {
+                      const selected = crossfadeMs === option.ms;
+                      return (
+                        <button
+                          key={option.ms}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setCrossfadeMs(option.ms)}
+                          className={`min-h-[44px] rounded-xl px-3 text-xs font-medium transition ${
+                            selected
+                              ? 'bg-[#3b6df6] text-white shadow-sm shadow-[#3b6df6]/30'
+                              : 'border border-slate-900/10 bg-white/80 text-slate-700 hover:bg-white dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>

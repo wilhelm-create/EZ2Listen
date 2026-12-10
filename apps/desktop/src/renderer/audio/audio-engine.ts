@@ -58,6 +58,8 @@ export class DesktopAudioEngine {
   private activeMixLayers: SoundscapeMixLayer[] = [];
   private isProceduralActive = false;
   private smartLoudnessEnabled = true;
+  private stationGainDb = 0;
+  private crossfadeSeconds = BRIDGE_CROSSFADE_SECONDS;
   private pendingSeekSeconds: number | null = null;
 
   private state: DesktopAudioEngineState = {
@@ -178,6 +180,7 @@ export class DesktopAudioEngine {
     if (!this.masterGain && this.audioCtx) {
       const ctx = this.audioCtx;
       this.streamGain = ctx.createGain();
+      this.streamGain.gain.value = this.getStationGainLinear();
       this.bridgeGain = ctx.createGain();
       this.bridgeGain.gain.value = 0;
 
@@ -267,6 +270,24 @@ export class DesktopAudioEngine {
     }
   }
 
+  private getStationGainLinear(): number {
+    return Math.pow(10, this.stationGainDb / 20);
+  }
+
+  private applyStreamGainRamp(fadeFromZero: boolean): void {
+    const ctx = this.audioCtx;
+    if (!ctx || !this.streamGain) return;
+    const target = this.getStationGainLinear();
+    const now = ctx.currentTime;
+    this.streamGain.gain.cancelScheduledValues(now);
+    if (fadeFromZero && this.crossfadeSeconds > 0) {
+      this.streamGain.gain.setValueAtTime(0, now);
+      this.streamGain.gain.linearRampToValueAtTime(target, now + this.crossfadeSeconds);
+    } else {
+      this.streamGain.gain.setTargetAtTime(target, now, 0.02);
+    }
+  }
+
   async playStation(
     station: Station,
     options?: {
@@ -275,6 +296,7 @@ export class DesktopAudioEngine {
       endpoint?: StreamEndpoint;
     }
   ): Promise<void> {
+    const hadActivePlayback = this.state.isPlaying || this.activeStation !== null;
     this.stopPreview();
     this.restoreFromBridge();
     this.pendingSeekSeconds = null;
@@ -298,6 +320,7 @@ export class DesktopAudioEngine {
       }
       const soundscapeId = this.extractSoundscapeId(station, primaryEndpoint.url);
       if (ctx && this.streamGain) {
+        this.applyStreamGainRamp(hadActivePlayback);
         this.soundscape.start(soundscapeId, ctx, this.streamGain);
       }
       this.isProceduralActive = true;
@@ -311,6 +334,7 @@ export class DesktopAudioEngine {
     // Live network stream (routed via 127.0.0.1 proxy when available)
     this.soundscape.stop();
     this.isProceduralActive = false;
+    this.applyStreamGainRamp(hadActivePlayback);
 
     const el = this.audioEl;
     if (!el) return;
@@ -592,7 +616,10 @@ export class DesktopAudioEngine {
       const now = ctx.currentTime;
       this.streamGain.gain.cancelScheduledValues(now);
       this.streamGain.gain.setValueAtTime(this.streamGain.gain.value, now);
-      this.streamGain.gain.linearRampToValueAtTime(1, now + BRIDGE_CROSSFADE_SECONDS);
+      this.streamGain.gain.linearRampToValueAtTime(
+        this.getStationGainLinear(),
+        now + BRIDGE_CROSSFADE_SECONDS
+      );
 
       this.bridgeGain.gain.cancelScheduledValues(now);
       this.bridgeGain.gain.setValueAtTime(this.bridgeGain.gain.value, now);
@@ -636,6 +663,31 @@ export class DesktopAudioEngine {
   setSmartLoudness(enabled: boolean): void {
     this.smartLoudnessEnabled = enabled;
     this.applyCompressorProfile(enabled);
+  }
+
+  setStationGainDb(db: number): void {
+    const safeDb = Number.isFinite(db) ? db : 0;
+    this.stationGainDb = Math.max(-12, Math.min(6, safeDb));
+    if (!this.state.adBridgeActive && this.streamGain && this.audioCtx) {
+      this.streamGain.gain.setTargetAtTime(
+        this.getStationGainLinear(),
+        this.audioCtx.currentTime,
+        0.02
+      );
+    }
+  }
+
+  getStationGainDb(): number {
+    return this.stationGainDb;
+  }
+
+  setCrossfadeSeconds(seconds: number): void {
+    const safe = Number.isFinite(seconds) ? seconds : 0;
+    this.crossfadeSeconds = Math.max(0, Math.min(5, safe));
+  }
+
+  getCrossfadeSeconds(): number {
+    return this.crossfadeSeconds;
   }
 
   setVolume(volume: number): void {

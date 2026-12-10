@@ -96,6 +96,12 @@ export const PL_DICTIONARY: SiteDictionary = {
     },
     manualAdSkipReason: 'Ręczne pominięcie reklamy',
     commercialBreakReason: 'Wykryto blok reklamowy',
+    stationGainLabel: 'Korekta głośności stacji',
+    stationGainReset: 'Resetuj',
+    stationGainAria: 'Korekta głośności stacji w decybelach',
+    stationGainNoStation: 'Wybierz stację do korekty',
+    crossfadeLabel: 'Płynne przejście stacji',
+    crossfadeOff: 'Wył.',
   },
   browser: {
     stationBrowserAria: 'Przeglądarka stacji',

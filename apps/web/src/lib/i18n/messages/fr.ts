@@ -95,6 +95,12 @@ export const FR_DICTIONARY: SiteDictionary = {
     },
     manualAdSkipReason: 'Saut de publicité manuel',
     commercialBreakReason: 'Page publicitaire détectée',
+    stationGainLabel: 'Réglage du volume par station',
+    stationGainReset: 'Réinitialiser',
+    stationGainAria: 'Réglage du volume par station en décibels',
+    stationGainNoStation: 'Sélectionnez une station à ajuster',
+    crossfadeLabel: 'Fondu enchaîné des stations',
+    crossfadeOff: 'Désactivé',
   },
   browser: {
     stationBrowserAria: 'Navigateur de stations',

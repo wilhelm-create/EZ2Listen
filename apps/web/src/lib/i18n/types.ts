@@ -129,6 +129,12 @@ export interface SiteDictionary {
     eqPresets: Record<BuiltinEqPresetId, string>;
     manualAdSkipReason: string;
     commercialBreakReason: string;
+    stationGainLabel: string;
+    stationGainReset: string;
+    stationGainAria: string;
+    stationGainNoStation: string;
+    crossfadeLabel: string;
+    crossfadeOff: string;
   };
   browser: {
     stationBrowserAria: string;

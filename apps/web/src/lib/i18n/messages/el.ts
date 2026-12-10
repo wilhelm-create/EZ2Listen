@@ -96,6 +96,12 @@ export const EL_DICTIONARY: SiteDictionary = {
     },
     manualAdSkipReason: 'Χειροκίνητη παράλειψη διαφήμισης',
     commercialBreakReason: 'Εντοπίστηκε διαφημιστικό διάλειμμα',
+    stationGainLabel: 'Ρύθμιση έντασης σταθμού',
+    stationGainReset: 'Επαναφορά',
+    stationGainAria: 'Ρύθμιση έντασης ανά σταθμό σε ντεσιμπέλ',
+    stationGainNoStation: 'Επιλέξτε σταθμό για ρύθμιση',
+    crossfadeLabel: 'Ομαλή μετάβαση σταθμών',
+    crossfadeOff: 'Ανενεργό',
   },
   browser: {
     stationBrowserAria: 'Περιηγητής σταθμών',

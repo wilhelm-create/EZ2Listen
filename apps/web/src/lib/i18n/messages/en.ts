@@ -95,6 +95,12 @@ export const EN_DICTIONARY: SiteDictionary = {
     },
     manualAdSkipReason: 'Manual ad skip',
     commercialBreakReason: 'Commercial break detected',
+    stationGainLabel: 'Station Volume Trim',
+    stationGainReset: 'Reset',
+    stationGainAria: 'Per-station volume trim in decibels',
+    stationGainNoStation: 'Select a station to trim',
+    crossfadeLabel: 'Station Crossfade',
+    crossfadeOff: 'Off',
   },
   browser: {
     stationBrowserAria: 'Station Browser',

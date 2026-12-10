@@ -97,6 +97,12 @@ export const RO_DICTIONARY: SiteDictionary = {
     },
     manualAdSkipReason: 'Salt manual peste reclamă',
     commercialBreakReason: 'Pauză publicitară detectată',
+    stationGainLabel: 'Ajustare volum stație',
+    stationGainReset: 'Resetează',
+    stationGainAria: 'Ajustare volum per stație în decibeli',
+    stationGainNoStation: 'Selectează o stație pentru ajustare',
+    crossfadeLabel: 'Tranziție lină stații',
+    crossfadeOff: 'Oprit',
   },
   browser: {
     stationBrowserAria: 'Navigator de posturi',
