@@ -129,3 +129,18 @@ export {
   type AudioReactiveMetrics,
   type VisualizerFrameInput,
 } from './visualizer';
+export {
+  MAX_PASSPORT_ACTIVE_DAYS,
+  ESTIMATED_MB_PER_MINUTE_192KBPS,
+  formatLocalDateKey,
+  createEmptyPassportStats,
+  recordListeningMinute,
+  computePassportSummary,
+  renderListeningPassportCard,
+  type PassportStationRecord,
+  type ListeningPassportStats,
+  type RecordListeningMinuteInput,
+  type PassportCountryEntry,
+  type PassportTopStationEntry,
+  type ListeningPassportSummary,
+} from './passport';

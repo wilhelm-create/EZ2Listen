@@ -489,4 +489,35 @@ export interface SiteDictionary {
       vivid: string;
     };
   };
+  passportModal: {
+    triggerLabel: string;
+    triggerAria: string;
+    dialogAria: string;
+    title: string;
+    subtitle: string;
+    privacyBadge: string;
+    closeAria: string;
+    adFreeHoursLabel: string;
+    minutesAndTracksHint: string;
+    countriesVisitedLabel: string;
+    noCountriesYet: string;
+    dataSavedLabel: string;
+    zeroMbMinutesHint: string;
+    currentStreakLabel: string;
+    streakDaysValue: string;
+    activeDaysHint: string;
+    topStationsHeading: string;
+    topStationsEmpty: string;
+    stationMinutesValue: string;
+    cardPreviewHeading: string;
+    cardBrandTitle: string;
+    downloadPng: string;
+    shareCard: string;
+    sharedCopied: string;
+    shareSummaryTemplate: string;
+    resetStats: string;
+    resetConfirmPrompt: string;
+    confirmReset: string;
+    cancelReset: string;
+  };
 }

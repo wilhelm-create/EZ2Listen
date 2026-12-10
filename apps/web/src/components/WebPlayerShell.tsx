@@ -11,6 +11,7 @@ import {
 } from '@ez2listen/core';
 import {
   Clock,
+  Compass,
   Gift,
   Heart,
   Layers,
@@ -70,6 +71,7 @@ import { AccountSyncModal } from './AccountSyncModal';
 import { HostReferralModal } from './HostReferralModal';
 import { MixBuilderModal } from './MixBuilderModal';
 import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
+import { ListeningPassportModal } from './ListeningPassportModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
@@ -204,6 +206,7 @@ export function WebPlayerShell({
     lobbySafeLocked,
     ambassadorCode,
     sleepSessionCompleted,
+    listeningPassport,
     loadStations,
     playStation,
     playAdjacentStation,
@@ -246,6 +249,8 @@ export function WebPlayerShell({
     toggleOverlayLayer,
     clearOverlay,
     setOverlayVolume,
+    recordPassportListeningMinute,
+    resetListeningPassport,
   } = useWebPlayerStore();
 
   const [activePreset, setActivePreset] = useState<ExtendedWelcomePreset | null>(initialPreset);
@@ -266,6 +271,7 @@ export function WebPlayerShell({
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(initialInstallOpen);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [passportModalOpen, setPassportModalOpen] = useState(false);
   const [visualizerOpen, setVisualizerOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
 
@@ -717,6 +723,26 @@ export function WebPlayerShell({
     return () => window.clearInterval(intervalId);
   }, [activeStation, isPlaying, refreshNowPlaying]);
 
+  // Privacy-first local Listening Passport 60-second active playback ticker
+  useEffect(() => {
+    if (!isPlaying || (!activeStation && !activeOfflinePackId)) return;
+    const intervalId = window.setInterval(() => {
+      const isZeroMb =
+        Boolean(activeOfflinePackId) ||
+        activeStation?.providerId === 'soundscape' ||
+        activeMixLayers.length > 0 ||
+        Boolean(activeStation?.streams.some((s) => s.protocol === 'procedural'));
+      recordPassportListeningMinute(isZeroMb);
+    }, 60_000);
+    return () => window.clearInterval(intervalId);
+  }, [
+    isPlaying,
+    activeStation,
+    activeOfflinePackId,
+    activeMixLayers.length,
+    recordPassportListeningMinute,
+  ]);
+
   useEffect(() => {
     if (!sleepEndsAtMs) return;
     setNowMs(Date.now());
@@ -871,6 +897,18 @@ export function WebPlayerShell({
               <span className="rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 text-[11px] font-bold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
                 {downloadedPacks.length}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPassportModalOpen(true)}
+              aria-label={dict.passportModal.triggerAria}
+              title={dict.passportModal.triggerAria}
+              data-testid="open-passport-button"
+              className="apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+            >
+              <Compass className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="hidden sm:inline">{dict.passportModal.triggerLabel}</span>
             </button>
 
             <button
@@ -1914,6 +1952,13 @@ export function WebPlayerShell({
         onExportBackup={exportBackupJson}
         onImportBackup={importBackupJson}
         onDismissAuthError={clearAuthError}
+      />
+
+      <ListeningPassportModal
+        open={passportModalOpen}
+        onClose={() => setPassportModalOpen(false)}
+        stats={listeningPassport}
+        onResetStats={resetListeningPassport}
       />
 
       <MusicVisualizerOverlay

@@ -5,6 +5,7 @@ import {
   MAX_RECENTLY_PLAYED_ENTRIES,
   MAX_SOUNDSCAPE_MIX_LAYERS,
   VALID_SOUNDSCAPE_IDS,
+  createEmptyPassportStats,
   dedupeLikedSongs,
   getCuratedZeroAdStations,
   getOfflinePackById,
@@ -14,6 +15,7 @@ import {
   historyEntryToNowPlayingTrack,
   parseSoundscapeMix,
   recordHistoryTrackEntry,
+  recordListeningMinute,
   serializeSoundscapeMix,
   type AdShieldMode,
   type DownloadedOfflinePack,
@@ -21,6 +23,7 @@ import {
   type EqBandGain,
   type HistoryTrackEntry,
   type LikedSong,
+  type ListeningPassportStats,
   type NowPlayingApiResponse,
   type NowPlayingTrack,
   type OfflineDownloadProgress,
@@ -242,6 +245,7 @@ export interface WebPlayerState {
   hostRefCode: string | null;
   lastStayName: string | null;
   sleepSessionCompleted: SleepSessionCompleted | null;
+  listeningPassport: ListeningPassportStats;
 
   setStations: (stations: Station[]) => void;
   markStationOffline: (stationId: string) => void;
@@ -298,6 +302,8 @@ export interface WebPlayerState {
   toggleOverlayLayer: (id: SoundscapeId, defaultGain?: number) => Promise<void>;
   clearOverlay: () => void;
   setOverlayVolume: (volume: number) => void;
+  recordPassportListeningMinute: (isZeroMbSoundscape?: boolean) => void;
+  resetListeningPassport: () => void;
 }
 
 const STORAGE_KEY = 'ez2listen-web-v1';
@@ -582,6 +588,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         hostRefCode: null,
         lastStayName: null,
         sleepSessionCompleted: null,
+        listeningPassport: createEmptyPassportStats(),
 
         setStations: (stations: Station[]) => {
           set({ stations });
@@ -808,9 +815,27 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         },
 
         recordPlayedTrack: (track: NowPlayingTrack | HistoryTrackEntry): void => {
-          set((prev) => ({
-            recentlyPlayed: recordHistoryTrackEntry(prev.recentlyPlayed, track),
-          }));
+          set((prev) => {
+            const nextRecent = recordHistoryTrackEntry(prev.recentlyPlayed, track);
+            const prevHead = prev.recentlyPlayed[0];
+            const nextHead = nextRecent[0];
+            const isNewTrack =
+              Boolean(nextHead) &&
+              (!prevHead ||
+                nextHead?.playedAtIso !== prevHead.playedAtIso ||
+                nextHead?.canonicalKey !== prevHead.canonicalKey);
+            return {
+              recentlyPlayed: nextRecent,
+              listeningPassport: isNewTrack
+                ? {
+                    ...prev.listeningPassport,
+                    adFreeTracksHeard:
+                      Math.max(0, Math.floor(prev.listeningPassport.adFreeTracksHeard || 0)) + 1,
+                    lastUpdatedIso: new Date().toISOString(),
+                  }
+                : prev.listeningPassport,
+            };
+          });
         },
 
         clearRecentlyPlayed: (): void => {
@@ -1583,6 +1608,52 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           getWebAudioEngine().setOverlayVolume?.(clamped);
           set({ overlayVolume: clamped });
         },
+
+        recordPassportListeningMinute: (isZeroMbSoundscape?: boolean): void => {
+          const state = get();
+          if (state.activeStation) {
+            const inferredZeroMb =
+              state.activeStation.providerId === 'soundscape' ||
+              state.activeMixLayers.length > 0 ||
+              state.activeStation.streams.some((s) => s.protocol === 'procedural');
+            const isZeroMb = isZeroMbSoundscape ?? inferredZeroMb;
+            set((prev) => ({
+              listeningPassport: recordListeningMinute(prev.listeningPassport, {
+                stationId: state.activeStation!.id,
+                stationName: state.activeStation!.name,
+                countryCode: state.activeStation!.countryCode,
+                isZeroMbSoundscape: isZeroMb,
+              }),
+            }));
+            return;
+          }
+
+          if (state.activeOfflinePackId) {
+            const pack = state.downloadedPacks.find((p) => p.packId === state.activeOfflinePackId);
+            set((prev) => ({
+              listeningPassport: recordListeningMinute(prev.listeningPassport, {
+                stationId: `offline:${state.activeOfflinePackId}`,
+                stationName: pack?.title ?? 'Offline Travel Pack',
+                isZeroMbSoundscape: isZeroMbSoundscape ?? true,
+              }),
+            }));
+            return;
+          }
+
+          if (isZeroMbSoundscape !== undefined) {
+            set((prev) => ({
+              listeningPassport: recordListeningMinute(prev.listeningPassport, {
+                stationId: isZeroMbSoundscape ? 'soundscape:procedural' : 'radio:ez2listen',
+                stationName: isZeroMbSoundscape ? 'Procedural Soundscape' : 'EZ2Listen Radio',
+                isZeroMbSoundscape,
+              }),
+            }));
+          }
+        },
+
+        resetListeningPassport: (): void => {
+          set({ listeningPassport: createEmptyPassportStats() });
+        },
       };
     },
     {
@@ -1617,6 +1688,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         sleepSessionCompleted: state.sleepSessionCompleted,
         activeMixLayers: state.activeMixLayers,
         activeMixName: state.activeMixName,
+        listeningPassport: state.listeningPassport,
       }),
     },
   ),
