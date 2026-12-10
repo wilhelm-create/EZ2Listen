@@ -264,6 +264,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Skannaa ilmaista uni- ja matkaääntä varten',
     localBadgePrefix: 'Paikallinen',
   },
+  sk: {
+    proBadge: '100 % bez licenčných poplatkov · Bez SOZA/SLOVGRAM',
+    proPopoverTitle: 'Prečo procedurálne zvukové kulisy nepotrebujú licenciu SOZA',
+    proPopoverBody:
+      'Všetkých 8 zvukových kulís je syntetizovaných matematicky v reálnom čase priamo vo vašom prehliadači pomocou Web Audio API. Žiadne nahrávky chránené autorským právom, žiadne prenosy tretích strán a žiadny repertoár organizácií kolektívnej správy SOZA ani SLOVGRAM.',
+    proPopoverClose: 'Zavrieť informácie o licencii',
+    receptionLabel: 'Kiosk pre recepciu a lobby',
+    qrToggleLabel: 'QR pre hostí',
+    qrCaption: 'Naskenujte pre bezplatné počúvanie na spánok aj na cesty',
+    localBadgePrefix: 'Miestne',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;

@@ -17,6 +17,7 @@ import { PL_DICTIONARY } from './pl';
 import { PT_DICTIONARY } from './pt';
 import { RO_DICTIONARY } from './ro';
 import { RU_DICTIONARY } from './ru';
+import { SK_DICTIONARY } from './sk';
 import { SV_DICTIONARY } from './sv';
 import { TR_DICTIONARY } from './tr';
 import { UK_DICTIONARY } from './uk';
@@ -42,6 +43,7 @@ export const DICTIONARIES: Record<Locale, SiteDictionary> = {
   sv: SV_DICTIONARY,
   da: DA_DICTIONARY,
   fi: FI_DICTIONARY,
+  sk: SK_DICTIONARY,
 };
 
 export function getDictionary(locale: Locale = DEFAULT_LOCALE): SiteDictionary {

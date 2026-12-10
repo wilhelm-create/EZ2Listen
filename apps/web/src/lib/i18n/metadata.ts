@@ -209,6 +209,16 @@ const LOCALIZED_KEYWORDS: Record<Locale, string[]> = {
     'lentokonetilan uniääni',
     'Windows 11 -radiosovellus',
   ],
+  sk: [
+    'EZ2Listen',
+    'svetové rádio bez reklám',
+    'bezstratové FLAC rádio',
+    'offline zvukové kulisy na spánok',
+    'hnedý šum',
+    'ružový šum',
+    'zvuky na spánok v režime lietadlo',
+    'rádiová aplikácia pre Windows 11',
+  ],
 };
 
 export function buildLocalizedMetadata(locale: Locale, pagePath: SitePagePath): Metadata {
