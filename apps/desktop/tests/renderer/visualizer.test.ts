@@ -259,7 +259,7 @@ describe('AmbientFullscreenView visualizer upgrade', () => {
     expect(canvas?.getAttribute('data-visualizer-mode')).toBe('mix');
     expect(canvas?.getAttribute('data-visualizer-intensity')).toBe('1');
 
-    // All 10 modes from VISUALIZER_MODES are rendered in the toolbar with icons
+    // All 14 modes from VISUALIZER_MODES are rendered in the toolbar with icons
     const expectedIds = [
       'mix',
       'kaleidoscope',
@@ -271,8 +271,12 @@ describe('AmbientFullscreenView visualizer upgrade', () => {
       'wave',
       'vortex',
       'fireflies',
+      'cyberpulse',
+      'lightning',
+      'hypercube',
+      'supernova',
     ] as const;
-    expect(VISUALIZER_MODES).toHaveLength(10);
+    expect(VISUALIZER_MODES).toHaveLength(14);
     expect(VISUALIZER_MODES.map((m) => m.id)).toEqual(expectedIds);
 
     for (const modeMeta of VISUALIZER_MODES) {
@@ -286,7 +290,18 @@ describe('AmbientFullscreenView visualizer upgrade', () => {
     expect(mixBadge.textContent).toContain('Auto Mix ·');
 
     // Switch through existing & new modes by clicking
-    for (const targetId of ['kaleidoscope', 'synthwave', 'fluid', 'wave', 'vortex', 'fireflies'] as const) {
+    for (const targetId of [
+      'kaleidoscope',
+      'synthwave',
+      'fluid',
+      'wave',
+      'vortex',
+      'fireflies',
+      'cyberpulse',
+      'lightning',
+      'hypercube',
+      'supernova',
+    ] as const) {
       const btn = container.querySelector(`button[data-mode-id="${targetId}"]`) as HTMLButtonElement;
       fireEvent.click(btn);
       expect(btn.getAttribute('aria-pressed')).toBe('true');
@@ -403,15 +418,15 @@ describe('AmbientFullscreenView visualizer upgrade', () => {
       fireEvent.keyDown(window, { key: 'M' });
       expect(canvas?.getAttribute('data-visualizer-mode')).toBe('aurora');
 
-      // Shift+M cycles backward: aurora -> kaleidoscope -> mix -> fireflies (wraps around)
+      // Shift+M cycles backward: aurora -> kaleidoscope -> mix -> supernova (wraps around)
       fireEvent.keyDown(window, { key: 'M', shiftKey: true });
       expect(canvas?.getAttribute('data-visualizer-mode')).toBe('kaleidoscope');
       fireEvent.keyDown(window, { key: 'm', shiftKey: true });
       expect(canvas?.getAttribute('data-visualizer-mode')).toBe('mix');
       fireEvent.keyDown(window, { key: 'M', shiftKey: true });
-      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('fireflies');
+      expect(canvas?.getAttribute('data-visualizer-mode')).toBe('supernova');
 
-      // M from fireflies wraps forward back to mix
+      // M from supernova wraps forward back to mix
       fireEvent.keyDown(window, { key: 'm' });
       expect(canvas?.getAttribute('data-visualizer-mode')).toBe('mix');
 

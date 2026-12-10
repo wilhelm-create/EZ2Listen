@@ -918,6 +918,10 @@ export const EN_DICTIONARY: SiteDictionary = {
       wave: 'Waves',
       vortex: 'Vortex',
       fireflies: 'Fireflies',
+      cyberpulse: 'Cyber EQ',
+      lightning: 'Storm',
+      hypercube: 'Hypercube',
+      supernova: 'Supernova',
     },
     intensities: {
       calm: 'Calm',

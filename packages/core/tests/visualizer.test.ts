@@ -127,8 +127,8 @@ function expectValidMetrics(metrics: AudioReactiveMetrics): void {
 }
 
 describe('VISUALIZER_MODES', () => {
-  it('exposes all ten modes with complete metadata and includes all nine scenes in MIX_SCENE_ORDER', () => {
-    expect(VISUALIZER_MODES).toHaveLength(10);
+  it('exposes all fourteen modes with complete metadata and includes all thirteen scenes in MIX_SCENE_ORDER', () => {
+    expect(VISUALIZER_MODES).toHaveLength(14);
     const ids = VISUALIZER_MODES.map((mode) => mode.id);
     expect(ids).toEqual([
       'mix',
@@ -141,6 +141,10 @@ describe('VISUALIZER_MODES', () => {
       'wave',
       'vortex',
       'fireflies',
+      'cyberpulse',
+      'lightning',
+      'hypercube',
+      'supernova',
     ]);
     expect(MIX_SCENE_ORDER).toEqual([
       'kaleidoscope',
@@ -152,6 +156,10 @@ describe('VISUALIZER_MODES', () => {
       'wave',
       'vortex',
       'fireflies',
+      'cyberpulse',
+      'lightning',
+      'hypercube',
+      'supernova',
     ]);
 
     for (const mode of VISUALIZER_MODES) {
@@ -251,6 +259,28 @@ describe('extractAudioMetrics', () => {
     expect(paused.energy).toBeLessThan(0.2);
     expect(paused.beat).toBeLessThan(0.05);
   });
+
+  it('isolates bass, mid, and treble cleanly on high-resolution 512-bin (fftSize=1024) FFT arrays', () => {
+    // At 48 kHz with 512 bins (~46.8 Hz/bin): kick is bins 1..5, mid is bins 10..45, treble is bins 80..220
+    const kick512 = createFftBins(512, (i) => (i >= 1 && i <= 5 ? 230 : 0));
+    const kickMetrics = extractAudioMetrics(kick512, true, 1.0);
+    expectValidMetrics(kickMetrics);
+    expect(kickMetrics.isLiveFft).toBe(true);
+    expect(kickMetrics.bass).toBeGreaterThan(0.75);
+    expect(kickMetrics.mid).toBeLessThan(0.05);
+    expect(kickMetrics.treble).toBeLessThan(0.05);
+
+    const mid512 = createFftBins(512, (i) => (i >= 10 && i <= 45 ? 205 : 0));
+    const midMetrics = extractAudioMetrics(mid512, true, 1.0);
+    expect(midMetrics.mid).toBeGreaterThan(0.7);
+    expect(midMetrics.bass).toBeLessThan(0.05);
+    expect(midMetrics.treble).toBeLessThan(0.05);
+
+    const treble512 = createFftBins(512, (i) => (i >= 80 && i <= 220 ? 195 : 0));
+    const trebleMetrics = extractAudioMetrics(treble512, true, 1.0);
+    expect(trebleMetrics.treble).toBeGreaterThan(0.7);
+    expect(trebleMetrics.bass).toBeLessThan(0.05);
+  });
 });
 
 describe('MusicVisualizerEngine', () => {
@@ -265,8 +295,22 @@ describe('MusicVisualizerEngine', () => {
     'wave',
     'vortex',
     'fireflies',
+    'cyberpulse',
+    'lightning',
+    'hypercube',
+    'supernova',
   ];
-  const newScenes: VisualizerSceneId[] = ['synthwave', 'fluid', 'wave', 'vortex', 'fireflies'];
+  const newScenes: VisualizerSceneId[] = [
+    'synthwave',
+    'fluid',
+    'wave',
+    'vortex',
+    'fireflies',
+    'cyberpulse',
+    'lightning',
+    'hypercube',
+    'supernova',
+  ];
 
   it.each(allModes)('renders %s mode cleanly with balanced canvas state', (mode) => {
     const engine = new MusicVisualizerEngine();
@@ -343,7 +387,7 @@ describe('MusicVisualizerEngine', () => {
     expect(counts.save).toBe(counts.restore);
   });
 
-  it('cycles smoothly through all nine scenes in mix mode over simulated time including crossfades', () => {
+  it('cycles smoothly through all thirteen scenes in mix mode over simulated time including crossfades', () => {
     const engine = new MusicVisualizerEngine();
     const { ctx, counts } = createMockCanvas2D();
     const bins = createFftBins(64, (i) => (i < 8 ? 220 : 80));
@@ -351,8 +395,8 @@ describe('MusicVisualizerEngine', () => {
     const visitedScenes = new Set<string>();
     const orderedTransitions: string[] = [];
 
-    // 9 scenes * 18s = 162s full cycle; simulate 175s at 10fps (dtSec 0.1s -> 1750 frames)
-    for (let step = 0; step < 1750; step += 1) {
+    // 13 scenes * 18s = 234s full cycle; simulate 245s at 10fps (dtSec 0.1s -> 2450 frames)
+    for (let step = 0; step < 2450; step += 1) {
       engine.render(ctx, 800, 450, {
         bins,
         isPlaying: true,
@@ -367,7 +411,7 @@ describe('MusicVisualizerEngine', () => {
     }
 
     expect(visitedScenes).toEqual(new Set(MIX_SCENE_ORDER));
-    expect(orderedTransitions.slice(0, 10)).toEqual([
+    expect(orderedTransitions.slice(0, 14)).toEqual([
       'kaleidoscope',
       'aurora',
       'prism',
@@ -377,6 +421,10 @@ describe('MusicVisualizerEngine', () => {
       'wave',
       'vortex',
       'fireflies',
+      'cyberpulse',
+      'lightning',
+      'hypercube',
+      'supernova',
       'kaleidoscope',
     ]);
     expect(counts.save).toBe(counts.restore);
@@ -511,6 +559,10 @@ describe('MusicVisualizerEngine', () => {
       'wave',
       'vortex',
       'fireflies',
+      'cyberpulse',
+      'lightning',
+      'hypercube',
+      'supernova',
     ];
 
     for (const mode of zeroLighterFillModes) {
@@ -552,5 +604,31 @@ describe('MusicVisualizerEngine', () => {
     expect(kalCanvas.counts.fillsByComposite.screen ?? 0).toBeGreaterThanOrEqual(24);
     expect(kalCanvas.counts.fillsByComposite['source-over'] ?? 0).toBeGreaterThanOrEqual(12);
     expect(kalCanvas.counts.fillsByComposite.lighter ?? 0).toBeLessThanOrEqual(12);
+  });
+
+  it('detects adaptive kick onsets on moderate-volume 512-bin music inside MusicVisualizerEngine', () => {
+    const engine = new MusicVisualizerEngine();
+    const { ctx } = createMockCanvas2D();
+    const grooveFloor = createFftBins(512, (i) => (i < 40 ? 48 : 20));
+    const moderateKick = createFftBins(512, (i) => (i >= 1 && i <= 5 ? 142 : i < 40 ? 52 : 22));
+
+    for (let i = 0; i < 12; i += 1) {
+      engine.render(ctx, 1280, 720, {
+        bins: grooveFloor,
+        isPlaying: true,
+        dtSec: 1 / 60,
+        mode: 'cyberpulse',
+      });
+    }
+
+    const hit = engine.render(ctx, 1280, 720, {
+      bins: moderateKick,
+      isPlaying: true,
+      dtSec: 1 / 60,
+      mode: 'cyberpulse',
+    });
+    expectValidMetrics(hit);
+    expect(hit.isLiveFft).toBe(true);
+    expect(hit.beat).toBeGreaterThan(0.65);
   });
 });

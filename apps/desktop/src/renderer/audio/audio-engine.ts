@@ -210,13 +210,16 @@ export class DesktopAudioEngine {
       this.masterGain.gain.value = this.state.muted ? 0 : this.state.volume;
 
       this.analyser = ctx.createAnalyser();
-      this.analyser.fftSize = 256;
-      this.analyser.smoothingTimeConstant = 0.78;
+      this.analyser.fftSize = 1024;
+      this.analyser.smoothingTimeConstant = 0.55;
+      this.analyser.minDecibels = -85;
+      this.analyser.maxDecibels = -12;
       this.frequencyBuffer = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
 
       // Chain:
-      // - Music/Stream: (streamGain + bridgeGain) -> preamp -> 10-band EQ -> compressor -> sleepGain -> masterGain -> analyser -> destination
+      // - Music/Stream: (streamGain + bridgeGain) -> preamp -> 10-band EQ -> compressor -> sleepGain -> analyser -> masterGain -> destination
       // - Ambience Overlay: overlaySoundscape -> overlayGain -> sleepGain (post-EQ / pre-sleepGain)
+      // Tapping analyser pre-masterGain keeps visualizer responsiveness consistent at any volume.
       this.streamGain.connect(this.preampGain);
       this.bridgeGain.connect(this.preampGain);
 
@@ -228,9 +231,9 @@ export class DesktopAudioEngine {
       head.connect(this.compressor);
       this.compressor.connect(this.sleepGain);
       this.overlayGain.connect(this.sleepGain);
-      this.sleepGain.connect(this.masterGain);
-      this.masterGain.connect(this.analyser);
-      this.analyser.connect(ctx.destination);
+      this.sleepGain.connect(this.analyser);
+      this.analyser.connect(this.masterGain);
+      this.masterGain.connect(ctx.destination);
 
       if (this.audioEl && !this.sourceNode) {
         this.sourceNode = ctx.createMediaElementSource(this.audioEl);

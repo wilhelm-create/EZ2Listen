@@ -8,7 +8,11 @@ export type VisualizerModeId =
   | 'fluid'
   | 'wave'
   | 'vortex'
-  | 'fireflies';
+  | 'fireflies'
+  | 'cyberpulse'
+  | 'lightning'
+  | 'hypercube'
+  | 'supernova';
 
 export type VisualizerSceneId = Exclude<VisualizerModeId, 'mix'>;
 
@@ -79,6 +83,30 @@ export const VISUALIZER_MODES: readonly VisualizerModeMeta[] = [
     name: 'Bioluminescent Fireflies',
     shortLabel: 'Fireflies',
     description: 'Nocturnal fireflies drifting through a breathing lotus halo with treble ripple rings.',
+  },
+  {
+    id: 'cyberpulse',
+    name: 'Cyber Equalizer',
+    shortLabel: 'Cyber EQ',
+    description: 'Radial 48-band neon equalizer with gravity peak caps, pulsing sub-bass core, and HUD arcs.',
+  },
+  {
+    id: 'lightning',
+    name: 'Electric Storm',
+    shortLabel: 'Storm',
+    description: 'High-voltage fractal plasma arcs and Tesla poles crackling and forking on every drum hit.',
+  },
+  {
+    id: 'hypercube',
+    name: 'Hypercube 3D',
+    shortLabel: 'Hypercube',
+    description: 'Real-time 4D-to-2D projected tesseract and nested wireframe crystal tumbling to the beat.',
+  },
+  {
+    id: 'supernova',
+    name: 'Supernova',
+    shortLabel: 'Supernova',
+    description: 'Beat-synced cosmic firework bursts, pulsar lighthouse beams, and gravity-curved comet trails.',
   },
 ] as const;
 
@@ -209,6 +237,32 @@ interface FireflyRipple {
   hueSlot: 0 | 1 | 2;
 }
 
+interface LightningSpark {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  life: number;
+  size: number;
+  hueSlot: 0 | 1 | 2;
+}
+
+interface SupernovaParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  trailX: Float32Array;
+  trailY: Float32Array;
+  age: number;
+  life: number;
+  size: number;
+  hueSlot: 0 | 1 | 2;
+}
+
 interface SceneRenderContext {
   ctx: CanvasRenderingContext2D;
   width: number;
@@ -220,6 +274,9 @@ interface SceneRenderContext {
   metrics: AudioReactiveMetrics;
   effectiveBeat: number;
   effectiveFlux: number;
+  kickPulse: number;
+  snarePulse: number;
+  beatCounter: number;
   intensity: number;
   reducedMotion: boolean;
   palette: ResolvedPalette;
@@ -246,7 +303,55 @@ const VORTEX_STAR_COUNT = 90;
 const FIREFLY_COUNT = 75;
 const FIREFLY_TRAIL_LENGTH = 5;
 const FIREFLY_RIPPLE_POOL_SIZE = 14;
+const LIGHTNING_SPARK_POOL_SIZE = 48;
+const SUPERNOVA_PARTICLE_COUNT = 140;
+const SUPERNOVA_TRAIL_LENGTH = 5;
 const LIVE_FFT_SIGNAL_THRESHOLD = 3;
+
+const HYPERCUBE_VERTICES: ReadonlyArray<readonly [number, number, number, number]> = Array.from(
+  { length: 16 },
+  (_, i) => [
+    i & 1 ? 1 : -1,
+    i & 2 ? 1 : -1,
+    i & 4 ? 1 : -1,
+    i & 8 ? 1 : -1,
+  ],
+);
+
+const HYPERCUBE_EDGES: ReadonlyArray<readonly [number, number]> = (() => {
+  const edges: Array<[number, number]> = [];
+  for (let i = 0; i < 16; i += 1) {
+    for (let bit = 0; bit < 4; bit += 1) {
+      const j = i ^ (1 << bit);
+      if (i < j) edges.push([i, j]);
+    }
+  }
+  return edges;
+})();
+
+const HYPERCUBE_INNER_FACES: ReadonlyArray<readonly [number, number, number, number]> = [
+  [0, 1, 3, 2],
+  [4, 5, 7, 6],
+  [0, 1, 5, 4],
+  [2, 3, 7, 6],
+  [0, 2, 6, 4],
+  [1, 3, 7, 5],
+];
+
+const OCTAHEDRON_VERTICES: ReadonlyArray<readonly [number, number, number]> = [
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 1, 0],
+  [0, -1, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
+
+const OCTAHEDRON_EDGES: ReadonlyArray<readonly [number, number]> = [
+  [0, 2], [0, 3], [0, 4], [0, 5],
+  [1, 2], [1, 3], [1, 4], [1, 5],
+  [2, 4], [4, 3], [3, 5], [5, 2],
+];
 
 export const MIX_SCENE_ORDER: readonly VisualizerSceneId[] = [
   'kaleidoscope',
@@ -258,6 +363,10 @@ export const MIX_SCENE_ORDER: readonly VisualizerSceneId[] = [
   'wave',
   'vortex',
   'fireflies',
+  'cyberpulse',
+  'lightning',
+  'hypercube',
+  'supernova',
 ] as const;
 const MIX_SCENE_DURATION_SEC = 18;
 const MIX_CROSSFADE_DURATION_SEC = 3.5;
@@ -512,34 +621,87 @@ export function extractAudioMetrics(
   const hasLiveFft = isPlaying && binCount > 0 && maxBin > LIVE_FFT_SIGNAL_THRESHOLD;
 
   if (hasLiveFft && bins) {
-    const bassEnd = Math.max(1, Math.min(binCount, Math.floor(binCount * 0.14)));
-    const midEnd = Math.max(bassEnd + 1, Math.min(binCount, Math.floor(binCount * 0.52)));
+    let rawBass = 0;
+    let rawMid = 0;
+    let rawTreble = 0;
 
-    let bassSum = 0;
-    let bassWeight = 0;
-    for (let i = 0; i < bassEnd; i += 1) {
-      const w = 1.25 - (i / Math.max(1, bassEnd)) * 0.35;
-      bassSum += clamp(bins[i], 0, 255) * w;
-      bassWeight += w;
+    if (binCount >= 256) {
+      // High-resolution FFT (e.g. 512 bins from fftSize=1024, ~46.8 Hz/bin at 48 kHz)
+      // Musical boundaries: Bass ~45-280 Hz, Mid ~280-2600 Hz, Treble ~2600-12600 Hz
+      const bassStart = 1;
+      const bassEnd = Math.max(bassStart + 4, Math.min(binCount, Math.round(binCount * 0.012)));
+      const midEnd = Math.max(bassEnd + 4, Math.min(binCount, Math.round(binCount * 0.11)));
+      const trebleEnd = Math.max(midEnd + 8, Math.min(binCount, Math.round(binCount * 0.54)));
+
+      let bassSum = clamp(bins[0], 0, 255) * 0.45;
+      let bassWeight = 0.45;
+      let bassPeak = clamp(bins[0], 0, 255) * 0.45;
+      for (let i = bassStart; i < bassEnd; i += 1) {
+        const val = clamp(bins[i], 0, 255);
+        const w = 1.3 - ((i - bassStart) / Math.max(1, bassEnd - bassStart)) * 0.3;
+        bassSum += val * w;
+        bassWeight += w;
+        if (val > bassPeak) bassPeak = val;
+      }
+
+      let midSum = 0;
+      let midCount = 0;
+      let midPeak = 0;
+      for (let i = bassEnd; i < midEnd; i += 1) {
+        const val = clamp(bins[i], 0, 255);
+        midSum += val;
+        midCount += 1;
+        if (val > midPeak) midPeak = val;
+      }
+
+      let trebleSum = 0;
+      let trebleCount = 0;
+      let treblePeak = 0;
+      for (let i = midEnd; i < trebleEnd; i += 1) {
+        const val = clamp(bins[i], 0, 255);
+        trebleSum += val;
+        trebleCount += 1;
+        if (val > treblePeak) treblePeak = val;
+      }
+
+      const bassAvg = bassWeight > 0 ? bassSum / (bassWeight * 255) : 0;
+      const midAvg = midCount > 0 ? midSum / (midCount * 255) : 0;
+      const trebleAvg = trebleCount > 0 ? trebleSum / (trebleCount * 255) : 0;
+
+      rawBass = clamp01(bassAvg * 0.55 + (bassPeak / 255) * 0.45);
+      rawMid = clamp01((midAvg * 0.65 + (midPeak / 255) * 0.35) * 1.12);
+      rawTreble = clamp01((trebleAvg * 0.65 + (treblePeak / 255) * 0.35) * 1.28);
+    } else {
+      const bassEnd = Math.max(1, Math.min(binCount, Math.floor(binCount * 0.14)));
+      const midEnd = Math.max(bassEnd + 1, Math.min(binCount, Math.floor(binCount * 0.52)));
+
+      let bassSum = 0;
+      let bassWeight = 0;
+      for (let i = 0; i < bassEnd; i += 1) {
+        const w = 1.25 - (i / Math.max(1, bassEnd)) * 0.35;
+        bassSum += clamp(bins[i], 0, 255) * w;
+        bassWeight += w;
+      }
+
+      let midSum = 0;
+      let midCount = 0;
+      for (let i = bassEnd; i < midEnd; i += 1) {
+        midSum += clamp(bins[i], 0, 255);
+        midCount += 1;
+      }
+
+      let trebleSum = 0;
+      let trebleCount = 0;
+      for (let i = midEnd; i < binCount; i += 1) {
+        trebleSum += clamp(bins[i], 0, 255);
+        trebleCount += 1;
+      }
+
+      rawBass = clamp01(bassWeight > 0 ? bassSum / (bassWeight * 255) : 0);
+      rawMid = clamp01(midCount > 0 ? (midSum / (midCount * 255)) * 1.12 : 0);
+      rawTreble = clamp01(trebleCount > 0 ? (trebleSum / (trebleCount * 255)) * 1.25 : 0);
     }
 
-    let midSum = 0;
-    let midCount = 0;
-    for (let i = bassEnd; i < midEnd; i += 1) {
-      midSum += clamp(bins[i], 0, 255);
-      midCount += 1;
-    }
-
-    let trebleSum = 0;
-    let trebleCount = 0;
-    for (let i = midEnd; i < binCount; i += 1) {
-      trebleSum += clamp(bins[i], 0, 255);
-      trebleCount += 1;
-    }
-
-    const rawBass = clamp01(bassWeight > 0 ? bassSum / (bassWeight * 255) : 0);
-    const rawMid = clamp01(midCount > 0 ? (midSum / (midCount * 255)) * 1.12 : 0);
-    const rawTreble = clamp01(trebleCount > 0 ? (trebleSum / (trebleCount * 255)) * 1.25 : 0);
     const rawEnergy = clamp01(rawBass * 0.46 + rawMid * 0.34 + rawTreble * 0.20);
 
     if (!prev) {
@@ -559,23 +721,23 @@ export function extractAudioMetrics(
     const bassDelta = Math.max(0, rawBass - prev.bass);
     const midDelta = Math.max(0, rawMid - prev.mid);
     const energyDelta = Math.max(0, rawEnergy - prev.energy);
-    const rawFlux = clamp01(bassDelta * 2.5 + midDelta * 1.15 + energyDelta * 1.45);
+    const rawFlux = clamp01(bassDelta * 2.75 + midDelta * 1.25 + energyDelta * 1.55);
 
-    const bass = clamp01(smoothAsymmetric(prev.bass, rawBass, dt, 24, 8.5));
-    const mid = clamp01(smoothAsymmetric(prev.mid, rawMid, dt, 20, 8.0));
-    const treble = clamp01(smoothAsymmetric(prev.treble, rawTreble, dt, 22, 9.5));
-    const energy = clamp01(smoothAsymmetric(prev.energy, rawEnergy, dt, 18, 7.5));
+    const bass = clamp01(smoothAsymmetric(prev.bass, rawBass, dt, 28, 9.5));
+    const mid = clamp01(smoothAsymmetric(prev.mid, rawMid, dt, 24, 9.0));
+    const treble = clamp01(smoothAsymmetric(prev.treble, rawTreble, dt, 26, 10.5));
+    const energy = clamp01(smoothAsymmetric(prev.energy, rawEnergy, dt, 22, 8.5));
 
-    const decayedFlux = prev.peakFlux * Math.exp(-dt * 8.5);
+    const decayedFlux = prev.peakFlux * Math.exp(-dt * 9.0);
     const peakFlux = clamp01(Math.max(rawFlux, decayedFlux));
 
-    const decayedBeat = prev.beat * Math.exp(-dt * 6.5);
+    const decayedBeat = prev.beat * Math.exp(-dt * 7.2);
     const isBeatHit =
-      (bassDelta > 0.085 && rawBass > 0.3) ||
-      (energyDelta > 0.11 && rawEnergy > 0.34) ||
-      rawFlux > 0.28;
+      (bassDelta > 0.065 && rawBass > 0.24) ||
+      (energyDelta > 0.09 && rawEnergy > 0.28) ||
+      rawFlux > 0.22;
     const beatImpulse = isBeatHit
-      ? clamp01(0.5 + rawFlux * 0.7 + rawBass * 0.35)
+      ? clamp01(0.54 + rawFlux * 0.7 + rawBass * 0.35)
       : 0;
     const beat = clamp01(Math.max(decayedBeat, beatImpulse));
 
@@ -700,6 +862,17 @@ export class MusicVisualizerEngine {
   private mixElapsedSec = 0;
   private metrics: AudioReactiveMetrics = createZeroMetrics();
   private spectrum = new Float32Array(SPECTRUM_BANDS);
+  private prevRawSpectrum = new Float32Array(SPECTRUM_BANDS);
+  private spectrumPeaks = new Float32Array(SPECTRUM_BANDS);
+  private rollingBassAvg = 0.2;
+  private rollingLowFluxAvg = 0.04;
+  private rollingLowFluxVar = 0.002;
+  private rollingMidFluxAvg = 0.04;
+  private kickPulse = 0;
+  private snarePulse = 0;
+  private onsetCooldown = 0;
+  private beatCounter = 0;
+
   private particles: NebulaParticle[] = [];
   private bokehOrbs: BokehOrb[] = [];
   private shockwaves: ShockwaveRing[] = [];
@@ -708,11 +881,17 @@ export class MusicVisualizerEngine {
   private vortexStars: VortexStar[] = [];
   private fireflies: FireflyEntity[] = [];
   private fireflyRipples: FireflyRipple[] = [];
+  private lightningSparks: LightningSpark[] = [];
+  private supernovaParticles: SupernovaParticle[] = [];
   private shockwaveCooldown = 0;
   private shockwaveHueToggle: 0 | 1 | 2 = 0;
   private synthGridScroll = 0;
   private fireflyRippleCooldown = 0;
   private fireflyRippleCursor = 0;
+  private lightningArcJitter = 0;
+  private supernovaBurstCooldown = 0;
+  private supernovaBurstCursor = 0;
+  private supernovaBurstToggle = 0;
 
   private hasRenderedFrame = false;
   private lastWidth = 0;
@@ -866,6 +1045,42 @@ export class MusicVisualizerEngine {
         hueSlot: (i % 3) as 0 | 1 | 2,
       });
     }
+
+    this.lightningSparks = [];
+    for (let i = 0; i < LIGHTNING_SPARK_POOL_SIZE; i += 1) {
+      this.lightningSparks.push({
+        active: false,
+        x: 0.5,
+        y: 0.5,
+        vx: 0,
+        vy: 0,
+        age: 0,
+        life: 0.5,
+        size: 1.5 + pseudoRandom(i * 7.3 + 211) * 2.2,
+        hueSlot: (i % 3) as 0 | 1 | 2,
+      });
+    }
+
+    this.supernovaParticles = [];
+    for (let i = 0; i < SUPERNOVA_PARTICLE_COUNT; i += 1) {
+      const trailX = new Float32Array(SUPERNOVA_TRAIL_LENGTH);
+      const trailY = new Float32Array(SUPERNOVA_TRAIL_LENGTH);
+      trailX.fill(0.5);
+      trailY.fill(0.5);
+      this.supernovaParticles.push({
+        active: false,
+        x: 0.5,
+        y: 0.5,
+        vx: 0,
+        vy: 0,
+        trailX,
+        trailY,
+        age: 0,
+        life: 1.4,
+        size: 1.4 + pseudoRandom(i * 9.7 + 307) * 2.4,
+        hueSlot: (i % 3) as 0 | 1 | 2,
+      });
+    }
   }
 
   reset(): void {
@@ -874,11 +1089,25 @@ export class MusicVisualizerEngine {
     this.mixElapsedSec = 0;
     this.metrics = createZeroMetrics();
     this.spectrum.fill(0);
+    this.prevRawSpectrum.fill(0);
+    this.spectrumPeaks.fill(0);
+    this.rollingBassAvg = 0.2;
+    this.rollingLowFluxAvg = 0.04;
+    this.rollingLowFluxVar = 0.002;
+    this.rollingMidFluxAvg = 0.04;
+    this.kickPulse = 0;
+    this.snarePulse = 0;
+    this.onsetCooldown = 0;
+    this.beatCounter = 0;
     this.shockwaveCooldown = 0;
     this.shockwaveHueToggle = 0;
     this.synthGridScroll = 0;
     this.fireflyRippleCooldown = 0;
     this.fireflyRippleCursor = 0;
+    this.lightningArcJitter = 0;
+    this.supernovaBurstCooldown = 0;
+    this.supernovaBurstCursor = 0;
+    this.supernovaBurstToggle = 0;
     this.hasRenderedFrame = false;
     this.lastWidth = 0;
     this.lastHeight = 0;
@@ -906,24 +1135,89 @@ export class MusicVisualizerEngine {
   }
 
   private updateSpectrum(bins: ArrayLike<number> | null, dt: number): void {
-    const attack = 1 - Math.exp(-dt * 20);
-    const release = 1 - Math.exp(-dt * 8.5);
+    const attack = 1 - Math.exp(-dt * 32);
+    const release = 1 - Math.exp(-dt * 11);
+
+    this.onsetCooldown = Math.max(0, this.onsetCooldown - dt);
+    this.kickPulse = Math.max(0, this.kickPulse * Math.exp(-dt * 8.5));
+    this.snarePulse = Math.max(0, this.snarePulse * Math.exp(-dt * 11.0));
 
     if (this.metrics.isLiveFft && bins && bins.length > 0) {
       const len = bins.length;
+      const highRes = len >= 256;
+      const minBin = highRes ? 1 : 0;
+      const maxBin = highRes ? Math.max(minBin + SPECTRUM_BANDS, Math.floor(len * 0.56)) : len;
+      const binSpan = Math.max(1, maxBin - minBin);
+
+      let lowFluxSum = 0;
+      let midFluxSum = 0;
+
       for (let i = 0; i < SPECTRUM_BANDS; i += 1) {
-        // Log-skewed sampling gives rich resolution in bass & mids
-        const t0 = Math.pow(i / SPECTRUM_BANDS, 1.35);
-        const t1 = Math.pow((i + 1) / SPECTRUM_BANDS, 1.35);
-        const startIdx = Math.min(len - 1, Math.floor(t0 * len));
-        const endIdx = Math.max(startIdx + 1, Math.min(len, Math.ceil(t1 * len)));
+        const exp = highRes ? 1.95 : 1.35;
+        const t0 = Math.pow(i / SPECTRUM_BANDS, exp);
+        const t1 = Math.pow((i + 1) / SPECTRUM_BANDS, exp);
+        const startIdx = clamp(minBin + Math.floor(t0 * binSpan), 0, len - 1);
+        const endIdx = clamp(minBin + Math.ceil(t1 * binSpan), startIdx + 1, len);
+
         let sum = 0;
+        let maxVal = 0;
         for (let j = startIdx; j < endIdx; j += 1) {
-          sum += clamp(bins[j], 0, 255);
+          const val = clamp(bins[j], 0, 255);
+          sum += val;
+          if (val > maxVal) maxVal = val;
         }
-        const target = clamp01(sum / ((endIdx - startIdx) * 255));
+        const avgNorm = sum / ((endIdx - startIdx) * 255);
+        const peakNorm = maxVal / 255;
+        const target = clamp01(highRes ? avgNorm * 0.55 + peakNorm * 0.45 : avgNorm * 0.65 + peakNorm * 0.35);
+
+        const flux = Math.max(0, target - this.prevRawSpectrum[i]);
+        this.prevRawSpectrum[i] = target;
+        if (i < 10) {
+          lowFluxSum += flux;
+        } else if (i < 28) {
+          midFluxSum += flux;
+        }
+
         const prev = this.spectrum[i];
-        this.spectrum[i] = prev + (target - prev) * (target >= prev ? attack : release);
+        const smoothed = prev + (target - prev) * (target >= prev ? attack : release);
+        this.spectrum[i] = smoothed;
+        this.spectrumPeaks[i] = Math.max(smoothed, this.spectrumPeaks[i] - dt * 0.52);
+      }
+
+      const lowFlux = lowFluxSum / 10;
+      const midFlux = midFluxSum / 18;
+      const emaAlpha = 1 - Math.exp(-dt * 2.2);
+
+      this.rollingBassAvg += (this.metrics.bass - this.rollingBassAvg) * emaAlpha;
+      const fluxDiff = lowFlux - this.rollingLowFluxAvg;
+      this.rollingLowFluxAvg += fluxDiff * emaAlpha;
+      this.rollingLowFluxVar += (fluxDiff * fluxDiff - this.rollingLowFluxVar) * emaAlpha;
+      this.rollingMidFluxAvg += (midFlux - this.rollingMidFluxAvg) * emaAlpha;
+
+      const kickThresh =
+        this.rollingLowFluxAvg +
+        1.3 * Math.sqrt(Math.max(0.0004, this.rollingLowFluxVar)) +
+        0.025;
+
+      if (
+        this.onsetCooldown <= 0 &&
+        lowFlux > kickThresh &&
+        this.metrics.bass > Math.max(0.14, this.rollingBassAvg * 1.05)
+      ) {
+        const hitStrength = clamp01((lowFlux - kickThresh) * 5.5 + 0.55);
+        this.kickPulse = Math.max(this.kickPulse, hitStrength);
+        this.metrics = {
+          ...this.metrics,
+          beat: clamp01(Math.max(this.metrics.beat, 0.72 + hitStrength * 0.28)),
+        };
+        this.onsetCooldown = 0.15;
+        this.beatCounter += 1;
+      }
+
+      if (midFlux > this.rollingMidFluxAvg * 1.55 + 0.03) {
+        this.snarePulse = clamp01(
+          Math.max(this.snarePulse, (midFlux - this.rollingMidFluxAvg) * 4.5),
+        );
       }
       return;
     }
@@ -942,9 +1236,19 @@ export class MusicVisualizerEngine {
         (bass * lowWeight * 1.15 + mid * midWeight * 1.05 + treble * highWeight * 1.1 + beat * lowWeight * 0.35) *
           ripple,
       );
+      this.prevRawSpectrum[i] = target;
       const prev = this.spectrum[i];
-      this.spectrum[i] = prev + (target - prev) * (target >= prev ? attack : release);
+      const smoothed = prev + (target - prev) * (target >= prev ? attack : release);
+      this.spectrum[i] = smoothed;
+      this.spectrumPeaks[i] = Math.max(smoothed, this.spectrumPeaks[i] - dt * 0.45);
     }
+
+    if (beat > 0.42 && this.onsetCooldown <= 0) {
+      this.kickPulse = Math.max(this.kickPulse, beat);
+      this.onsetCooldown = 0.24;
+      this.beatCounter += 1;
+    }
+    this.snarePulse = Math.max(this.snarePulse, this.metrics.peakFlux * 0.7);
   }
 
   private updateShockwaves(dt: number, effectiveBeat: number, reducedMotion: boolean): void {
@@ -989,16 +1293,21 @@ export class MusicVisualizerEngine {
     this.timeSec += dt;
     this.metrics = extractAudioMetrics(input.bins, input.isPlaying, this.timeSec, this.metrics, dt);
 
-    const energyBoost = input.isPlaying ? 0.55 + this.metrics.energy * 1.15 : 0.28;
+    this.updateSpectrum(input.bins, dt);
+
+    const effectiveBeat = reducedMotion ? this.metrics.beat * 0.2 : this.metrics.beat;
+    const effectiveFlux = reducedMotion ? this.metrics.peakFlux * 0.35 : this.metrics.peakFlux;
+    const effectiveKick = reducedMotion ? this.kickPulse * 0.2 : this.kickPulse;
+    const effectiveSnare = reducedMotion ? this.snarePulse * 0.25 : this.snarePulse;
+
+    const energyBoost = input.isPlaying
+      ? 0.45 + this.metrics.energy * 1.25 + effectiveKick * 1.45
+      : 0.24;
     const effectiveDt = dt * motionScale;
     this.phaseSec += effectiveDt * energyBoost;
     this.mixElapsedSec += dt * (reducedMotion ? 0.4 : 1);
 
-    const effectiveBeat = reducedMotion ? this.metrics.beat * 0.2 : this.metrics.beat;
-    const effectiveFlux = reducedMotion ? this.metrics.peakFlux * 0.35 : this.metrics.peakFlux;
-
-    this.updateSpectrum(input.bins, dt);
-    this.updateShockwaves(effectiveDt, effectiveBeat, reducedMotion);
+    this.updateShockwaves(effectiveDt, Math.max(effectiveBeat, effectiveKick), reducedMotion);
 
     // Zero-size or invalid canvas guard: skip all drawing safely
     if (
@@ -1069,6 +1378,9 @@ export class MusicVisualizerEngine {
       metrics: this.metrics,
       effectiveBeat,
       effectiveFlux,
+      kickPulse: effectiveKick,
+      snarePulse: effectiveSnare,
+      beatCounter: this.beatCounter,
       intensity,
       reducedMotion,
       palette,
@@ -1140,6 +1452,14 @@ export class MusicVisualizerEngine {
         return 0.22;
       case 'fireflies':
         return 0.2;
+      case 'cyberpulse':
+        return 0.32;
+      case 'lightning':
+        return 0.28;
+      case 'hypercube':
+        return 0.26;
+      case 'supernova':
+        return 0.24;
       case 'mix':
       default:
         return 0.3;
@@ -1175,6 +1495,18 @@ export class MusicVisualizerEngine {
       case 'fireflies':
         this.renderFirefliesScene(rc);
         break;
+      case 'cyberpulse':
+        this.renderCyberpulseScene(rc);
+        break;
+      case 'lightning':
+        this.renderLightningScene(rc);
+        break;
+      case 'hypercube':
+        this.renderHypercubeScene(rc);
+        break;
+      case 'supernova':
+        this.renderSupernovaScene(rc);
+        break;
     }
   }
 
@@ -1190,6 +1522,7 @@ export class MusicVisualizerEngine {
       metrics,
       effectiveBeat,
       effectiveFlux,
+      kickPulse,
       intensity,
       palette,
       hueDrift,
@@ -1200,7 +1533,9 @@ export class MusicVisualizerEngine {
     // 12 seamless mirror-wedge slices whose angular aperture breathes smoothly with bass & beat
     const sliceCount = 12;
     const wedgeAngle = TAU / sliceCount;
-    const outerRadius = minDim * (0.44 + metrics.bass * 0.08 * intensity + effectiveBeat * 0.05 * intensity);
+    const outerRadius =
+      minDim *
+      (0.42 + metrics.bass * 0.08 * intensity + effectiveBeat * 0.05 * intensity + kickPulse * 0.09 * intensity);
     const midRadius = outerRadius * (0.58 + metrics.mid * 0.08);
     const baseRotation = phaseSec * 0.18;
     const counterRotation = -phaseSec * 0.26;
@@ -1659,6 +1994,7 @@ export class MusicVisualizerEngine {
       maxDim,
       metrics,
       effectiveBeat,
+      kickPulse,
       intensity,
       palette,
       hueDrift,
@@ -1679,7 +2015,7 @@ export class MusicVisualizerEngine {
 
     // 1. Radial spectrum rays bursting from the prism core
     const rayCount = 40;
-    const innerRayR = minDim * (0.065 + metrics.bass * 0.03);
+    const innerRayR = minDim * (0.065 + metrics.bass * 0.03 + kickPulse * 0.025 * intensity);
     const maxRayLen = maxDim * (0.48 + metrics.energy * 0.14 * intensity);
 
     for (let i = 0; i < rayCount; i += 1) {
@@ -1819,6 +2155,7 @@ export class MusicVisualizerEngine {
       minDim,
       metrics,
       effectiveBeat,
+      kickPulse,
       intensity,
       palette,
       hueDrift,
@@ -1866,7 +2203,7 @@ export class MusicVisualizerEngine {
 
     // 2. Compute particle positions along harmonic swirling orbits
     const count = this.particles.length;
-    const expansion = 1 + metrics.bass * 0.24 * intensity + effectiveBeat * 0.18 * intensity;
+    const expansion = 1 + metrics.bass * 0.24 * intensity + effectiveBeat * 0.16 * intensity + kickPulse * 0.2 * intensity;
     const swirlWarp = metrics.mid * 0.65;
 
     for (let i = 0; i < count; i += 1) {
@@ -2009,6 +2346,7 @@ export class MusicVisualizerEngine {
       minDim,
       metrics,
       effectiveBeat,
+      kickPulse,
       intensity,
       palette,
       hueDrift,
@@ -2020,11 +2358,11 @@ export class MusicVisualizerEngine {
 
     const alphaGain = 0.68 + intensity * 0.24;
     const horizonY = height * 0.54;
-    const sunR = minDim * (0.21 + metrics.bass * 0.036 * intensity + effectiveBeat * 0.022 * intensity);
+    const sunR = minDim * (0.21 + metrics.bass * 0.036 * intensity + effectiveBeat * 0.022 * intensity + kickPulse * 0.03 * intensity);
     const sunCy = horizonY - sunR * 0.08;
 
     // Advance perspective grid scroll (surges cleanly on bass & beat)
-    const gridSpeed = 0.48 + metrics.bass * 1.35 * intensity + effectiveBeat * 0.85 * intensity;
+    const gridSpeed = 0.48 + metrics.bass * 1.35 * intensity + effectiveBeat * 0.85 * intensity + kickPulse * 1.15 * intensity;
     this.synthGridScroll = (this.synthGridScroll + effectiveDt * gridSpeed) % 1;
 
     ctx.save();
@@ -2919,6 +3257,7 @@ export class MusicVisualizerEngine {
       maxDim,
       metrics,
       effectiveBeat,
+      kickPulse,
       intensity,
       palette,
       hueDrift,
@@ -2930,7 +3269,7 @@ export class MusicVisualizerEngine {
     const alphaGain = 0.68 + intensity * 0.24;
     const vpX = cx + Math.sin(phaseSec * 0.41) * minDim * 0.036;
     const vpY = cy + Math.cos(phaseSec * 0.33) * minDim * 0.03;
-    const coreR = minDim * (0.078 + metrics.bass * 0.022 * intensity + effectiveBeat * 0.016);
+    const coreR = minDim * (0.078 + metrics.bass * 0.022 * intensity + effectiveBeat * 0.016 + kickPulse * 0.024 * intensity);
     const maxArmR = maxDim * 0.76;
 
     ctx.save();
@@ -3040,7 +3379,7 @@ export class MusicVisualizerEngine {
     }
 
     // 3. Ninety warp-speed radial star streaks accelerating outward on bass/energy
-    const warpAccel = 0.42 + metrics.bass * 1.25 * intensity + metrics.energy * 0.65 * intensity + effectiveBeat * 0.9 * intensity;
+    const warpAccel = 0.42 + metrics.bass * 1.25 * intensity + metrics.energy * 0.65 * intensity + effectiveBeat * 0.9 * intensity + kickPulse * 1.2 * intensity;
     ctx.globalCompositeOperation = 'lighter';
 
     for (let i = 0; i < this.vortexStars.length; i += 1) {
@@ -3429,6 +3768,1000 @@ export class MusicVisualizerEngine {
         ctx.strokeStyle = hsla(palette.secondary, ripAlpha * 0.55, hueDrift - 10, 24);
         ctx.stroke();
       }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Mode 10: Cyber Equalizer — 48-band radial neon spectrum ring with gravity peak caps,
+   * beat-zooming sub-bass reactor core, HUD telemetry arcs, and mirrored bottom panorama
+   */
+  private renderCyberpulseScene(rc: SceneRenderContext): void {
+    const {
+      ctx,
+      width,
+      height,
+      cx,
+      cy,
+      minDim,
+      metrics,
+      effectiveBeat,
+      kickPulse,
+      snarePulse,
+      beatCounter,
+      intensity,
+      palette,
+      hueDrift,
+      phaseSec,
+      alpha,
+    } = rc;
+
+    const alphaGain = 0.7 + intensity * 0.24;
+    const baseR = minDim * (0.17 + metrics.bass * 0.04 * intensity + kickPulse * 0.055 * intensity);
+    const maxBarLen = minDim * (0.24 + metrics.energy * 0.07 * intensity);
+    const ringSpin = phaseSec * 0.14 + beatCounter * 0.04;
+
+    ctx.save();
+    ctx.globalAlpha = clamp01(alpha);
+
+    // 1. Subtle bottom mirrored panorama equalizer anchored across viewport width
+    const panoCount = SPECTRUM_BANDS;
+    const panoStep = width / panoCount;
+    const panoBaseline = height * 0.96;
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < panoCount; i += 1) {
+      const symIdx = Math.floor(Math.abs((i / (panoCount - 1)) * 2 - 1) * (SPECTRUM_BANDS - 1));
+      const val = this.spectrum[symIdx];
+      const barH = Math.max(2, val * height * 0.14 * intensity);
+      const bx = i * panoStep + panoStep * 0.18;
+      const bw = Math.max(1.5, panoStep * 0.64);
+      const color = pickPaletteSlot(palette, (i % 3) as 0 | 1 | 2);
+
+      ctx.beginPath();
+      ctx.moveTo(bx, panoBaseline);
+      ctx.lineTo(bx, panoBaseline - barH);
+      ctx.lineTo(bx + bw, panoBaseline - barH);
+      ctx.lineTo(bx + bw, panoBaseline);
+      ctx.closePath();
+      ctx.fillStyle = hsla(color, (0.14 + val * 0.24) * alphaGain, hueDrift + i * 2, 4);
+      ctx.fill();
+    }
+
+    ctx.translate(cx, cy);
+
+    // 2. Ambient radial reactor aura ('screen')
+    ctx.globalCompositeOperation = 'screen';
+    const auraR = baseR * 2.5 + maxBarLen * 0.85;
+    const auraGrad = createSafeRadialGradient(
+      ctx,
+      0,
+      0,
+      baseR * 0.4,
+      0,
+      0,
+      auraR,
+      [
+        [0, hsla(palette.primary, (0.22 + kickPulse * 0.16) * alphaGain, hueDrift, 6, 10)],
+        [0.45, hsla(palette.secondary, (0.12 + metrics.mid * 0.08) * alphaGain, hueDrift + 12, -4, 8)],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+      ],
+      hsla(palette.primary, 0.12 * alphaGain, hueDrift),
+    );
+    ctx.beginPath();
+    ctx.arc(0, 0, auraR, 0, TAU);
+    ctx.fillStyle = auraGrad;
+    ctx.fill();
+
+    // 3. Rotating outer cybernetic HUD telemetry arcs ('lighter' thin strokes)
+    ctx.globalCompositeOperation = 'lighter';
+    for (let ring = 0; ring < 3; ring += 1) {
+      const arcR = baseR + maxBarLen * (0.98 + ring * 0.14) + snarePulse * minDim * 0.015;
+      const dir = ring % 2 === 0 ? 1 : -1;
+      const startAng = phaseSec * dir * (0.28 + ring * 0.12) + snarePulse * 0.35 * dir;
+      const segs = 4 + ring * 2;
+      const segSpan = TAU / segs;
+
+      for (let s = 0; s < segs; s += 1) {
+        const a0 = startAng + s * segSpan + 0.08;
+        const a1 = startAng + (s + 1) * segSpan - segSpan * (0.28 - metrics.treble * 0.1);
+        if (a1 <= a0) continue;
+        ctx.beginPath();
+        ctx.arc(0, 0, arcR, a0, a1);
+        ctx.lineWidth = ring === 0 ? 1.4 + snarePulse * 0.9 : 0.95;
+        const color = pickPaletteSlot(palette, (ring % 3) as 0 | 1 | 2);
+        ctx.strokeStyle = hsla(
+          color,
+          (0.24 + metrics.treble * 0.24 + snarePulse * 0.22) * alphaGain,
+          hueDrift + ring * 14,
+          18,
+        );
+        ctx.stroke();
+      }
+    }
+
+    // 4. Radial 48-band mirrored spectrum bars + gravity peak-hold arc caps
+    const barCount = SPECTRUM_BANDS;
+    const stepAngle = TAU / barCount;
+    const halfAngularWidth = stepAngle * 0.33;
+
+    for (let i = 0; i < barCount; i += 1) {
+      // Mirror spectrum around left/right symmetry so bass anchors both poles
+      const half = barCount / 2;
+      const mirroredIdx = i < half ? i * 2 : (barCount - 1 - i) * 2;
+      const bandIdx = clamp(mirroredIdx, 0, SPECTRUM_BANDS - 1);
+      const val = this.spectrum[bandIdx];
+      const peak = Math.max(val, this.spectrumPeaks[bandIdx]);
+
+      const ang = ringSpin + i * stepAngle;
+      const r0 = baseR * 1.04;
+      const r1 = r0 + Math.max(4, val * maxBarLen);
+      const peakR = r0 + Math.max(6, peak * maxBarLen) + 4;
+      const color = pickPaletteSlot(palette, (i % 3) as 0 | 1 | 2);
+      const barHue = hueDrift + (bandIdx / SPECTRUM_BANDS) * 32;
+
+      const cosL = Math.cos(ang - halfAngularWidth);
+      const sinL = Math.sin(ang - halfAngularWidth);
+      const cosR = Math.cos(ang + halfAngularWidth);
+      const sinR = Math.sin(ang + halfAngularWidth);
+
+      // Bar body fill in 'screen' (never 'lighter' fill)
+      ctx.globalCompositeOperation = 'screen';
+      ctx.beginPath();
+      ctx.moveTo(cosL * r0, sinL * r0);
+      ctx.lineTo(cosL * r1, sinL * r1);
+      ctx.lineTo(cosR * r1, sinR * r1);
+      ctx.lineTo(cosR * r0, sinR * r0);
+      ctx.closePath();
+      ctx.fillStyle = hsla(color, (0.3 + val * 0.44) * alphaGain, barHue, 6, 10);
+      ctx.fill();
+
+      // Crisp luminous bar tip & gravity peak cap in 'lighter' stroke
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.beginPath();
+      ctx.moveTo(cosL * r1, sinL * r1);
+      ctx.lineTo(cosR * r1, sinR * r1);
+      ctx.lineWidth = 1.6 + effectiveBeat * 0.9;
+      ctx.strokeStyle = hsla(color, (0.55 + val * 0.35) * alphaGain, barHue, 24);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(cosL * peakR, sinL * peakR);
+      ctx.lineTo(cosR * peakR, sinR * peakR);
+      ctx.lineWidth = 1.35;
+      ctx.strokeStyle = hsla(palette.tertiary, (0.5 + peak * 0.38) * alphaGain, barHue + 18, 28);
+      ctx.stroke();
+    }
+
+    // 5. Inner harmonic treble waveform ring
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.beginPath();
+    const innerRingPts = 48;
+    for (let i = 0; i <= innerRingPts; i += 1) {
+      const idx = i % innerRingPts;
+      const ang = -ringSpin * 1.4 + (idx / innerRingPts) * TAU;
+      const val = this.spectrum[idx];
+      const rr = baseR * (0.64 + val * 0.24 * intensity + kickPulse * 0.08);
+      const px = Math.cos(ang) * rr;
+      const py = Math.sin(ang) * rr;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.lineWidth = 1.3 + metrics.treble * 1.1;
+    ctx.strokeStyle = hsla(palette.secondary, (0.52 + metrics.treble * 0.3) * alphaGain, hueDrift - 12, 22);
+    ctx.stroke();
+
+    // 6. Dark obsidian sub-bass reactor heart + crisp neon core rings
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.beginPath();
+    ctx.arc(0, 0, baseR * 0.96, 0, TAU);
+    ctx.fillStyle = `rgba(${OBSIDIAN_BG_RGB}, 0.86)`;
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'screen';
+    const coreGrad = createSafeRadialGradient(
+      ctx,
+      0,
+      0,
+      0,
+      0,
+      0,
+      baseR * 0.92,
+      [
+        [0, hsla(palette.tertiary, (0.48 + kickPulse * 0.28) * alphaGain, hueDrift, 16, 10)],
+        [0.48, hsla(palette.primary, (0.28 + metrics.bass * 0.22) * alphaGain, hueDrift + 8, 2, 8)],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+      ],
+      hsla(palette.primary, 0.28 * alphaGain, hueDrift),
+    );
+    ctx.beginPath();
+    ctx.arc(0, 0, baseR * 0.92, 0, TAU);
+    ctx.fillStyle = coreGrad;
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.beginPath();
+    ctx.arc(0, 0, baseR * 0.97, 0, TAU);
+    ctx.lineWidth = 1.6 + kickPulse * 1.8;
+    ctx.strokeStyle = hsla(palette.primary, (0.58 + kickPulse * 0.34) * alphaGain, hueDrift, 22);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /**
+   * Helper: draws a deterministic jagged fractal plasma arc between two points
+   * using strictly 'screen' (outer glow) + 'lighter' (razor core) strokes.
+   */
+  private drawLightningArc(
+    ctx: CanvasRenderingContext2D,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    displace: number,
+    seed: number,
+    color: HslColor,
+    hueShift: number,
+    arcAlpha: number,
+    coreWidth: number,
+  ): void {
+    const segCount = 16; // 2^4 subdivisions
+    const ptsX = new Float32Array(segCount + 1);
+    const ptsY = new Float32Array(segCount + 1);
+    ptsX[0] = x0;
+    ptsY[0] = y0;
+    ptsX[segCount] = x1;
+    ptsY[segCount] = y1;
+
+    let step = segCount;
+    let curDisp = displace;
+    let iter = 0;
+    while (step > 1) {
+      const half = step >> 1;
+      for (let i = 0; i < segCount; i += step) {
+        const mx = (ptsX[i] + ptsX[i + step]) * 0.5;
+        const my = (ptsY[i] + ptsY[i + step]) * 0.5;
+        const dx = ptsX[i + step] - ptsX[i];
+        const dy = ptsY[i + step] - ptsY[i];
+        const len = Math.sqrt(dx * dx + dy * dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const jitter = pseudoRandom(seed + iter * 19.3 + i * 7.1) * 2 - 1;
+        ptsX[i + half] = mx + nx * curDisp * jitter;
+        ptsY[i + half] = my + ny * curDisp * jitter;
+      }
+      step = half;
+      curDisp *= 0.54;
+      iter += 1;
+    }
+
+    // Outer plasma glow ('screen' stroke)
+    ctx.globalCompositeOperation = 'screen';
+    ctx.beginPath();
+    ctx.moveTo(ptsX[0], ptsY[0]);
+    for (let i = 1; i <= segCount; i += 1) {
+      ctx.lineTo(ptsX[i], ptsY[i]);
+    }
+    ctx.lineWidth = coreWidth * 4.4;
+    ctx.strokeStyle = hsla(color, arcAlpha * 0.42, hueShift, 8, 10);
+    ctx.stroke();
+
+    // Inner razor core ('lighter' stroke)
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.beginPath();
+    ctx.moveTo(ptsX[0], ptsY[0]);
+    for (let i = 1; i <= segCount; i += 1) {
+      ctx.lineTo(ptsX[i], ptsY[i]);
+    }
+    ctx.lineWidth = coreWidth;
+    ctx.strokeStyle = hsla(color, clamp01(arcAlpha * 0.92), hueShift + 10, 28);
+    ctx.stroke();
+  }
+
+  /**
+   * Mode 11: Electric Storm — high-voltage fractal Tesla plasma arcs, storm clouds,
+   * orbiting energy poles, and beat-triggered electric spark bursts
+   */
+  private renderLightningScene(rc: SceneRenderContext): void {
+    const {
+      ctx,
+      width,
+      height,
+      cx,
+      cy,
+      minDim,
+      maxDim,
+      metrics,
+      effectiveBeat,
+      kickPulse,
+      snarePulse,
+      intensity,
+      reducedMotion,
+      palette,
+      hueDrift,
+      timeSec,
+      phaseSec,
+      effectiveDt,
+      alpha,
+    } = rc;
+
+    const alphaGain = 0.7 + intensity * 0.24;
+    const discharge = clamp01(Math.max(kickPulse, snarePulse * 0.88, effectiveBeat * 0.85, metrics.energy * 0.45));
+    if (!reducedMotion && (kickPulse > 0.38 || snarePulse > 0.42)) {
+      this.lightningArcJitter = Math.floor(timeSec * 36) * 1.73;
+    } else {
+      this.lightningArcJitter = Math.floor(timeSec * 12) * 1.13;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = clamp01(alpha);
+
+    // 1. Stormcloud atmospheric flashes ('screen' radial gradients)
+    ctx.globalCompositeOperation = 'screen';
+    for (let c = 0; c < 4; c += 1) {
+      const cloudAng = phaseSec * (0.14 + c * 0.04) + (c * TAU) / 4;
+      const clX = cx + Math.cos(cloudAng) * width * 0.24;
+      const clY = cy + Math.sin(cloudAng * 0.8) * height * 0.2;
+      const clR = maxDim * (0.28 + metrics.bass * 0.08);
+      const flash = c % 2 === 0 ? kickPulse : snarePulse;
+      const color = pickPaletteSlot(palette, (c % 3) as 0 | 1 | 2);
+
+      const clGrad = createSafeRadialGradient(
+        ctx,
+        clX,
+        clY,
+        0,
+        clX,
+        clY,
+        clR,
+        [
+          [0, hsla(color, (0.08 + flash * 0.18 + metrics.energy * 0.06) * alphaGain, hueDrift + c * 10, 4)],
+          [0.55, hsla(color, (0.04 + flash * 0.07) * alphaGain, hueDrift, -10)],
+          [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+        ],
+        hsla(color, 0.08 * alphaGain, hueDrift),
+      );
+      ctx.beginPath();
+      ctx.arc(clX, clY, clR, 0, TAU);
+      ctx.fillStyle = clGrad;
+      ctx.fill();
+    }
+
+    // 2. Three orbiting Tesla energy poles around the central core
+    const poleCount = 3;
+    const poleOrbitR = minDim * (0.24 + metrics.bass * 0.06 * intensity + kickPulse * 0.05);
+    const poleX: number[] = [];
+    const poleY: number[] = [];
+
+    for (let p = 0; p < poleCount; p += 1) {
+      const a = phaseSec * 0.42 + (p / poleCount) * TAU + Math.sin(phaseSec * 0.8 + p) * 0.16;
+      const px = cx + Math.cos(a) * poleOrbitR;
+      const py = cy + Math.sin(a) * poleOrbitR * 0.84;
+      poleX.push(px);
+      poleY.push(py);
+    }
+
+    // 3. Fractal plasma arcs connecting center <-> poles and poles <-> poles
+    const arcCountScale = reducedMotion ? 0.4 : 1;
+    for (let p = 0; p < poleCount; p += 1) {
+      const next = (p + 1) % poleCount;
+      const colorA = pickPaletteSlot(palette, (p % 3) as 0 | 1 | 2);
+      const colorB = pickPaletteSlot(palette, ((p + 1) % 3) as 0 | 1 | 2);
+
+      // Pole-to-pole high-voltage ring arc
+      this.drawLightningArc(
+        ctx,
+        poleX[p],
+        poleY[p],
+        poleX[next],
+        poleY[next],
+        minDim * (0.045 + discharge * 0.055) * arcCountScale,
+        this.lightningArcJitter + p * 31.7,
+        colorA,
+        hueDrift + p * 12,
+        (0.45 + discharge * 0.5) * alphaGain,
+        1.15 + kickPulse * 1.1,
+      );
+
+      // Core-to-pole discharge spoke
+      this.drawLightningArc(
+        ctx,
+        cx,
+        cy,
+        poleX[p],
+        poleY[p],
+        minDim * (0.036 + snarePulse * 0.048) * arcCountScale,
+        this.lightningArcJitter + p * 67.3 + 9.1,
+        colorB,
+        hueDrift - p * 10,
+        (0.42 + kickPulse * 0.52) * alphaGain,
+        1.0 + snarePulse * 0.9,
+      );
+
+      // Secondary outer strike bolts fired outward on kick/snare/treble spikes
+      const bandVal = this.spectrum[(p * 14 + 4) % SPECTRUM_BANDS];
+      if (!reducedMotion && (discharge > 0.34 || bandVal > 0.42)) {
+        const outAng = Math.atan2(poleY[p] - cy, poleX[p] - cx) + Math.sin(timeSec * 3.1 + p) * 0.38;
+        const outDist = minDim * (0.14 + bandVal * 0.22 * intensity + kickPulse * 0.14);
+        const tx = poleX[p] + Math.cos(outAng) * outDist;
+        const ty = poleY[p] + Math.sin(outAng) * outDist;
+        this.drawLightningArc(
+          ctx,
+          poleX[p],
+          poleY[p],
+          tx,
+          ty,
+          minDim * 0.042,
+          this.lightningArcJitter + p * 103.9,
+          palette.tertiary,
+          hueDrift + 20,
+          (0.36 + discharge * 0.55) * alphaGain,
+          0.95 + kickPulse * 0.7,
+        );
+      }
+    }
+
+    // 4. Spawn & animate electric spark burst particles on drum hits
+    if (!reducedMotion && (kickPulse > 0.46 || snarePulse > 0.5)) {
+      const originIdx = Math.floor(timeSec * 10) % poleCount;
+      const ox = poleX[originIdx] / Math.max(1, width);
+      const oy = poleY[originIdx] / Math.max(1, height);
+      let spawned = 0;
+      for (let i = 0; i < this.lightningSparks.length && spawned < 8; i += 1) {
+        const sp = this.lightningSparks[i];
+        if (!sp.active) {
+          const ang = pseudoRandom(timeSec * 17.3 + i * 5.7) * TAU;
+          const spd = 0.14 + pseudoRandom(timeSec * 29.1 + i * 3.3) * 0.34;
+          sp.active = true;
+          sp.x = ox;
+          sp.y = oy;
+          sp.vx = Math.cos(ang) * spd;
+          sp.vy = Math.sin(ang) * spd;
+          sp.age = 0;
+          sp.life = 0.35 + pseudoRandom(i * 11.1 + timeSec) * 0.35;
+          sp.hueSlot = (spawned % 3) as 0 | 1 | 2;
+          spawned += 1;
+        }
+      }
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < this.lightningSparks.length; i += 1) {
+      const sp = this.lightningSparks[i];
+      if (!sp.active) continue;
+      sp.age += effectiveDt;
+      if (sp.age >= sp.life) {
+        sp.active = false;
+        continue;
+      }
+      const prevX = sp.x * width;
+      const prevY = sp.y * height;
+      sp.x += sp.vx * effectiveDt;
+      sp.y += sp.vy * effectiveDt;
+      sp.vx *= Math.exp(-effectiveDt * 3.2);
+      sp.vy *= Math.exp(-effectiveDt * 3.2);
+      const sx = sp.x * width;
+      const sy = sp.y * height;
+
+      const lifeFade = 1 - clamp01(sp.age / sp.life);
+      const color = pickPaletteSlot(palette, sp.hueSlot);
+      ctx.beginPath();
+      ctx.moveTo(prevX, prevY);
+      ctx.lineTo(sx, sy);
+      ctx.lineWidth = Math.max(0.8, sp.size * lifeFade);
+      ctx.strokeStyle = hsla(color, lifeFade * 0.78 * alphaGain, hueDrift + i * 4, 24);
+      ctx.stroke();
+    }
+
+    // 5. Tesla pole nodes & central generator orb (obsidian core + 'screen' electric aura)
+    const drawNode = (nx: number, ny: number, nr: number, color: HslColor): void => {
+      ctx.globalCompositeOperation = 'screen';
+      const grad = createSafeRadialGradient(
+        ctx,
+        nx,
+        ny,
+        0,
+        nx,
+        ny,
+        nr * 3.2,
+        [
+          [0, hsla(color, (0.62 + discharge * 0.24) * alphaGain, hueDrift, 22, 10)],
+          [0.45, hsla(color, (0.24 + metrics.mid * 0.14) * alphaGain, hueDrift, 4)],
+          [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+        ],
+        hsla(color, 0.35 * alphaGain, hueDrift),
+      );
+      ctx.beginPath();
+      ctx.arc(nx, ny, nr * 3.2, 0, TAU);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.beginPath();
+      ctx.arc(nx, ny, nr * 0.68, 0, TAU);
+      ctx.fillStyle = `rgba(${OBSIDIAN_BG_RGB}, 0.9)`;
+      ctx.fill();
+
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.beginPath();
+      ctx.arc(nx, ny, nr * 0.8, 0, TAU);
+      ctx.lineWidth = 1.2 + kickPulse * 0.9;
+      ctx.strokeStyle = hsla(color, (0.65 + discharge * 0.3) * alphaGain, hueDrift + 8, 26);
+      ctx.stroke();
+    };
+
+    drawNode(cx, cy, minDim * (0.042 + kickPulse * 0.018), palette.tertiary);
+    for (let p = 0; p < poleCount; p += 1) {
+      drawNode(poleX[p], poleY[p], minDim * (0.02 + snarePulse * 0.01), pickPaletteSlot(palette, (p % 3) as 0 | 1 | 2));
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Mode 12: Hypercube 3D — Real-time 4D-to-2D projected Tesseract with nested
+   * counter-rotating 3D octahedron crystal and beat-reactive geometric shockwaves
+   */
+  private renderHypercubeScene(rc: SceneRenderContext): void {
+    const {
+      ctx,
+      cx,
+      cy,
+      minDim,
+      metrics,
+      effectiveBeat,
+      kickPulse,
+      snarePulse,
+      intensity,
+      palette,
+      hueDrift,
+      phaseSec,
+      alpha,
+    } = rc;
+
+    const alphaGain = 0.7 + intensity * 0.24;
+    const scale = minDim * (0.31 + metrics.bass * 0.06 * intensity + kickPulse * 0.075 * intensity);
+
+    // 4D rotation angles driven continuously by phaseSec + snare twist
+    const aXW = phaseSec * 0.54 + snarePulse * 0.22;
+    const aYZ = phaseSec * 0.39;
+    const aXY = phaseSec * 0.27 + metrics.mid * 0.35;
+    const aZW = phaseSec * 0.31;
+
+    const cosXW = Math.cos(aXW);
+    const sinXW = Math.sin(aXW);
+    const cosYZ = Math.cos(aYZ);
+    const sinYZ = Math.sin(aYZ);
+    const cosXY = Math.cos(aXY);
+    const sinXY = Math.sin(aXY);
+    const cosZW = Math.cos(aZW);
+    const sinZW = Math.sin(aZW);
+
+    const projX = new Float32Array(16);
+    const projY = new Float32Array(16);
+    const projZ = new Float32Array(16);
+    const projW = new Float32Array(16);
+
+    for (let i = 0; i < 16; i += 1) {
+      const v = HYPERCUBE_VERTICES[i];
+      let x = v[0];
+      let y = v[1];
+      let z = v[2];
+      let w = v[3];
+
+      // Rotate in XY plane
+      const x1 = x * cosXY - y * sinXY;
+      const y1 = x * sinXY + y * cosXY;
+      x = x1;
+      y = y1;
+
+      // Rotate in XW plane (4D inside-out morph)
+      const x2 = x * cosXW - w * sinXW;
+      const w2 = x * sinXW + w * cosXW;
+      x = x2;
+      w = w2;
+
+      // Rotate in YZ plane
+      const y3 = y * cosYZ - z * sinYZ;
+      const z3 = y * sinYZ + z * cosYZ;
+      y = y3;
+      z = z3;
+
+      // Rotate in ZW plane
+      const z4 = z * cosZW - w * sinZW;
+      const w4 = z * sinZW + w * cosZW;
+      z = z4;
+      w = w4;
+
+      // Stereographic 4D -> 3D projection
+      const dist4 = 3.15;
+      const wFactor = dist4 / Math.max(0.85, dist4 - w);
+      const x3d = x * wFactor;
+      const y3d = y * wFactor;
+      const z3d = z * wFactor;
+
+      // Perspective 3D -> 2D projection
+      const dist3 = 4.2;
+      const zFactor = dist3 / Math.max(1.2, dist3 - z3d);
+
+      projX[i] = x3d * zFactor * scale;
+      projY[i] = y3d * zFactor * scale;
+      projZ[i] = z3d;
+      projW[i] = w;
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalAlpha = clamp01(alpha);
+
+    // 1. Ambient volumetric core glow ('screen')
+    ctx.globalCompositeOperation = 'screen';
+    const bgGrad = createSafeRadialGradient(
+      ctx,
+      0,
+      0,
+      0,
+      0,
+      0,
+      scale * 1.9,
+      [
+        [0, hsla(palette.primary, (0.16 + kickPulse * 0.12) * alphaGain, hueDrift, -4, 10)],
+        [0.5, hsla(palette.secondary, (0.08 + metrics.mid * 0.06) * alphaGain, hueDrift + 16, -12, 8)],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+      ],
+      hsla(palette.primary, 0.1 * alphaGain, hueDrift),
+    );
+    ctx.beginPath();
+    ctx.arc(0, 0, scale * 1.9, 0, TAU);
+    ctx.fillStyle = bgGrad;
+    ctx.fill();
+
+    // 2. Translucent stained-glass quad fills on inner cube faces ('screen' with low alpha)
+    for (let f = 0; f < HYPERCUBE_INNER_FACES.length; f += 1) {
+      const face = HYPERCUBE_INNER_FACES[f];
+      const color = pickPaletteSlot(palette, (f % 3) as 0 | 1 | 2);
+      ctx.beginPath();
+      ctx.moveTo(projX[face[0]], projY[face[0]]);
+      ctx.lineTo(projX[face[1]], projY[face[1]]);
+      ctx.lineTo(projX[face[2]], projY[face[2]]);
+      ctx.lineTo(projX[face[3]], projY[face[3]]);
+      ctx.closePath();
+      ctx.fillStyle = hsla(color, (0.045 + metrics.energy * 0.045) * alphaGain, hueDrift + f * 10, -4, 10);
+      ctx.fill();
+    }
+
+    // 3. 32 Tesseract wireframe edges in crisp depth-weighted 'lighter' stroke
+    ctx.globalCompositeOperation = 'lighter';
+    for (let e = 0; e < HYPERCUBE_EDGES.length; e += 1) {
+      const [a, b] = HYPERCUBE_EDGES[e];
+      const sameW = (a & 8) === (b & 8);
+      const color = sameW ? ((a & 8) === 0 ? palette.primary : palette.secondary) : palette.tertiary;
+      const avgDepth = clamp01(0.5 + ((projZ[a] + projZ[b]) * 0.15));
+      const bandVal = this.spectrum[e % SPECTRUM_BANDS];
+
+      ctx.beginPath();
+      ctx.moveTo(projX[a], projY[a]);
+      ctx.lineTo(projX[b], projY[b]);
+      ctx.lineWidth = (0.95 + avgDepth * 1.45 + bandVal * 0.85) * (1 + kickPulse * 0.35);
+      ctx.strokeStyle = hsla(
+        color,
+        (0.32 + avgDepth * 0.36 + effectiveBeat * 0.18) * alphaGain,
+        hueDrift + (sameW ? 0 : 14),
+        18,
+      );
+      ctx.stroke();
+    }
+
+    // 4. Glowing tesseract vertex nodes ('screen' radial halos)
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 16; i += 1) {
+      const vx = projX[i];
+      const vy = projY[i];
+      const nodeR = minDim * (0.011 + clamp01(0.5 + projW[i] * 0.25) * 0.008 + kickPulse * 0.006);
+      const color = (i & 8) === 0 ? palette.primary : palette.secondary;
+
+      const vGrad = createSafeRadialGradient(
+        ctx,
+        vx,
+        vy,
+        0,
+        vx,
+        vy,
+        nodeR * 2.8,
+        [
+          [0, hsla(color, (0.62 + metrics.treble * 0.24) * alphaGain, hueDrift, 24)],
+          [0.5, hsla(color, 0.2 * alphaGain, hueDrift, 6)],
+          [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+        ],
+        hsla(color, 0.3 * alphaGain, hueDrift),
+      );
+      ctx.beginPath();
+      ctx.arc(vx, vy, nodeR * 2.8, 0, TAU);
+      ctx.fillStyle = vGrad;
+      ctx.fill();
+    }
+
+    // 5. Counter-rotating nested 3D Octahedron crystal at the heart
+    const octScale = scale * (0.36 + metrics.mid * 0.1 + snarePulse * 0.1);
+    const oA = -phaseSec * 0.85;
+    const oB = phaseSec * 0.62;
+    const cosOA = Math.cos(oA);
+    const sinOA = Math.sin(oA);
+    const cosOB = Math.cos(oB);
+    const sinOB = Math.sin(oB);
+
+    const octX = new Float32Array(6);
+    const octY = new Float32Array(6);
+    for (let i = 0; i < 6; i += 1) {
+      const ov = OCTAHEDRON_VERTICES[i];
+      const rx = ov[0] * cosOA - ov[2] * sinOA;
+      const rz = ov[0] * sinOA + ov[2] * cosOA;
+      const ry = ov[1] * cosOB - rz * sinOB;
+      octX[i] = rx * octScale;
+      octY[i] = ry * octScale;
+    }
+
+    ctx.globalCompositeOperation = 'lighter';
+    for (let e = 0; e < OCTAHEDRON_EDGES.length; e += 1) {
+      const [a, b] = OCTAHEDRON_EDGES[e];
+      ctx.beginPath();
+      ctx.moveTo(octX[a], octY[a]);
+      ctx.lineTo(octX[b], octY[b]);
+      ctx.lineWidth = 1.2 + snarePulse * 1.1;
+      ctx.strokeStyle = hsla(palette.tertiary, (0.5 + metrics.treble * 0.3) * alphaGain, hueDrift + 20, 24);
+      ctx.stroke();
+    }
+
+    // 6. Beat-triggered holographic shockwave rings
+    for (let i = 0; i < this.shockwaves.length; i += 1) {
+      const wave = this.shockwaves[i];
+      if (!wave.active) continue;
+      const progress = clamp01(wave.age / wave.duration);
+      const eased = 1 - Math.pow(1 - progress, 2.3);
+      const ringR = scale * 0.35 + eased * minDim * 0.55;
+      const ringAlpha = (1 - progress) * wave.strength * 0.45 * alphaGain;
+      const color = pickPaletteSlot(palette, wave.hueSlot);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, TAU);
+      ctx.lineWidth = 1.6 * (1 - progress) + 0.6;
+      ctx.strokeStyle = hsla(color, ringAlpha, hueDrift + 8, 20);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Mode 13: Supernova — beat-synced cosmic firework bursts, spinning pulsar core
+   * with sweeping lighthouse beams, and gravity-curved comet trails
+   */
+  private renderSupernovaScene(rc: SceneRenderContext): void {
+    const {
+      ctx,
+      width,
+      height,
+      cx,
+      cy,
+      minDim,
+      maxDim,
+      metrics,
+      effectiveBeat,
+      kickPulse,
+      snarePulse,
+      intensity,
+      reducedMotion,
+      palette,
+      hueDrift,
+      timeSec,
+      phaseSec,
+      effectiveDt,
+      alpha,
+    } = rc;
+
+    const alphaGain = 0.7 + intensity * 0.24;
+    const coreR = minDim * (0.068 + metrics.bass * 0.036 * intensity + kickPulse * 0.048 * intensity);
+
+    this.supernovaBurstCooldown = Math.max(0, this.supernovaBurstCooldown - effectiveDt);
+    const shouldBurst =
+      !reducedMotion &&
+      this.supernovaBurstCooldown <= 0 &&
+      (kickPulse > 0.45 || snarePulse > 0.48 || (metrics.energy > 0.24 && Math.sin(phaseSec * 1.8) > 0.94));
+
+    if (shouldBurst) {
+      this.supernovaBurstToggle += 1;
+      const isCenterBurst = this.supernovaBurstToggle % 2 === 1;
+      const originX = isCenterBurst
+        ? 0.5
+        : 0.25 + pseudoRandom(this.supernovaBurstToggle * 13.7 + timeSec) * 0.5;
+      const originY = isCenterBurst
+        ? 0.5
+        : 0.22 + pseudoRandom(this.supernovaBurstToggle * 19.3 - timeSec) * 0.46;
+
+      const burstCount = isCenterBurst ? 26 : 18;
+      const baseHueSlot = (this.supernovaBurstToggle % 3) as 0 | 1 | 2;
+      const baseSpeed = isCenterBurst ? 0.34 + kickPulse * 0.32 : 0.24 + snarePulse * 0.24;
+
+      for (let k = 0; k < burstCount; k += 1) {
+        const idx = (this.supernovaBurstCursor + k) % this.supernovaParticles.length;
+        const p = this.supernovaParticles[idx];
+        const ang = (k / burstCount) * TAU + pseudoRandom(idx + timeSec) * 0.22;
+        const spd = baseSpeed * (0.65 + pseudoRandom(k * 7.3 + timeSec) * 0.7);
+        p.active = true;
+        p.x = originX;
+        p.y = originY;
+        p.trailX.fill(originX);
+        p.trailY.fill(originY);
+        p.vx = Math.cos(ang) * spd;
+        p.vy = Math.sin(ang) * spd;
+        p.age = 0;
+        p.life = 1.1 + pseudoRandom(idx * 3.1 + timeSec) * 0.75;
+        p.hueSlot = k % 3 === 0 ? ((baseHueSlot + 1) % 3) as 0 | 1 | 2 : baseHueSlot;
+      }
+
+      this.supernovaBurstCursor = (this.supernovaBurstCursor + burstCount) % this.supernovaParticles.length;
+      this.supernovaBurstCooldown = kickPulse > 0.55 ? 0.24 : 0.36;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = clamp01(alpha);
+
+    // 1. Twin relativistic pulsar lighthouse beams rotating from center ('screen')
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(phaseSec * 0.52 + snarePulse * 0.16);
+    ctx.globalCompositeOperation = 'screen';
+
+    const beamLen = maxDim * (0.68 + metrics.energy * 0.18);
+    const beamSpread = 0.085 + metrics.mid * 0.075 + kickPulse * 0.04;
+
+    for (let b = 0; b < 2; b += 1) {
+      ctx.save();
+      ctx.rotate(b * Math.PI);
+      const beamGrad = createSafeLinearGradient(
+        ctx,
+        0,
+        0,
+        beamLen,
+        0,
+        [
+          [0, hsla(palette.tertiary, (0.28 + kickPulse * 0.18) * alphaGain, hueDrift, 12, 10)],
+          [0.45, hsla(palette.secondary, (0.1 + metrics.treble * 0.08) * alphaGain, hueDrift - 8, 2)],
+          [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+        ],
+        hsla(palette.secondary, 0.1 * alphaGain, hueDrift),
+      );
+      ctx.beginPath();
+      ctx.moveTo(coreR * 0.4, 0);
+      ctx.lineTo(beamLen, -beamLen * beamSpread);
+      ctx.lineTo(beamLen, beamLen * beamSpread);
+      ctx.closePath();
+      ctx.fillStyle = beamGrad;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Beat-triggered supernova shockwave rings ('lighter' strokes)
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < this.shockwaves.length; i += 1) {
+      const wave = this.shockwaves[i];
+      if (!wave.active) continue;
+      const progress = clamp01(wave.age / wave.duration);
+      const eased = 1 - Math.pow(1 - progress, 2.2);
+      const ringR = coreR * 0.9 + eased * maxDim * 0.62;
+      const ringAlpha = (1 - progress) * wave.strength * 0.46 * alphaGain;
+      const color = pickPaletteSlot(palette, wave.hueSlot);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, TAU);
+      ctx.lineWidth = 1.8 * (1 - progress) + 0.6;
+      ctx.strokeStyle = hsla(color, ringAlpha, hueDrift + 12, 22);
+      ctx.stroke();
+    }
+
+    // Central pulsar corona & obsidian core
+    ctx.globalCompositeOperation = 'screen';
+    const coronaGrad = createSafeRadialGradient(
+      ctx,
+      0,
+      0,
+      0,
+      0,
+      0,
+      coreR * 3.1,
+      [
+        [0, hsla(palette.tertiary, (0.56 + kickPulse * 0.24) * alphaGain, hueDrift, 20, 12)],
+        [0.38, hsla(palette.primary, (0.28 + metrics.energy * 0.16) * alphaGain, hueDrift + 10, 4)],
+        [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+      ],
+      hsla(palette.primary, 0.3 * alphaGain, hueDrift),
+    );
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 3.1, 0, TAU);
+    ctx.fillStyle = coronaGrad;
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 0.72, 0, TAU);
+    ctx.fillStyle = `rgba(${OBSIDIAN_BG_RGB}, 0.88)`;
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR * 0.78, 0, TAU);
+    ctx.lineWidth = 1.4 + effectiveBeat * 1.2;
+    ctx.strokeStyle = hsla(palette.tertiary, (0.62 + kickPulse * 0.3) * alphaGain, hueDrift + 8, 26);
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Update & draw cosmic firework comet particles
+    const aspect = width / Math.max(1, height);
+    for (let i = 0; i < this.supernovaParticles.length; i += 1) {
+      const p = this.supernovaParticles[i];
+      if (!p.active) continue;
+
+      p.age += effectiveDt;
+      if (p.age >= p.life) {
+        p.active = false;
+        continue;
+      }
+
+      for (let t = SUPERNOVA_TRAIL_LENGTH - 1; t > 0; t -= 1) {
+        p.trailX[t] = p.trailX[t - 1];
+        p.trailY[t] = p.trailY[t - 1];
+      }
+      p.trailX[0] = p.x;
+      p.trailY[0] = p.y;
+
+      p.x += (p.vx * effectiveDt) / Math.max(0.6, aspect * 0.75);
+      p.y += p.vy * effectiveDt;
+      // Gentle cosmic drag + subtle gravity arc
+      const drag = Math.exp(-effectiveDt * 1.65);
+      p.vx *= drag;
+      p.vy = p.vy * drag + effectiveDt * 0.08;
+
+      const lifeProgress = clamp01(p.age / p.life);
+      const fade = Math.pow(1 - lifeProgress, 1.35);
+      const px = p.x * width;
+      const py = p.y * height;
+      const color = pickPaletteSlot(palette, p.hueSlot);
+
+      // Comet tail ('lighter' thin stroke)
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      for (let t = 0; t < SUPERNOVA_TRAIL_LENGTH; t += 1) {
+        ctx.lineTo(p.trailX[t] * width, p.trailY[t] * height);
+      }
+      ctx.lineWidth = Math.max(0.7, p.size * 0.85 * fade);
+      ctx.strokeStyle = hsla(color, fade * 0.72 * alphaGain, hueDrift + i * 2, 22);
+      ctx.stroke();
+
+      // Star head glow ('screen' radial gradient — never 'lighter' fill)
+      ctx.globalCompositeOperation = 'screen';
+      const headR = p.size * (1.8 + fade * 1.4);
+      const headGrad = createSafeRadialGradient(
+        ctx,
+        px,
+        py,
+        0,
+        px,
+        py,
+        headR,
+        [
+          [0, hsla(color, fade * 0.75 * alphaGain, hueDrift + i * 2, 24)],
+          [0.5, hsla(color, fade * 0.28 * alphaGain, hueDrift, 6)],
+          [1, `rgba(${OBSIDIAN_BG_RGB}, 0)`],
+        ],
+        hsla(color, fade * 0.4 * alphaGain, hueDrift),
+      );
+      ctx.beginPath();
+      ctx.arc(px, py, headR, 0, TAU);
+      ctx.fillStyle = headGrad;
+      ctx.fill();
     }
 
     ctx.restore();

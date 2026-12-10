@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Aperture,
+  AudioLines,
+  Box,
   Building2,
   Disc3,
   Droplets,
   Eye,
   EyeOff,
+  Flame,
   Gauge,
   Heart,
   Lock,
@@ -25,6 +28,7 @@ import {
   Sun,
   Triangle,
   Waves,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -395,6 +399,10 @@ const VISUALIZER_MODE_ICONS: Record<VisualizerModeId, LucideIcon> = {
   wave: Activity,
   vortex: Disc3,
   fireflies: Stars,
+  cyberpulse: AudioLines,
+  lightning: Zap,
+  hypercube: Box,
+  supernova: Flame,
 };
 
 export type VisualizerIntensityId = 'calm' | 'balanced' | 'vivid';
@@ -1012,14 +1020,17 @@ export function AmbientFullscreenView() {
             {VISUALIZER_MODES.map((modeMeta, index) => {
               const selected = visualizerMode === modeMeta.id;
               const ModeIcon = VISUALIZER_MODE_ICONS[modeMeta.id] ?? Sparkles;
-              const shortcutKey = index === 9 ? '0' : String(index + 1);
+              const shortcutKey = index < 9 ? String(index + 1) : index === 9 ? '0' : null;
+              const titleText = shortcutKey
+                ? `${modeMeta.name} (${shortcutKey}) — ${modeMeta.description}`
+                : `${modeMeta.name} — ${modeMeta.description}`;
               return (
                 <button
                   key={modeMeta.id}
                   type="button"
                   data-mode-id={modeMeta.id}
                   aria-pressed={selected}
-                  title={`${modeMeta.name} (${shortcutKey}) — ${modeMeta.description}`}
+                  title={titleText}
                   onClick={() => selectVisualizerMode(modeMeta.id)}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold transition ${
                     selected

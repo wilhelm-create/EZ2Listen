@@ -920,6 +920,10 @@ export const PT_DICTIONARY: SiteDictionary = {
       wave: 'Ondas',
       vortex: 'Vórtice',
       fireflies: 'Pirilampos',
+      cyberpulse: 'Cyber EQ',
+      lightning: 'Tempestade',
+      hypercube: 'Hipercubo',
+      supernova: 'Supernova',
     },
     intensities: {
       calm: 'Calmo',

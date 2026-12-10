@@ -13,10 +13,13 @@ import {
 import {
   Activity,
   Aperture,
+  AudioLines,
+  Box,
   Disc3,
   Droplets,
   Eye,
   EyeOff,
+  Flame,
   Heart,
   Maximize2,
   Minimize2,
@@ -34,6 +37,7 @@ import {
   VolumeX,
   Waves,
   X,
+  Zap,
 } from 'lucide-react';
 import { getWebAudioFrequencyData } from '../lib/web-store';
 import { useI18n } from '../lib/i18n/context';
@@ -79,6 +83,10 @@ const MODE_ORDER: readonly VisualizerModeId[] = [
   'wave',
   'vortex',
   'fireflies',
+  'cyberpulse',
+  'lightning',
+  'hypercube',
+  'supernova',
 ];
 
 const INTENSITY_VALUES: Readonly<Record<VisualizerIntensityId, number>> = {
@@ -164,6 +172,14 @@ function renderModeIcon(modeId: VisualizerModeId): React.ReactElement {
       return <Disc3 className="h-3.5 w-3.5 shrink-0" />;
     case 'fireflies':
       return <Sparkle className="h-3.5 w-3.5 shrink-0" />;
+    case 'cyberpulse':
+      return <AudioLines className="h-3.5 w-3.5 shrink-0" />;
+    case 'lightning':
+      return <Zap className="h-3.5 w-3.5 shrink-0" />;
+    case 'hypercube':
+      return <Box className="h-3.5 w-3.5 shrink-0" />;
+    case 'supernova':
+      return <Flame className="h-3.5 w-3.5 shrink-0" />;
     case 'mix':
     default:
       return <Sparkles className="h-3.5 w-3.5 shrink-0" />;
@@ -792,7 +808,7 @@ export function MusicVisualizerOverlay({
           >
             {modeList.map((modeId, index) => {
               const active = mode === modeId;
-              const shortcutKey = index === 9 ? '0' : String(index + 1);
+              const shortcutKey = index < 9 ? String(index + 1) : index === 9 ? '0' : null;
               return (
                 <button
                   key={modeId}
@@ -808,9 +824,11 @@ export function MusicVisualizerOverlay({
                 >
                   {renderModeIcon(modeId)}
                   <span>{dict.visualizer.modes[modeId]}</span>
-                  <span className="hidden rounded bg-black/25 px-1 py-0.2 font-mono text-[10px] opacity-75 md:inline">
-                    {shortcutKey}
-                  </span>
+                  {shortcutKey ? (
+                    <span className="hidden rounded bg-black/25 px-1 py-0.2 font-mono text-[10px] opacity-75 md:inline">
+                      {shortcutKey}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}

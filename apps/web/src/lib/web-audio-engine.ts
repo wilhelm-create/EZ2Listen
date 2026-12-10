@@ -34,6 +34,8 @@ export interface WebAudioEngineState {
   activeStreamUrl: string | null;
   volume: number;
   muted: boolean;
+  stationGainDb: number;
+  crossfadeMs: number;
   isPreviewPlaying: boolean;
   currentTimeSec: number;
   durationSec: number;
@@ -60,9 +62,12 @@ export interface MediaSessionNavigationHandlers {
 }
 
 const AD_BRIDGE_FADE_MS = 1200;
+const DEFAULT_CROSSFADE_MS = 1000;
+const MIN_STATION_GAIN_DB = -12;
+const MAX_STATION_GAIN_DB = 6;
 const DEFAULT_SLEEP_FADE_MS = 10_000;
 const FADE_TICK_MS = 40;
-const ANALYSER_FFT_SIZE = 256;
+const ANALYSER_FFT_SIZE = 1024;
 const DEFAULT_BIN_COUNT = ANALYSER_FFT_SIZE / 2;
 
 function clamp(value: number, min: number, max: number): number {
@@ -174,6 +179,14 @@ function getAudioContextConstructor(): typeof AudioContext | null {
 
 export class WebAudioEngine {
   private audioEl: HTMLAudioElement | null = null;
+  private corsAudioEl: HTMLAudioElement | null = null;
+  private corsMediaSourceNode: MediaElementAudioSourceNode | null = null;
+  private corsStreamGain: GainNode | null = null;
+  private activeHtml5UsesCors = false;
+  private activePlayEndpoint: StreamEndpoint | null = null;
+  private nonCorsStreamOrigins: Set<string> = new Set();
+  private playRequestSeq = 0;
+
   private offlineAudioEl: HTMLAudioElement | null = null;
   private offlineObjectUrl: string | null = null;
   private offlineMediaSourceNode: MediaElementAudioSourceNode | null = null;
@@ -212,6 +225,12 @@ export class WebAudioEngine {
   private bridgeFadeTimer: ReturnType<typeof setInterval> | null = null;
   private bridgeCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   private sleepFadeTimer: ReturnType<typeof setInterval> | null = null;
+  private crossfadeInTimer: ReturnType<typeof setInterval> | null = null;
+  private crossfadeOutCleanupTimer: ReturnType<typeof setTimeout> | null = null;
+  private fadingOutSoundscapes: Array<{
+    generator: SoundscapeGenerator;
+    gainNode: GainNode;
+  }> = [];
 
   private activeStation: Station | null = null;
   private activeEndpoint: StreamEndpoint | null = null;
@@ -222,6 +241,9 @@ export class WebAudioEngine {
 
   private volume = 0.85;
   private muted = false;
+  private stationGainDb = 0;
+  private crossfadeMs = DEFAULT_CROSSFADE_MS;
+  private crossfadeMultiplier = 1;
   private duckMultiplier = 1;
   private bridgeAudioMultiplier = 1;
   private sleepFadeMultiplier = 1;
@@ -242,6 +264,8 @@ export class WebAudioEngine {
     activeStreamUrl: null,
     volume: 0.85,
     muted: false,
+    stationGainDb: 0,
+    crossfadeMs: DEFAULT_CROSSFADE_MS,
     isPreviewPlaying: false,
     currentTimeSec: 0,
     durationSec: 0,
@@ -378,9 +402,35 @@ export class WebAudioEngine {
 
   private applyOutputVolumes(): void {
     const base = this.getEffectiveBaseVolume();
+    const stationLinear = dbToLinear(this.stationGainDb);
+    const cfMult = this.crossfadeMultiplier;
+
     if (this.audioEl) {
-      this.audioEl.volume = clamp(base * this.bridgeAudioMultiplier, 0, 1);
+      this.audioEl.volume = clamp(base * this.bridgeAudioMultiplier * stationLinear * cfMult, 0, 1);
       this.audioEl.muted = this.muted;
+    }
+    if (this.corsAudioEl) {
+      if (this.corsMediaSourceNode) {
+        this.corsAudioEl.volume = 1;
+        this.corsAudioEl.muted = false;
+      } else {
+        this.corsAudioEl.volume = clamp(base * this.bridgeAudioMultiplier * stationLinear * cfMult, 0, 1);
+        this.corsAudioEl.muted = this.muted;
+      }
+    }
+    if (this.corsStreamGain && this.audioCtx) {
+      this.corsStreamGain.gain.setTargetAtTime(
+        this.bridgeAudioMultiplier * stationLinear * cfMult,
+        this.audioCtx.currentTime,
+        0.02,
+      );
+    }
+    if (this.primarySoundscapeGain && this.audioCtx) {
+      this.primarySoundscapeGain.gain.setTargetAtTime(
+        stationLinear * cfMult,
+        this.audioCtx.currentTime,
+        0.02,
+      );
     }
     if (this.offlineAudioEl) {
       if (this.offlineMediaSourceNode) {
@@ -414,7 +464,7 @@ export class WebAudioEngine {
     el.muted = this.muted;
 
     el.addEventListener('playing', () => {
-      if (this.currentMode === 'html5' || this.currentMode === 'hls') {
+      if ((this.currentMode === 'html5' || this.currentMode === 'hls') && !this.activeHtml5UsesCors) {
         this.updateState({
           status: 'playing',
           isPlaying: true,
@@ -425,7 +475,7 @@ export class WebAudioEngine {
     });
 
     el.addEventListener('waiting', () => {
-      if (this.currentMode === 'html5' || this.currentMode === 'hls') {
+      if ((this.currentMode === 'html5' || this.currentMode === 'hls') && !this.activeHtml5UsesCors) {
         this.updateState({
           status: 'buffering',
           isBuffering: true,
@@ -434,7 +484,7 @@ export class WebAudioEngine {
     });
 
     el.addEventListener('pause', () => {
-      if (this.currentMode === 'html5' || this.currentMode === 'hls') {
+      if ((this.currentMode === 'html5' || this.currentMode === 'hls') && !this.activeHtml5UsesCors) {
         this.updateState({
           status: 'paused',
           isPlaying: false,
@@ -444,7 +494,7 @@ export class WebAudioEngine {
     });
 
     el.addEventListener('error', () => {
-      if (this.currentMode === 'html5' || this.currentMode === 'hls') {
+      if ((this.currentMode === 'html5' || this.currentMode === 'hls') && !this.activeHtml5UsesCors) {
         this.updateState({
           status: 'error',
           isPlaying: false,
@@ -456,6 +506,187 @@ export class WebAudioEngine {
 
     this.audioEl = el;
     return el;
+  }
+
+  private getStreamOriginKey(url: string): string {
+    try {
+      return new URL(url).origin;
+    } catch {
+      return url;
+    }
+  }
+
+  private isAutoplayBlockedError(err: unknown): boolean {
+    return err instanceof Error && err.name === 'NotAllowedError';
+  }
+
+  /**
+   * Dedicated CORS-enabled HTMLAudioElement (`crossOrigin = "anonymous"`) used to
+   * capture live Web Audio FFT bins when the stream server sends ACAO headers.
+   * On CORS or decode failure, seamlessly falls back to the non-CORS `audioEl`.
+   */
+  private ensureCorsAudioElement(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      return null;
+    }
+    if (this.corsAudioEl) return this.corsAudioEl;
+
+    const el = new Audio();
+    el.crossOrigin = 'anonymous';
+    el.preload = 'none';
+    el.volume = 1;
+    el.muted = false;
+
+    el.addEventListener('playing', () => {
+      if ((this.currentMode === 'html5' || this.currentMode === 'hls') && this.activeHtml5UsesCors) {
+        this.updateState({
+          status: 'playing',
+          isPlaying: true,
+          isBuffering: false,
+          dspActive: this.corsMediaSourceNode !== null,
+          errorMessage: undefined,
+        });
+      }
+    });
+
+    el.addEventListener('waiting', () => {
+      if ((this.currentMode === 'html5' || this.currentMode === 'hls') && this.activeHtml5UsesCors) {
+        this.updateState({
+          status: 'buffering',
+          isBuffering: true,
+        });
+      }
+    });
+
+    el.addEventListener('pause', () => {
+      if ((this.currentMode === 'html5' || this.currentMode === 'hls') && this.activeHtml5UsesCors) {
+        this.updateState({
+          status: 'paused',
+          isPlaying: false,
+          isBuffering: false,
+        });
+      }
+    });
+
+    el.addEventListener('error', () => {
+      if ((this.currentMode === 'html5' || this.currentMode === 'hls') && this.activeHtml5UsesCors) {
+        void this.fallbackToNonCorsPlayback(this.playRequestSeq);
+      }
+    });
+
+    this.corsAudioEl = el;
+    return el;
+  }
+
+  private canConnectCorsDsp(): boolean {
+    try {
+      const ctx = this.ensureDspGraph();
+      if (!ctx || !this.corsStreamGain) return false;
+      return this.corsMediaSourceNode !== null || typeof ctx.createMediaElementSource === 'function';
+    } catch {
+      return false;
+    }
+  }
+
+  private connectCorsAudioToDsp(el: HTMLAudioElement): boolean {
+    try {
+      const ctx = this.ensureDspGraph();
+      if (!ctx || !this.corsStreamGain) return false;
+      if (!this.corsMediaSourceNode) {
+        if (typeof ctx.createMediaElementSource !== 'function') {
+          return false;
+        }
+        this.corsMediaSourceNode = ctx.createMediaElementSource(el);
+        this.corsMediaSourceNode.connect(this.corsStreamGain);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async fallbackToNonCorsPlayback(reqSeq: number): Promise<void> {
+    if (reqSeq !== this.playRequestSeq || !this.activeHtml5UsesCors) return;
+    const endpoint = this.activePlayEndpoint;
+    if (!endpoint) return;
+
+    this.nonCorsStreamOrigins.add(this.getStreamOriginKey(endpoint.url));
+    this.destroyHls();
+    if (this.corsAudioEl) {
+      this.corsAudioEl.pause();
+      this.corsAudioEl.removeAttribute('src');
+      this.corsAudioEl.load();
+    }
+    this.activeHtml5UsesCors = false;
+
+    const el = this.ensureAudioElement();
+    if (!el) return;
+
+    const isHlsStream =
+      endpoint.protocol === 'hls' || endpoint.url.toLowerCase().includes('.m3u8');
+
+    if (isHlsStream && Hls.isSupported()) {
+      this.currentMode = 'hls';
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+      });
+      this.hls = hls;
+      hls.loadSource(endpoint.url);
+      hls.attachMedia(el);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (reqSeq !== this.playRequestSeq) return;
+        void el.play().catch((err: unknown) => {
+          if (reqSeq !== this.playRequestSeq) return;
+          this.updateState({
+            status: 'error',
+            isPlaying: false,
+            isBuffering: false,
+            dspActive: false,
+            errorMessage: err instanceof Error ? err.message : 'Unable to start HLS playback.',
+          });
+        });
+      });
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (reqSeq !== this.playRequestSeq) return;
+        if (data.fatal) {
+          this.updateState({
+            status: 'error',
+            isPlaying: false,
+            isBuffering: false,
+            dspActive: false,
+            errorMessage: `HLS stream error (${data.details})`,
+          });
+        }
+      });
+      this.applyOutputVolumes();
+      this.updateState({ dspActive: false });
+      return;
+    }
+
+    this.currentMode = 'html5';
+    el.src = endpoint.url;
+    this.applyOutputVolumes();
+    try {
+      await el.play();
+      if (reqSeq !== this.playRequestSeq) return;
+      this.updateState({
+        status: 'playing',
+        isPlaying: true,
+        isBuffering: false,
+        dspActive: false,
+        errorMessage: undefined,
+      });
+    } catch (err: unknown) {
+      if (reqSeq !== this.playRequestSeq) return;
+      this.updateState({
+        status: 'error',
+        isPlaying: false,
+        isBuffering: false,
+        dspActive: false,
+        errorMessage: err instanceof Error ? err.message : 'Playback blocked or stream unreachable.',
+      });
+    }
   }
 
   /**
@@ -561,6 +792,10 @@ export class WebAudioEngine {
     bridgeGain.gain.value = 0;
     bridgeGain.connect(preamp);
 
+    const corsStreamGain = ctx.createGain();
+    corsStreamGain.gain.value = 1;
+    corsStreamGain.connect(preamp);
+
     let prevNode: AudioNode = preamp;
     this.eqFilters.clear();
 
@@ -587,7 +822,9 @@ export class WebAudioEngine {
 
     const analyser = ctx.createAnalyser();
     analyser.fftSize = ANALYSER_FFT_SIZE;
-    analyser.smoothingTimeConstant = 0.8;
+    analyser.smoothingTimeConstant = 0.55;
+    analyser.minDecibels = -85;
+    analyser.maxDecibels = -12;
 
     const master = ctx.createGain();
     master.gain.value = this.getEffectiveBaseVolume();
@@ -604,6 +841,7 @@ export class WebAudioEngine {
     this.preampGain = preamp;
     this.primarySoundscapeGain = primaryGain;
     this.bridgeSoundscapeGain = bridgeGain;
+    this.corsStreamGain = corsStreamGain;
     this.overlayGain = overlayGain;
     this.analyser = analyser;
     this.masterGain = master;
@@ -764,10 +1002,16 @@ export class WebAudioEngine {
 
   private stopHtml5Stream(): void {
     this.destroyHls();
+    this.activeHtml5UsesCors = false;
     if (this.audioEl) {
       this.audioEl.pause();
       this.audioEl.removeAttribute('src');
       this.audioEl.load();
+    }
+    if (this.corsAudioEl) {
+      this.corsAudioEl.pause();
+      this.corsAudioEl.removeAttribute('src');
+      this.corsAudioEl.load();
     }
   }
 
@@ -786,11 +1030,116 @@ export class WebAudioEngine {
     }
   }
 
+  private cancelStationCrossfade(): void {
+    if (this.crossfadeInTimer !== null) {
+      clearInterval(this.crossfadeInTimer);
+      this.crossfadeInTimer = null;
+    }
+    if (this.crossfadeOutCleanupTimer !== null) {
+      clearTimeout(this.crossfadeOutCleanupTimer);
+      this.crossfadeOutCleanupTimer = null;
+    }
+    for (const entry of this.fadingOutSoundscapes) {
+      try {
+        entry.generator.stop();
+        entry.gainNode.disconnect();
+      } catch {
+        // Ignore already-stopped nodes.
+      }
+    }
+    this.fadingOutSoundscapes = [];
+    this.crossfadeMultiplier = 1;
+  }
+
+  private beginStationCrossfade(hadActivePlayback: boolean): void {
+    this.cancelStationCrossfade();
+    if (this.crossfadeMs <= 0 || !hadActivePlayback) {
+      this.crossfadeMultiplier = 1;
+      return;
+    }
+
+    const fadeMs = this.crossfadeMs;
+    const ctx = this.audioCtx;
+
+    // Hand off any active procedural soundscapes to a dedicated fade-out gain node
+    // so they fade smoothly to 0 and are stopped/disconnected without overlapping.
+    if (ctx && this.preampGain && (this.primarySoundscape || this.mixGenerators.length > 0)) {
+      const fadeOutGain = ctx.createGain();
+      const now = ctx.currentTime;
+      const startGain = dbToLinear(this.stationGainDb);
+      fadeOutGain.gain.setValueAtTime(startGain, now);
+      fadeOutGain.gain.linearRampToValueAtTime(0, now + fadeMs / 1000);
+      fadeOutGain.connect(this.preampGain);
+
+      if (this.primarySoundscape) {
+        const outgoing = this.primarySoundscape;
+        this.primarySoundscape = null;
+        const activeId = outgoing.getActiveId();
+        if (activeId) {
+          outgoing.stop();
+          const fadeGen = new SoundscapeGenerator();
+          fadeGen.start(activeId, ctx, fadeOutGain);
+          this.fadingOutSoundscapes.push({ generator: fadeGen, gainNode: fadeOutGain });
+        } else {
+          outgoing.stop();
+          fadeOutGain.disconnect();
+        }
+      }
+
+      if (this.mixGenerators.length > 0) {
+        for (const entry of this.mixGenerators) {
+          try {
+            entry.gainNode.disconnect();
+            entry.gainNode.connect(fadeOutGain);
+          } catch {
+            // Ignore disconnect errors in mocked environments.
+          }
+          this.fadingOutSoundscapes.push({
+            generator: entry.generator,
+            gainNode: fadeOutGain,
+          });
+        }
+        this.mixGenerators = [];
+      }
+
+      if (this.fadingOutSoundscapes.length > 0) {
+        this.crossfadeOutCleanupTimer = setTimeout(() => {
+          this.crossfadeOutCleanupTimer = null;
+          for (const entry of this.fadingOutSoundscapes) {
+            try {
+              entry.generator.stop();
+              entry.gainNode.disconnect();
+            } catch {
+              // Ignore cleanup errors.
+            }
+          }
+          this.fadingOutSoundscapes = [];
+        }, fadeMs + 50);
+      }
+    }
+
+    this.crossfadeMultiplier = 0;
+    const startedAt = Date.now();
+    this.crossfadeInTimer = setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      const progress = clamp(elapsed / fadeMs, 0, 1);
+      this.crossfadeMultiplier = progress;
+      this.applyOutputVolumes();
+      if (progress >= 1 && this.crossfadeInTimer !== null) {
+        clearInterval(this.crossfadeInTimer);
+        this.crossfadeInTimer = null;
+      }
+    }, FADE_TICK_MS);
+  }
+
   public async playStation(station: Station, endpointIndex = 0): Promise<void> {
+    const reqSeq = ++this.playRequestSeq;
+    const hadActivePlayback = this.state.isPlaying || this.currentMode !== 'idle';
     this.cancelSleepFadeOut();
     this.stopPreview();
     this.stopBridgeSoundscapeImmediate();
     this.stopOfflinePlayback();
+    this.beginStationCrossfade(hadActivePlayback);
 
     const endpoint = station.streams[endpointIndex] ?? station.streams[0];
     if (!endpoint) {
@@ -805,6 +1154,7 @@ export class WebAudioEngine {
 
     this.activeStation = station;
     this.activeEndpoint = endpoint;
+    this.activePlayEndpoint = endpoint;
     this.sleepFadeMultiplier = 1;
     this.sleepFadeCompletedPaused = false;
     this.stopMixSoundscapes();
@@ -835,13 +1185,18 @@ export class WebAudioEngine {
             // Browser autoplay policy may suspend until gesture.
           }
         }
+        if (reqSeq !== this.playRequestSeq) return;
         this.primarySoundscapeGain.gain.cancelScheduledValues(ctx.currentTime);
-        this.primarySoundscapeGain.gain.setValueAtTime(1, ctx.currentTime);
+        this.primarySoundscapeGain.gain.setValueAtTime(
+          dbToLinear(this.stationGainDb) * this.crossfadeMultiplier,
+          ctx.currentTime,
+        );
         const generator = new SoundscapeGenerator();
         generator.start(soundscapeId, ctx, this.primarySoundscapeGain);
         this.primarySoundscape = generator;
       }
 
+      if (reqSeq !== this.playRequestSeq) return;
       this.applyOutputVolumes();
       this.updateState({
         status: 'playing',
@@ -859,9 +1214,12 @@ export class WebAudioEngine {
       return;
     }
 
-    // External direct HTTPS or HLS stream — NEVER set crossOrigin or createMediaElementSource
+    // External direct HTTPS or HLS stream:
+    // Try dedicated CORS-enabled element (`crossOrigin = "anonymous"`) + Web Audio DSP first
+    // so live FFT & EQ work on CORS-enabled stations, and transparently fall back to
+    // plain `this.audioEl` (no `crossOrigin`) if the origin rejects CORS.
     this.stopPrimarySoundscape();
-    this.destroyHls();
+    this.stopHtml5Stream();
 
     this.updateState({
       status: 'connecting',
@@ -877,10 +1235,135 @@ export class WebAudioEngine {
       errorMessage: undefined,
     });
 
+    const isHlsStream =
+      endpoint.protocol === 'hls' || endpoint.url.toLowerCase().includes('.m3u8');
+    const originKey = this.getStreamOriginKey(endpoint.url);
+    const allowCors = !this.nonCorsStreamOrigins.has(originKey);
+
+    if (isHlsStream && Hls.isSupported()) {
+      this.currentMode = 'hls';
+      let targetEl: HTMLAudioElement | null = null;
+      let usingCors = false;
+
+      if (allowCors && this.canConnectCorsDsp()) {
+        const corsEl = this.ensureCorsAudioElement();
+        if (corsEl && this.connectCorsAudioToDsp(corsEl)) {
+          if (this.audioCtx && this.audioCtx.state === 'suspended') {
+            void this.audioCtx.resume().catch(() => {});
+          }
+          targetEl = corsEl;
+          usingCors = true;
+        }
+      }
+
+      if (!targetEl) {
+        targetEl = this.ensureAudioElement();
+      }
+
+      if (!targetEl) {
+        this.updateState({
+          status: 'playing',
+          isPlaying: true,
+          isBuffering: false,
+          dspActive: false,
+        });
+        return;
+      }
+
+      this.activeHtml5UsesCors = usingCors;
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+      });
+      this.hls = hls;
+      hls.loadSource(endpoint.url);
+      hls.attachMedia(targetEl);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (reqSeq !== this.playRequestSeq || !targetEl) return;
+        void targetEl.play().catch((err: unknown) => {
+          if (reqSeq !== this.playRequestSeq) return;
+          if (usingCors && !this.isAutoplayBlockedError(err)) {
+            void this.fallbackToNonCorsPlayback(reqSeq);
+            return;
+          }
+          this.updateState({
+            status: 'error',
+            isPlaying: false,
+            isBuffering: false,
+            dspActive: usingCors && this.corsMediaSourceNode !== null,
+            errorMessage: err instanceof Error ? err.message : 'Unable to start HLS playback.',
+          });
+        });
+      });
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (reqSeq !== this.playRequestSeq) return;
+        if (data.fatal) {
+          if (usingCors) {
+            void this.fallbackToNonCorsPlayback(reqSeq);
+            return;
+          }
+          this.updateState({
+            status: 'error',
+            isPlaying: false,
+            isBuffering: false,
+            dspActive: false,
+            errorMessage: `HLS stream error (${data.details})`,
+          });
+        }
+      });
+      this.applyOutputVolumes();
+      this.updateState({ dspActive: usingCors && this.corsMediaSourceNode !== null });
+      return;
+    }
+
+    if (allowCors && this.canConnectCorsDsp()) {
+      const corsEl = this.ensureCorsAudioElement();
+      if (corsEl && this.connectCorsAudioToDsp(corsEl)) {
+        if (this.audioCtx && this.audioCtx.state === 'suspended') {
+          void this.audioCtx.resume().catch(() => {});
+        }
+        this.activeHtml5UsesCors = true;
+        this.currentMode = 'html5';
+        corsEl.src = endpoint.url;
+        this.applyOutputVolumes();
+
+        try {
+          await corsEl.play();
+          if (reqSeq !== this.playRequestSeq) return;
+          this.updateState({
+            status: 'playing',
+            isPlaying: true,
+            isBuffering: false,
+            dspActive: true,
+            errorMessage: undefined,
+          });
+          return;
+        } catch (err: unknown) {
+          if (reqSeq !== this.playRequestSeq) return;
+          if (this.isAutoplayBlockedError(err)) {
+            this.updateState({
+              status: 'error',
+              isPlaying: false,
+              isBuffering: false,
+              dspActive: true,
+              errorMessage: err instanceof Error ? err.message : 'Playback blocked or stream unreachable.',
+            });
+            return;
+          }
+          this.nonCorsStreamOrigins.add(originKey);
+          corsEl.pause();
+          corsEl.removeAttribute('src');
+          corsEl.load();
+          this.activeHtml5UsesCors = false;
+        }
+      }
+    }
+
     const el = this.ensureAudioElement();
     if (!el) {
       // Non-browser environment (e.g. SSR/unit test without Audio)
       this.currentMode = endpoint.protocol === 'hls' ? 'hls' : 'html5';
+      this.activeHtml5UsesCors = false;
       this.updateState({
         status: 'playing',
         isPlaying: true,
@@ -890,47 +1373,13 @@ export class WebAudioEngine {
       return;
     }
 
-    const isHlsStream =
-      endpoint.protocol === 'hls' || endpoint.url.toLowerCase().includes('.m3u8');
-
-    if (isHlsStream && Hls.isSupported()) {
-      this.currentMode = 'hls';
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-      });
-      this.hls = hls;
-      hls.loadSource(endpoint.url);
-      hls.attachMedia(el);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        void el.play().catch((err: unknown) => {
-          this.updateState({
-            status: 'error',
-            isPlaying: false,
-            isBuffering: false,
-            errorMessage: err instanceof Error ? err.message : 'Unable to start HLS playback.',
-          });
-        });
-      });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) {
-          this.updateState({
-            status: 'error',
-            isPlaying: false,
-            isBuffering: false,
-            errorMessage: `HLS stream error (${data.details})`,
-          });
-        }
-      });
-      this.applyOutputVolumes();
-      return;
-    }
-
+    this.activeHtml5UsesCors = false;
     this.currentMode = 'html5';
     el.src = endpoint.url;
     this.applyOutputVolumes();
     try {
       await el.play();
+      if (reqSeq !== this.playRequestSeq) return;
       this.updateState({
         status: 'playing',
         isPlaying: true,
@@ -939,10 +1388,12 @@ export class WebAudioEngine {
         errorMessage: undefined,
       });
     } catch (err: unknown) {
+      if (reqSeq !== this.playRequestSeq) return;
       this.updateState({
         status: 'error',
         isPlaying: false,
         isBuffering: false,
+        dspActive: false,
         errorMessage: err instanceof Error ? err.message : 'Playback blocked or stream unreachable.',
       });
     }
@@ -952,6 +1403,7 @@ export class WebAudioEngine {
     layers: readonly SoundscapeMixLayer[],
     mixName?: string | null,
   ): Promise<void> {
+    this.playRequestSeq += 1;
     const serialized = serializeSoundscapeMix(layers);
     const normalized = parseSoundscapeMix(serialized);
     if (normalized.length === 0) {
@@ -959,10 +1411,12 @@ export class WebAudioEngine {
       return;
     }
 
+    const hadActivePlayback = this.state.isPlaying || this.currentMode !== 'idle';
     this.cancelSleepFadeOut();
     this.stopPreview();
     this.stopBridgeSoundscapeImmediate();
     this.stopOfflinePlayback();
+    this.beginStationCrossfade(hadActivePlayback);
     this.stopHtml5Stream();
     this.stopPrimarySoundscape();
 
@@ -990,7 +1444,10 @@ export class WebAudioEngine {
         }
       }
       this.primarySoundscapeGain.gain.cancelScheduledValues(ctx.currentTime);
-      this.primarySoundscapeGain.gain.setValueAtTime(1, ctx.currentTime);
+      this.primarySoundscapeGain.gain.setValueAtTime(
+        dbToLinear(this.stationGainDb) * this.crossfadeMultiplier,
+        ctx.currentTime,
+      );
 
       const startedEntries: Array<{
         id: SoundscapeId;
@@ -1074,6 +1531,7 @@ export class WebAudioEngine {
     meta: MediaSessionMetadataInput,
     callbacks?: { onEnded?: () => void },
   ): Promise<void> {
+    this.playRequestSeq += 1;
     this.cancelSleepFadeOut();
     this.stopPreview();
     this.stopBridgeSoundscapeImmediate();
@@ -1209,6 +1667,9 @@ export class WebAudioEngine {
       return;
     }
 
+    if (this.activeHtml5UsesCors && this.corsAudioEl) {
+      this.corsAudioEl.pause();
+    }
     if (this.audioEl) {
       this.audioEl.pause();
     }
@@ -1287,20 +1748,22 @@ export class WebAudioEngine {
     }
 
     if (
-      (this.state.adShieldActive || this.overlayGenerators.length > 0) &&
+      (this.state.adShieldActive || this.overlayGenerators.length > 0 || this.activeHtml5UsesCors) &&
       this.audioCtx &&
       this.audioCtx.state === 'suspended'
     ) {
-      await this.audioCtx.resume();
+      await this.audioCtx.resume().catch(() => {});
     }
 
-    if (this.audioEl) {
+    const activeEl = this.activeHtml5UsesCors ? this.corsAudioEl : this.audioEl;
+    if (activeEl) {
       try {
-        await this.audioEl.play();
+        await activeEl.play();
         this.updateState({
           status: 'playing',
           isPlaying: true,
           isBuffering: false,
+          dspActive: this.activeHtml5UsesCors && this.corsMediaSourceNode !== null,
           errorMessage: undefined,
         });
       } catch (err: unknown) {
@@ -1321,7 +1784,9 @@ export class WebAudioEngine {
   }
 
   public stop(): void {
+    this.playRequestSeq += 1;
     this.cancelSleepFadeOut();
+    this.cancelStationCrossfade();
     this.stopPreview();
     this.stopBridgeSoundscapeImmediate();
     this.stopPrimarySoundscape();
@@ -1330,6 +1795,7 @@ export class WebAudioEngine {
     this.currentMode = 'idle';
     this.activeStation = null;
     this.activeEndpoint = null;
+    this.activePlayEndpoint = null;
     this.updateState({
       status: 'idle',
       isPlaying: false,
@@ -1445,10 +1911,17 @@ export class WebAudioEngine {
       this.applyOutputVolumes();
     }, AD_BRIDGE_FADE_MS + 50);
 
+    const nextDspActive =
+      this.currentMode === 'procedural' ||
+      (this.currentMode === 'offline' && this.offlineMediaSourceNode !== null) ||
+      ((this.currentMode === 'html5' || this.currentMode === 'hls') &&
+        this.activeHtml5UsesCors &&
+        this.corsMediaSourceNode !== null);
+
     this.updateState({
       adShieldActive: false,
       adShieldReason: undefined,
-      dspActive: this.currentMode === 'procedural',
+      dspActive: nextDspActive,
     });
   }
 
@@ -1527,6 +2000,31 @@ export class WebAudioEngine {
     }
     this.applyOutputVolumes();
     this.updateState({ muted });
+  }
+
+  public setStationGainDb(db: number): void {
+    const clamped = clamp(Number.isFinite(db) ? db : 0, MIN_STATION_GAIN_DB, MAX_STATION_GAIN_DB);
+    this.stationGainDb = clamped;
+    this.applyOutputVolumes();
+    this.updateState({ stationGainDb: clamped });
+  }
+
+  public getStationGainDb(): number {
+    return this.stationGainDb;
+  }
+
+  public setCrossfadeMs(ms: number): void {
+    const clamped = clamp(Number.isFinite(ms) ? ms : 0, 0, 5000);
+    this.crossfadeMs = clamped;
+    if (clamped === 0) {
+      this.cancelStationCrossfade();
+      this.applyOutputVolumes();
+    }
+    this.updateState({ crossfadeMs: clamped });
+  }
+
+  public getCrossfadeMs(): number {
+    return this.crossfadeMs;
   }
 
   public setEqBands(bands: EqBandGain[], preampDb = 0): void {
@@ -1623,7 +2121,9 @@ export class WebAudioEngine {
             void this.audioCtx.suspend();
           }
         } else {
-          if (this.audioEl) {
+          if (this.activeHtml5UsesCors && this.corsAudioEl) {
+            this.corsAudioEl.pause();
+          } else if (this.audioEl) {
             this.audioEl.pause();
           }
           if (this.overlayGenerators.length > 0 && this.audioCtx && this.audioCtx.state === 'running') {
@@ -1666,6 +2166,11 @@ export class WebAudioEngine {
     this.preampGain = null;
     this.primarySoundscapeGain = null;
     this.bridgeSoundscapeGain = null;
+    this.corsStreamGain = null;
+    this.corsMediaSourceNode = null;
+    this.corsAudioEl = null;
+    this.activeHtml5UsesCors = false;
+    this.activePlayEndpoint = null;
     this.overlayGain = null;
     this.offlineMediaSourceNode = null;
     this.offlineAudioEl = null;

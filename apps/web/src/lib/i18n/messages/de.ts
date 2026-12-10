@@ -919,6 +919,10 @@ export const DE_DICTIONARY: SiteDictionary = {
       wave: 'Wellen',
       vortex: 'Vortex',
       fireflies: 'Glühwürmchen',
+      cyberpulse: 'Cyber-EQ',
+      lightning: 'Sturm',
+      hypercube: 'Hyperwürfel',
+      supernova: 'Supernova',
     },
     intensities: {
       calm: 'Ruhig',

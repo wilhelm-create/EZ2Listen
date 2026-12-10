@@ -927,6 +927,10 @@ export const PL_DICTIONARY: SiteDictionary = {
       wave: 'Fale',
       vortex: 'Wir',
       fireflies: 'Świetliki',
+      cyberpulse: 'Cyber EQ',
+      lightning: 'Burza',
+      hypercube: 'Hipersześcian',
+      supernova: 'Supernowa',
     },
     intensities: {
       calm: 'Spokojna',

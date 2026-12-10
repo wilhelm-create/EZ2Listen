@@ -207,6 +207,8 @@ export interface WebPlayerState {
   profileUpdatedAtIso: string;
   volume: number;
   muted: boolean;
+  stationVolumeOffsets: Record<string, number>;
+  crossfadeMs: number;
   strictAdFreeOnly: boolean;
   adShieldMode: AdShieldMode;
   activeEqPresetId: string;
@@ -248,6 +250,9 @@ export interface WebPlayerState {
   togglePinStation: (stationOrId: string | Station) => void;
   setVolume: (v: number) => void;
   toggleMute: () => void;
+  setStationVolumeOffset: (stationId: string, db: number) => void;
+  resetStationVolumeOffset: (stationId: string) => void;
+  setCrossfadeMs: (ms: number) => void;
   setStrictAdFreeOnly: (v: boolean) => void;
   setPreferredCountryCode: (code: string | null) => void;
   setAdShieldMode: (mode: AdShieldMode) => void;
@@ -290,6 +295,33 @@ export interface WebPlayerState {
 
 const STORAGE_KEY = 'ez2listen-web-v1';
 const NOW_PLAYING_POLL_MS = 15_000;
+const MAX_STATION_VOLUME_OFFSETS = 200;
+
+function upsertStationVolumeOffset(
+  current: Record<string, number>,
+  stationId: string,
+  db: number,
+): Record<string, number> {
+  const clamped = Math.round(clamp(Number.isFinite(db) ? db : 0, -12, 6) * 2) / 2;
+  const next: Record<string, number> = {};
+  for (const [key, value] of Object.entries(current)) {
+    if (key !== stationId) {
+      next[key] = value;
+    }
+  }
+  next[stationId] = clamped;
+  const keys = Object.keys(next);
+  if (keys.length > MAX_STATION_VOLUME_OFFSETS) {
+    const excess = keys.length - MAX_STATION_VOLUME_OFFSETS;
+    for (let i = 0; i < excess; i += 1) {
+      const oldestKey = keys[i];
+      if (oldestKey !== undefined) {
+        delete next[oldestKey];
+      }
+    }
+  }
+  return next;
+}
 export const SLEEP_FADE_LEAD_MS = 10_000;
 
 let nowPlayingPollTimer: ReturnType<typeof setInterval> | null = null;
@@ -512,6 +544,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         profileUpdatedAtIso: '1970-01-01T00:00:00.000Z',
         volume: 0.85,
         muted: false,
+        stationVolumeOffsets: {},
+        crossfadeMs: 1000,
         strictAdFreeOnly: true,
         adShieldMode: 'music_bridge',
         activeEqPresetId: 'flat',
@@ -603,6 +637,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           const engine = getWebAudioEngine();
           engine.setVolume(state.volume);
           engine.setMuted(state.muted);
+          engine.setCrossfadeMs?.(state.crossfadeMs);
+          engine.setStationGainDb?.(state.stationVolumeOffsets[station.id] ?? 0);
           const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
           engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
 
@@ -716,11 +752,11 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           ensureEngineBinding();
           const engine = getWebAudioEngine();
           engine.restoreFromBridge();
-          set((prev) => ({
+          set({
             adShieldActive: false,
             adShieldReason: undefined,
-            dspActive: prev.activeStation?.providerId === 'soundscape',
-          }));
+            dspActive: engine.getState().dspActive,
+          });
         },
 
         toggleLikeSong: (track?: NowPlayingTrack | null): void => {
@@ -832,6 +868,47 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           getWebAudioEngine().setMuted(nextMuted);
           set({
             muted: nextMuted,
+            profileUpdatedAtIso: new Date().toISOString(),
+          });
+        },
+
+        setStationVolumeOffset: (stationId: string, db: number): void => {
+          if (!stationId) return;
+          const clamped = Math.round(clamp(Number.isFinite(db) ? db : 0, -12, 6) * 2) / 2;
+          set((prev) => ({
+            stationVolumeOffsets: upsertStationVolumeOffset(
+              prev.stationVolumeOffsets,
+              stationId,
+              clamped,
+            ),
+            profileUpdatedAtIso: new Date().toISOString(),
+          }));
+          if (get().activeStation?.id === stationId) {
+            getWebAudioEngine().setStationGainDb?.(clamped);
+          }
+        },
+
+        resetStationVolumeOffset: (stationId: string): void => {
+          if (!stationId) return;
+          set((prev) => {
+            if (!(stationId in prev.stationVolumeOffsets)) return prev;
+            const next = { ...prev.stationVolumeOffsets };
+            delete next[stationId];
+            return {
+              stationVolumeOffsets: next,
+              profileUpdatedAtIso: new Date().toISOString(),
+            };
+          });
+          if (get().activeStation?.id === stationId) {
+            getWebAudioEngine().setStationGainDb?.(0);
+          }
+        },
+
+        setCrossfadeMs: (ms: number): void => {
+          const clamped = clamp(Number.isFinite(ms) ? ms : 0, 0, 5000);
+          getWebAudioEngine().setCrossfadeMs?.(clamped);
+          set({
+            crossfadeMs: clamped,
             profileUpdatedAtIso: new Date().toISOString(),
           });
         },
@@ -967,12 +1044,13 @@ export const useWebPlayerStore = create<WebPlayerState>()(
                 }));
               }
             } else if (!data.isAdBreak && adShieldActive && data.track) {
-              getWebAudioEngine().restoreFromBridge();
-              set((prev) => ({
+              const engine = getWebAudioEngine();
+              engine.restoreFromBridge();
+              set({
                 adShieldActive: false,
                 adShieldReason: undefined,
-                dspActive: prev.activeStation?.providerId === 'soundscape',
-              }));
+                dspActive: engine.getState().dspActive,
+              });
             }
 
             if (data.track) {
@@ -1367,6 +1445,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           const state = get();
           engine.setVolume(state.volume);
           engine.setMuted(state.muted);
+          engine.setCrossfadeMs?.(state.crossfadeMs);
+          engine.setStationGainDb?.(state.stationVolumeOffsets['soundscape:mix'] ?? 0);
           const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
           engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
 
@@ -1497,6 +1577,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         profileUpdatedAtIso: state.profileUpdatedAtIso,
         volume: state.volume,
         muted: state.muted,
+        stationVolumeOffsets: state.stationVolumeOffsets,
+        crossfadeMs: state.crossfadeMs,
         strictAdFreeOnly: state.strictAdFreeOnly,
         adShieldMode: state.adShieldMode,
         activeEqPresetId: state.activeEqPresetId,

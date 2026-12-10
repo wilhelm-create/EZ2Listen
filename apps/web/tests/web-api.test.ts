@@ -1100,7 +1100,7 @@ describe('useWebPlayerStore & WebAudioEngine', () => {
     expect(useWebPlayerStore.getState().adShieldActive).toBe(false);
   });
 
-  it('reports dspActive=true on procedural soundscapes and dspActive=false without crossOrigin on external streams', async () => {
+  it('enables live CORS FFT on CORS-ready external streams and falls back cleanly without crossOrigin when rejected', async () => {
     const engine = new WebAudioEngine();
 
     const soundscapeStation: Station = {
@@ -1126,7 +1126,7 @@ describe('useWebPlayerStore & WebAudioEngine', () => {
     expect(engine.getFrequencyData()).toBeInstanceOf(Uint8Array);
     expect(engine.getFrequencyData().length).toBeGreaterThan(0);
 
-    // External stream check: verify dspActive is false and no crossOrigin is set
+    // 1. Without AudioContext/createMediaElementSource, external streams stay on non-CORS HTMLAudioElement
     const playSpy = vi
       .spyOn(HTMLMediaElement.prototype, 'play')
       .mockImplementation(() => Promise.resolve());
@@ -1179,6 +1179,150 @@ describe('useWebPlayerStore & WebAudioEngine', () => {
       playSpy.mockRestore();
       pauseSpy.mockRestore();
       loadSpy.mockRestore();
+    }
+
+    // 2. With AudioContext + createMediaElementSource: CORS stream gets live 512-bin FFT;
+    //    if CORS play() fails, falls back to non-CORS HTMLAudioElement and caches origin.
+    const origWindowAudioCtx = (window as unknown as { AudioContext?: unknown }).AudioContext;
+    const origGlobalAudioCtx = (globalThis as unknown as { AudioContext?: unknown }).AudioContext;
+    const createdCorsAudios: HTMLAudioElement[] = [];
+    let failCorsPlay = false;
+
+    class MockGainNode {
+      gain = {
+        value: 1,
+        setValueAtTime: vi.fn(),
+        setTargetAtTime: vi.fn(),
+        cancelScheduledValues: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+      };
+      connect = vi.fn();
+      disconnect = vi.fn();
+    }
+    class MockBiquadFilter {
+      type = 'peaking';
+      frequency = { value: 1000 };
+      Q = { value: 1 };
+      gain = { value: 0, setTargetAtTime: vi.fn() };
+      connect = vi.fn();
+    }
+    class MockAnalyserNode {
+      fftSize = 1024;
+      smoothingTimeConstant = 0.55;
+      minDecibels = -85;
+      maxDecibels = -12;
+      get frequencyBinCount() {
+        return this.fftSize / 2;
+      }
+      connect = vi.fn();
+      getByteFrequencyData = vi.fn((arr: Uint8Array) => {
+        arr[2] = 210;
+        arr[20] = 140;
+      });
+    }
+    class MockAudioContext {
+      state = 'running';
+      currentTime = 0;
+      destination = {};
+      resume = vi.fn().mockResolvedValue(undefined);
+      suspend = vi.fn().mockResolvedValue(undefined);
+      close = vi.fn().mockResolvedValue(undefined);
+      createGain = vi.fn(() => new MockGainNode());
+      createBiquadFilter = vi.fn(() => new MockBiquadFilter());
+      createAnalyser = vi.fn(() => new MockAnalyserNode());
+      createMediaElementSource = vi.fn(() => ({ connect: vi.fn() }));
+    }
+
+    (window as unknown as { AudioContext?: unknown }).AudioContext = MockAudioContext;
+    (globalThis as unknown as { AudioContext?: unknown }).AudioContext = MockAudioContext;
+
+    function TrackedCorsAudio(src?: string): HTMLAudioElement {
+      const el = new OriginalAudio(src);
+      createdCorsAudios.push(el);
+      return el;
+    }
+    globalThis.Audio = TrackedCorsAudio as unknown as typeof Audio;
+
+    const playSpy2 = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockImplementation(function (this: HTMLMediaElement) {
+        if (failCorsPlay && this.crossOrigin === 'anonymous') {
+          return Promise.reject(new Error('CORS blocked'));
+        }
+        return Promise.resolve();
+      });
+    const pauseSpy2 = vi
+      .spyOn(HTMLMediaElement.prototype, 'pause')
+      .mockImplementation(() => undefined);
+    const loadSpy2 = vi
+      .spyOn(HTMLMediaElement.prototype, 'load')
+      .mockImplementation(() => undefined);
+
+    const corsEngine = new WebAudioEngine();
+    try {
+      const corsStation: Station = {
+        id: 'somafm:groovesalad',
+        providerId: 'somafm',
+        remoteId: 'groovesalad',
+        name: 'SomaFM Groove Salad',
+        adFreeTier: 'verified_zero_ads',
+        tags: ['ambient'],
+        streams: [
+          {
+            url: 'https://ice2.somafm.com/groovesalad-128-mp3',
+            protocol: 'icecast',
+            codec: 'MP3',
+          },
+        ],
+      };
+
+      await corsEngine.playStation(corsStation);
+      expect(corsEngine.getState().isPlaying).toBe(true);
+      expect(corsEngine.getState().dspActive).toBe(true);
+      expect(createdCorsAudios[0]?.crossOrigin).toBe('anonymous');
+      const liveBins = corsEngine.getLiveFrequencyData();
+      expect(liveBins).toBeInstanceOf(Uint8Array);
+      expect(liveBins?.length).toBe(512);
+      expect(liveBins?.[2]).toBe(210);
+
+      // Non-CORS station falls back to plain HTMLAudioElement (crossOrigin === null, dspActive === false)
+      failCorsPlay = true;
+      const nonCorsStation: Station = {
+        id: 'custom:nocors',
+        providerId: 'custom',
+        remoteId: 'nocors',
+        name: 'No CORS Radio',
+        adFreeTier: 'verified_zero_ads',
+        tags: ['radio'],
+        streams: [
+          {
+            url: 'https://nocors.example.com/stream.mp3',
+            protocol: 'http',
+            codec: 'MP3',
+          },
+        ],
+      };
+
+      await corsEngine.playStation(nonCorsStation);
+      expect(corsEngine.getState().isPlaying).toBe(true);
+      expect(corsEngine.getState().dspActive).toBe(false);
+      expect(corsEngine.getLiveFrequencyData()).toBeNull();
+      const plainAudio = createdCorsAudios.find((a) => a.crossOrigin === null);
+      expect(plainAudio).toBeTruthy();
+
+      // Second play from same non-CORS origin skips CORS attempt immediately
+      const beforeCount = createdCorsAudios.length;
+      await corsEngine.playStation(nonCorsStation);
+      expect(createdCorsAudios.length).toBe(beforeCount);
+      expect(corsEngine.getState().dspActive).toBe(false);
+    } finally {
+      globalThis.Audio = OriginalAudio;
+      (window as unknown as { AudioContext?: unknown }).AudioContext = origWindowAudioCtx;
+      (globalThis as unknown as { AudioContext?: unknown }).AudioContext = origGlobalAudioCtx;
+      corsEngine.destroy();
+      playSpy2.mockRestore();
+      pauseSpy2.mockRestore();
+      loadSpy2.mockRestore();
     }
   });
 

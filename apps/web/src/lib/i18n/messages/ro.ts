@@ -929,6 +929,10 @@ export const RO_DICTIONARY: SiteDictionary = {
       wave: 'Valuri',
       vortex: 'Vortex',
       fireflies: 'Licurici',
+      cyberpulse: 'Cyber EQ',
+      lightning: 'Furtună',
+      hypercube: 'Hipercub',
+      supernova: 'Supernovă',
     },
     intensities: {
       calm: 'Calm',
