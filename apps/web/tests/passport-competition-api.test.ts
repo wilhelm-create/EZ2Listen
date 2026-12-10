@@ -155,17 +155,18 @@ describe('passport competition API routes', () => {
     expect(afterDelJson.totalParticipants).toBe(0);
   });
 
-  it('returns representative music guide and stations for a country', async () => {
-    const req = new NextRequest('http://localhost/api/passport/recommendations?country=FR');
+  it('returns representative local/folk music guide and stations for a country (including Romania)', async () => {
+    const req = new NextRequest('http://localhost/api/passport/recommendations?country=RO');
     const res = await getRecommendations(req);
     expect(res.status).toBe(200);
     const json = (await res.json()) as {
       countryCode: string;
-      guide: { signatureGenres: string[] };
+      guide: { signatureGenres: string[]; localMusicTags: string[] };
       stations: Array<{ id: string }>;
     };
-    expect(json.countryCode).toBe('FR');
-    expect(json.guide.signatureGenres.length).toBe(3);
+    expect(json.countryCode).toBe('RO');
+    expect(json.guide.signatureGenres).toContain('Muzică Populară');
+    expect(json.guide.localMusicTags).toContain('populara');
     expect(json.stations.length).toBeGreaterThan(0);
   });
 });

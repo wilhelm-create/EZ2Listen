@@ -108,6 +108,9 @@ export {
   toHistoryTrackEntry,
   recordHistoryTrackEntry,
   historyEntryToNowPlayingTrack,
+  filterRecentlyPlayedEntries,
+  mergeRecentlyPlayedEntries,
+  type RecentlyPlayedEntry,
 } from './history-utils';
 export {
   CURATED_OFFLINE_PACKS,
@@ -258,6 +261,7 @@ export {
 export {
   COUNTRY_MUSIC_GUIDES,
   getCountryMusicGuide,
+  getLocalMusicTagsForCountry,
   listCountryMusicGuides,
   getCuratedStationsForCountry,
   type GuideRegion,

@@ -13,6 +13,7 @@ import {
   getCountryMusicGuide,
   getCuratedStationsForCountry,
   getCuratedZeroAdStations,
+  getLocalMusicTagsForCountry,
   listCountryMusicGuides,
 } from '../src/index';
 
@@ -121,11 +122,16 @@ describe('passport-competition core logic', () => {
     expect(selfDuel.ties).toBe(4);
   });
 
-  it('provides representative country music guides and curated station matching', () => {
-    expect(COUNTRY_MUSIC_GUIDES.length).toBeGreaterThanOrEqual(25);
+  it('provides representative country music guides with authentic local/folk tags', () => {
+    expect(COUNTRY_MUSIC_GUIDES.length).toBeGreaterThanOrEqual(50);
     const roGuide = getCountryMusicGuide('ro');
     expect(roGuide).not.toBeNull();
-    expect(roGuide?.signatureGenres.length).toBe(3);
+    expect(roGuide?.signatureGenres).toContain('Muzică Populară');
+    expect(roGuide?.localMusicTags).toContain('populara');
+    expect(roGuide?.localMusicTags).toContain('folclor');
+    expect(getLocalMusicTagsForCountry('RO')).toEqual(['populara', 'folclor', 'etno']);
+    expect(getLocalMusicTagsForCountry('PT')).toEqual(['fado', 'portuguese', 'folk']);
+    expect(getLocalMusicTagsForCountry('IS', 'Iceland')).toEqual(['folk', 'traditional', 'iceland']);
 
     const europeGuides = listCountryMusicGuides('Europe');
     expect(europeGuides.every((g) => g.region === 'Europe')).toBe(true);

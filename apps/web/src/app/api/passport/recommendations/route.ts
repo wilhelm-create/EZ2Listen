@@ -5,6 +5,7 @@ import {
   getCountryMusicGuide,
   getCuratedStationsForCountry,
   getCuratedZeroAdStations,
+  getLocalMusicTagsForCountry,
   getRadioParadiseStations,
   getRomaniaFallbackStations,
   getWorldExpandedStations,
@@ -29,33 +30,64 @@ const TALK_OR_NEWS_TAGS = new Set([
   'weather',
 ]);
 
-const MUSIC_BOOST_TAGS = [
-  'music',
+const GENERIC_INTERNATIONAL_TAGS = new Set([
+  'top 40',
+  'top40',
+  'chr',
+  'hot ac',
+  'eurodance',
+]);
+
+const FOLK_AND_LOCAL_KEYWORDS = [
   'folk',
   'traditional',
-  'local',
-  'indie',
-  'pop',
-  'jazz',
-  'rock',
-  'chillout',
-  'lounge',
-  'electronic',
-  'classical',
-  'world',
-  'hits',
-  'acoustic',
+  'populara',
+  'folclor',
+  'etno',
+  'chanson',
+  'fado',
+  'flamenco',
+  'rebetiko',
+  'laika',
+  'volksmusik',
+  'schlager',
+  'tango',
+  'mariachi',
+  'ranchera',
+  'sertanejo',
+  'samba',
+  'mpb',
+  'vallenato',
+  'cumbia',
+  'reggae',
+  'celtic',
+  'irish',
+  'enka',
+  'bollywood',
+  'turku',
+  'narodna',
+  'mulatos',
+  'dangdut',
+  'amapiano',
+  'highlife',
+  'afrobeats',
+  'chaabi',
+  'gnawa',
+  'dansband',
+  'iskelma',
+  'domaca',
+  'klapa',
 ];
 
-function buildFallbackGuide(code: string): CountryMusicGuide {
-  const name = getCountryName(code);
+function buildFallbackGuide(code: string, countryName: string): CountryMusicGuide {
   return {
     countryCode: code,
     region: 'Europe',
-    signatureGenres: ['Local Radio', 'Jazz & Lounge', 'Indie & Chill'],
-    editorialTagline: `Representative live music and cultural streams from ${name}.`,
+    signatureGenres: [`${countryName} Folk`, 'Traditional Music', 'Local Acoustic'],
+    editorialTagline: `Authentic local, folk, and traditional music streams from ${countryName}.`,
     curatedStationHints: [],
-    representativeTags: ['music', 'jazz', 'indie', 'chillout'],
+    representativeTags: ['folk', 'traditional', countryName.toLowerCase()],
+    localMusicTags: ['folk', 'traditional', countryName.toLowerCase()],
   };
 }
 
@@ -63,25 +95,37 @@ function scoreLocalMusicStation(
   station: Station,
   guide: CountryMusicGuide,
   countryNameLower: string,
+  matchedLocalTagIds: ReadonlySet<string>,
 ): number {
   const tagsLower = station.tags.map((t) => t.toLowerCase());
   const nameLower = station.name.toLowerCase();
   let score = 0;
 
-  const hasMusicTag = tagsLower.some((t) =>
-    MUSIC_BOOST_TAGS.some((boost) => t.includes(boost)),
-  );
-  const hasTalkTag = tagsLower.some((t) => TALK_OR_NEWS_TAGS.has(t));
-
-  if (hasTalkTag && !hasMusicTag) {
-    score -= 40;
-  } else if (hasMusicTag) {
-    score += 20;
+  if (matchedLocalTagIds.has(station.id)) {
+    score += 35;
   }
 
-  for (const repTag of guide.representativeTags) {
-    const repLower = repTag.toLowerCase();
-    if (tagsLower.some((t) => t.includes(repLower)) || nameLower.includes(repLower)) {
+  const hasFolkOrLocalKeyword =
+    tagsLower.some((t) => FOLK_AND_LOCAL_KEYWORDS.some((kw) => t.includes(kw))) ||
+    FOLK_AND_LOCAL_KEYWORDS.some((kw) => nameLower.includes(kw));
+
+  if (hasFolkOrLocalKeyword) {
+    score += 25;
+  }
+
+  const hasTalkTag = tagsLower.some((t) => TALK_OR_NEWS_TAGS.has(t));
+  if (hasTalkTag && !hasFolkOrLocalKeyword) {
+    score -= 45;
+  }
+
+  const isGenericTop40 = tagsLower.some((t) => GENERIC_INTERNATIONAL_TAGS.has(t));
+  if (isGenericTop40 && !hasFolkOrLocalKeyword) {
+    score -= 15;
+  }
+
+  for (const tag of [...guide.localMusicTags, ...guide.representativeTags]) {
+    const tagLower = tag.toLowerCase();
+    if (tagsLower.some((t) => t.includes(tagLower)) || nameLower.includes(tagLower)) {
       score += 12;
     }
   }
@@ -107,11 +151,12 @@ function rankLocalMusicStations(
   stations: readonly Station[],
   guide: CountryMusicGuide,
   countryName: string,
+  matchedLocalTagIds: ReadonlySet<string>,
 ): Station[] {
   const countryNameLower = countryName.toLowerCase();
   return [...stations].sort((a, b) => {
-    const scoreA = scoreLocalMusicStation(a, guide, countryNameLower);
-    const scoreB = scoreLocalMusicStation(b, guide, countryNameLower);
+    const scoreA = scoreLocalMusicStation(a, guide, countryNameLower, matchedLocalTagIds);
+    const scoreB = scoreLocalMusicStation(b, guide, countryNameLower, matchedLocalTagIds);
     return scoreB - scoreA;
   });
 }
@@ -137,9 +182,10 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: 'Invalid or missing country code.' }, { status: 400 });
   }
 
-  const guide = getCountryMusicGuide(code) ?? buildFallbackGuide(code);
   const countryName = getCountryName(code);
+  const guide = getCountryMusicGuide(code) ?? buildFallbackGuide(code, countryName);
   const metrics = getCountryMetrics(code);
+  const localTags = getLocalMusicTagsForCountry(code, countryName).slice(0, 3);
 
   const curatedPool: Station[] = [
     ...getCuratedZeroAdStations(),
@@ -148,26 +194,52 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     ...getWorldExpandedStations(),
     ...(code === 'RO' ? getRomaniaFallbackStations() : []),
   ];
-  const curatedMatches = getCuratedStationsForCountry(code, curatedPool, 4);
+  const curatedMatches =
+    guide.curatedStationHints.length > 0
+      ? getCuratedStationsForCountry(code, curatedPool, 3)
+      : [];
 
   let liveMatches: Station[] = [];
   try {
-    const fetched = await Promise.race([
-      fetchRadioBrowserStations({ countryCode: code, limit: 14 }),
-      new Promise<Station[]>((resolve) => setTimeout(() => resolve([]), 3500)),
+    const tagQueries = localTags.map((tag) =>
+      fetchRadioBrowserStations({ countryCode: code, tag, limit: 8 }),
+    );
+    const generalQuery = fetchRadioBrowserStations({ countryCode: code, limit: 10 });
+
+    const [tagResults, generalResults] = await Promise.race([
+      Promise.all([Promise.all(tagQueries), generalQuery]),
+      new Promise<[Station[][], Station[]]>((resolve) =>
+        setTimeout(() => resolve([[], []]), 4000),
+      ),
     ]);
-    if (fetched.length > 0) {
+
+    const matchedLocalTagIds = new Set<string>();
+    const combined: Station[] = [];
+    for (const batch of tagResults) {
+      for (const station of batch) {
+        matchedLocalTagIds.add(station.id);
+        combined.push(station);
+      }
+    }
+    for (const station of generalResults) {
+      combined.push(station);
+    }
+
+    const dedupedRaw = dedupeStations(combined, 18);
+    if (dedupedRaw.length > 0) {
       const online = await Promise.race([
-        filterOnlineStations(fetched),
-        new Promise<Station[]>((resolve) => setTimeout(() => resolve(fetched.slice(0, 8)), 2500)),
+        filterOnlineStations(dedupedRaw),
+        new Promise<Station[]>((resolve) =>
+          setTimeout(() => resolve(dedupedRaw.slice(0, 10)), 2500),
+        ),
       ]);
-      liveMatches = rankLocalMusicStations(online, guide, countryName);
+      liveMatches = rankLocalMusicStations(online, guide, countryName, matchedLocalTagIds);
     }
   } catch {
     liveMatches = [];
   }
 
-  const stations = dedupeStations([...curatedMatches, ...liveMatches], 8);
+  const stations = dedupeStations([...liveMatches, ...curatedMatches], 8);
 
   return NextResponse.json(
     {
