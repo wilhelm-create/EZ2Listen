@@ -247,6 +247,11 @@ export interface SiteDictionary {
     justNow: string;
     minutesAgo: string;
     hoursAgo: string;
+    exportCsvAria: string;
+    exportM3u8Aria: string;
+    openInLabel: string;
+    openInTrackAria: string;
+    openOnPlatformAria: string;
   };
   shareModal: {
     dialogAria: string;

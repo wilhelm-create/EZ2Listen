@@ -2,15 +2,21 @@
 
 import React, { useMemo, useState } from 'react';
 import type {
-  ExportFormat,
   HistoryTrackEntry,
   LikedSong,
   NowPlayingTrack,
 } from '@ez2listen/core';
-import { exportLikedSongs } from '@ez2listen/core';
 import {
+  buildExternalTrackLinks,
+  exportLikedSongs,
+  exportTracksToCsv,
+  exportTracksToM3u8,
+} from '@ez2listen/core';
+import {
+  ChevronDown,
   Clock,
   Download,
+  ExternalLink,
   Heart,
   Music2,
   Play,
@@ -38,6 +44,18 @@ export interface LikedSongsDrawerProps {
   onRemoveSong: (song: LikedSong) => void;
   onToggleLikeTrack?: (track: NowPlayingTrack | HistoryTrackEntry) => void;
   onClearRecentlyPlayed?: () => void;
+}
+
+function triggerBlobDownload(content: string, mimeType: string, fileName: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 function formatPlayedTimestamp(
@@ -114,6 +132,7 @@ export function LikedSongsDrawer({
   const [activeTab, setActiveTab] = useState<LikedDrawerTab>(initialTab);
   const [search, setSearch] = useState('');
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const [openLinksRowKey, setOpenLinksRowKey] = useState<string | null>(null);
 
   const likedKeySet = useMemo(() => {
     const keys = new Set<string>();
@@ -144,18 +163,60 @@ export function LikedSongsDrawer({
   if (!open) return null;
 
   const intlTag = LOCALE_META[locale]?.intlTag ?? 'en-US';
+  const activeExportTracks = activeTab === 'liked' ? filteredSongs : filteredRecent;
+  const exportFileBase =
+    activeTab === 'liked' ? 'ez2listen-liked-songs' : 'ez2listen-recently-played';
 
-  const handleExport = (format: ExportFormat): void => {
+  const handleDownloadCsv = (): void => {
+    if (activeExportTracks.length === 0) return;
+    const content = exportTracksToCsv(activeExportTracks);
+    triggerBlobDownload(content, 'text/csv;charset=utf-8', `${exportFileBase}.csv`);
+  };
+
+  const handleDownloadM3u8 = (): void => {
+    if (activeExportTracks.length === 0) return;
+    const content = exportTracksToM3u8(activeExportTracks);
+    triggerBlobDownload(content, 'audio/x-mpegurl;charset=utf-8', `${exportFileBase}.m3u8`);
+  };
+
+  const handleLegacyExport = (format: 'json' | 'txt'): void => {
+    if (filteredSongs.length === 0) return;
     const { content, mimeType, extension } = exportLikedSongs(filteredSongs, format);
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `ez2listen-liked-songs.${extension}`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(content, mimeType, `ez2listen-liked-songs.${extension}`);
+  };
+
+  const renderExternalLinksRow = (
+    rowKey: string,
+    track: { artist?: string; title: string; appleMusicUrl?: string },
+  ): React.ReactElement | null => {
+    if (openLinksRowKey !== rowKey) return null;
+    const links = buildExternalTrackLinks(track);
+    return (
+      <div
+        role="group"
+        aria-label={formatTemplate(dict.likedDrawer.openInTrackAria, {
+          title: track.title,
+        })}
+        className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-900/10 pt-2.5 dark:border-white/10"
+      >
+        {links.map((link) => (
+          <a
+            key={link.platform}
+            href={link.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={formatTemplate(dict.likedDrawer.openOnPlatformAria, {
+              title: track.title,
+              platform: link.label,
+            })}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-900/10 bg-white/85 px-3 text-xs font-semibold text-[#3b6df6] transition hover:border-[#3b6df6]/35 hover:bg-white dark:border-white/10 dark:bg-slate-800/85 dark:text-sky-300 dark:hover:border-sky-400/40 dark:hover:bg-slate-800"
+          >
+            <span>{link.label}</span>
+            <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+          </a>
+        ))}
+      </div>
+    );
   };
 
   return (
@@ -207,7 +268,7 @@ export function LikedSongsDrawer({
           </button>
         </div>
 
-        {/* Mobile-First Segmented Tab Bar + Search + Context Actions */}
+        {/* Mobile-First Segmented Tab Bar + Search + Export & Context Actions */}
         <div className="space-y-3 border-b border-slate-900/10 px-4 py-3.5 sm:px-5 dark:border-white/10">
           <div
             role="tablist"
@@ -221,6 +282,7 @@ export function LikedSongsDrawer({
               onClick={() => {
                 setActiveTab('liked');
                 setConfirmingClear(false);
+                setOpenLinksRowKey(null);
               }}
               className={`inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition ${
                 activeTab === 'liked'
@@ -252,6 +314,7 @@ export function LikedSongsDrawer({
               onClick={() => {
                 setActiveTab('recent');
                 setConfirmingClear(false);
+                setOpenLinksRowKey(null);
               }}
               className={`inline-flex min-h-[44px] min-w-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition ${
                 activeTab === 'recent'
@@ -299,59 +362,80 @@ export function LikedSongsDrawer({
             />
           </div>
 
-          {activeTab === 'liked' ? (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
                 <Download className="h-3.5 w-3.5" />
                 {dict.likedDrawer.exportLabel}
               </span>
-              {(['csv', 'json', 'txt'] as const).map((format) => (
-                <button
-                  key={format}
-                  type="button"
-                  disabled={filteredSongs.length === 0}
-                  onClick={() => handleExport(format)}
-                  className="rounded-full border border-slate-900/10 bg-white/80 px-2.5 py-1 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-slate-800/80 dark:text-sky-400 dark:hover:bg-slate-800"
-                >
-                  .{format}
-                </button>
-              ))}
+              <button
+                type="button"
+                disabled={activeExportTracks.length === 0}
+                onClick={handleDownloadCsv}
+                aria-label={dict.likedDrawer.exportCsvAria}
+                className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-slate-800/80 dark:text-sky-400 dark:hover:bg-slate-800"
+              >
+                .csv
+              </button>
+              <button
+                type="button"
+                disabled={activeExportTracks.length === 0}
+                onClick={handleDownloadM3u8}
+                aria-label={dict.likedDrawer.exportM3u8Aria}
+                className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-slate-800/80 dark:text-sky-400 dark:hover:bg-slate-800"
+              >
+                .m3u8
+              </button>
+              {activeTab === 'liked' &&
+                (['json', 'txt'] as const).map((format) => (
+                  <button
+                    key={format}
+                    type="button"
+                    disabled={filteredSongs.length === 0}
+                    onClick={() => handleLegacyExport(format)}
+                    className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3 text-xs font-semibold uppercase text-[#3b6df6] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-slate-800/80 dark:text-sky-400 dark:hover:bg-slate-800"
+                  >
+                    .{format}
+                  </button>
+                ))}
             </div>
-          ) : effectiveRecentlyPlayed.length > 0 ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {confirmingClear ? (
-                <>
+
+            {activeTab === 'recent' && effectiveRecentlyPlayed.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {confirmingClear ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleClearRecentlyPlayed();
+                        setConfirmingClear(false);
+                      }}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-rose-500 px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{dict.likedDrawer.confirmClear}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingClear(false)}
+                      className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-white dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      {dict.likedDrawer.cancelClear}
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      handleClearRecentlyPlayed();
-                      setConfirmingClear(false);
-                    }}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-rose-500 px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-rose-600"
+                    onClick={() => setConfirmingClear(true)}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-900/10 bg-white/80 px-3.5 text-xs font-semibold text-slate-600 transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-600 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:text-rose-300"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    <span>{dict.likedDrawer.confirmClear}</span>
+                    <span>{dict.likedDrawer.clearHistory}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingClear(false)}
-                    className="inline-flex min-h-[44px] items-center rounded-full border border-slate-900/10 bg-white/80 px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-white dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    {dict.likedDrawer.cancelClear}
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmingClear(true)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-900/10 bg-white/80 px-3.5 text-xs font-semibold text-slate-600 transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-600 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:text-rose-300"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>{dict.likedDrawer.clearHistory}</span>
-                </button>
-              )}
-            </div>
-          ) : null}
+                )}
+              </div>
+            ) : null}
+          </div>
         </div>
 
         {/* Tab Content */}
@@ -373,6 +457,8 @@ export function LikedSongsDrawer({
               <ul className="space-y-3">
                 {filteredSongs.map((song) => {
                   const isPreviewing = previewingKey === song.canonicalKey;
+                  const rowKey = `liked:${song.canonicalKey}`;
+                  const isLinksOpen = openLinksRowKey === rowKey;
                   return (
                     <li
                       key={song.canonicalKey}
@@ -412,14 +498,14 @@ export function LikedSongsDrawer({
                         </button>
                       </div>
 
-                      {song.previewUrl ? (
-                        <div className="mt-2.5 flex items-center gap-2">
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                        {song.previewUrl ? (
                           <button
                             type="button"
                             onClick={() =>
                               isPreviewing ? onStopPreview() : onPlayPreview(song)
                             }
-                            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition ${
                               isPreviewing
                                 ? 'bg-[#3b6df6] text-white'
                                 : 'bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20'
@@ -437,8 +523,34 @@ export function LikedSongsDrawer({
                               </>
                             )}
                           </button>
-                        </div>
-                      ) : null}
+                        ) : null}
+
+                        <button
+                          type="button"
+                          aria-expanded={isLinksOpen}
+                          aria-label={formatTemplate(dict.likedDrawer.openInTrackAria, {
+                            title: song.title,
+                          })}
+                          onClick={() =>
+                            setOpenLinksRowKey((prev) => (prev === rowKey ? null : rowKey))
+                          }
+                          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${
+                            isLinksOpen
+                              ? 'border-[#3b6df6]/35 bg-[#3b6df6]/12 text-[#3b6df6] dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                              : 'border-slate-900/10 bg-white/80 text-slate-700 hover:bg-white hover:text-[#3b6df6] dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-sky-300'
+                          }`}
+                        >
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                          <span>{dict.likedDrawer.openInLabel}</span>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                              isLinksOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {renderExternalLinksRow(rowKey, song)}
                     </li>
                   );
                 })}
@@ -465,6 +577,8 @@ export function LikedSongsDrawer({
                   minutesAgo: dict.likedDrawer.minutesAgo,
                   hoursAgo: dict.likedDrawer.hoursAgo,
                 });
+                const rowKey = `recent:${entry.canonicalKey}:${entry.playedAtIso}:${index}`;
+                const isLinksOpen = openLinksRowKey === rowKey;
 
                 return (
                   <li
@@ -528,6 +642,34 @@ export function LikedSongsDrawer({
                         <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
                       </button>
                     </div>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        aria-expanded={isLinksOpen}
+                        aria-label={formatTemplate(dict.likedDrawer.openInTrackAria, {
+                          title: entry.title,
+                        })}
+                        onClick={() =>
+                          setOpenLinksRowKey((prev) => (prev === rowKey ? null : rowKey))
+                        }
+                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition ${
+                          isLinksOpen
+                            ? 'border-[#3b6df6]/35 bg-[#3b6df6]/12 text-[#3b6df6] dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                            : 'border-slate-900/10 bg-white/80 text-slate-700 hover:bg-white hover:text-[#3b6df6] dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-sky-300'
+                        }`}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                        <span>{dict.likedDrawer.openInLabel}</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                            isLinksOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {renderExternalLinksRow(rowKey, entry)}
                   </li>
                 );
               })}

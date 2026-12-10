@@ -552,6 +552,11 @@ export const PL_DICTIONARY: SiteDictionary = {
     justNow: 'Przed chwilą',
     minutesAgo: '{minutes} min temu',
     hoursAgo: '{hours} godz. temu',
+    exportCsvAria: 'Pobierz CSV',
+    exportM3u8Aria: 'Pobierz playlistę M3U8',
+    openInLabel: 'Otwórz w...',
+    openInTrackAria: 'Otwórz {title} w serwisach streamingowych',
+    openOnPlatformAria: 'Otwórz {title} w {platform}',
   },
   shareModal: {
     dialogAria: 'Udostępnij teraz odtwarzane',

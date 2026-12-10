@@ -548,6 +548,11 @@ export const IT_DICTIONARY: SiteDictionary = {
     justNow: 'Proprio ora',
     minutesAgo: '{minutes}m fa',
     hoursAgo: '{hours}h fa',
+    exportCsvAria: 'Scarica CSV',
+    exportM3u8Aria: 'Scarica playlist M3U8',
+    openInLabel: 'Apri in...',
+    openInTrackAria: 'Apri {title} nei servizi di streaming',
+    openOnPlatformAria: 'Apri {title} su {platform}',
   },
   shareModal: {
     dialogAria: 'Condividi brano in riproduzione',

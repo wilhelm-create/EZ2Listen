@@ -553,6 +553,11 @@ export const ES_DICTIONARY: SiteDictionary = {
     justNow: 'Ahora mismo',
     minutesAgo: 'hace {minutes}m',
     hoursAgo: 'hace {hours}h',
+    exportCsvAria: 'Descargar CSV',
+    exportM3u8Aria: 'Descargar lista M3U8',
+    openInLabel: 'Abrir en...',
+    openInTrackAria: 'Abrir {title} en servicios de streaming',
+    openOnPlatformAria: 'Abrir {title} en {platform}',
   },
   shareModal: {
     dialogAria: 'Compartir lo que está sonando',

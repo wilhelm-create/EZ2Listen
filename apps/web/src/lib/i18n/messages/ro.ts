@@ -554,6 +554,11 @@ export const RO_DICTIONARY: SiteDictionary = {
     justNow: 'Chiar acum',
     minutesAgo: 'acum {minutes}m',
     hoursAgo: 'acum {hours}h',
+    exportCsvAria: 'Descarcă CSV',
+    exportM3u8Aria: 'Descarcă playlist M3U8',
+    openInLabel: 'Deschide în...',
+    openInTrackAria: 'Deschide {title} în serviciile de streaming',
+    openOnPlatformAria: 'Deschide {title} pe {platform}',
   },
   shareModal: {
     dialogAria: 'Distribuie ce asculți acum',

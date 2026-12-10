@@ -548,6 +548,11 @@ export const DE_DICTIONARY: SiteDictionary = {
     justNow: 'Gerade eben',
     minutesAgo: 'vor {minutes} Min.',
     hoursAgo: 'vor {hours} Std.',
+    exportCsvAria: 'CSV herunterladen',
+    exportM3u8Aria: 'M3U8-Playlist herunterladen',
+    openInLabel: 'Öffnen in...',
+    openInTrackAria: '{title} in Streaming-Diensten öffnen',
+    openOnPlatformAria: '{title} auf {platform} öffnen',
   },
   shareModal: {
     dialogAria: 'Aktuellen Titel teilen',

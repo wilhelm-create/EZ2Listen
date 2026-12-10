@@ -86,6 +86,12 @@ export {
   exportLikedSongsJson,
   exportLikedSongsTxt,
   exportLikedSongs,
+  buildExternalTrackLinks,
+  exportTracksToCsv,
+  exportTracksToM3u8,
+  type ExternalTrackPlatform,
+  type ExternalTrackLink,
+  type ExportableTrack,
 } from './export-utils';
 export {
   MAX_RECENTLY_PLAYED_ENTRIES,

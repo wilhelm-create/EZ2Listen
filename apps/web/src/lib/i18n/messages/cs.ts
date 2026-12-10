@@ -548,6 +548,11 @@ export const CS_DICTIONARY: SiteDictionary = {
     justNow: 'Právě teď',
     minutesAgo: 'před {minutes} min',
     hoursAgo: 'před {hours} h',
+    exportCsvAria: 'Stáhnout CSV',
+    exportM3u8Aria: 'Stáhnout playlist M3U8',
+    openInLabel: 'Otevřít v...',
+    openInTrackAria: 'Otevřít {title} ve streamovacích službách',
+    openOnPlatformAria: 'Otevřít {title} na {platform}',
   },
   shareModal: {
     dialogAria: 'Sdílet právě hranou skladbu',

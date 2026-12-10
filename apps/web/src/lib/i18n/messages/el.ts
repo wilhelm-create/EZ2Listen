@@ -549,6 +549,11 @@ export const EL_DICTIONARY: SiteDictionary = {
     justNow: 'Μόλις τώρα',
     minutesAgo: 'πριν {minutes}λ',
     hoursAgo: 'πριν {hours}ώ',
+    exportCsvAria: 'Λήψη CSV',
+    exportM3u8Aria: 'Λήψη λίστας M3U8',
+    openInLabel: 'Άνοιγμα σε...',
+    openInTrackAria: 'Άνοιγμα {title} σε υπηρεσίες streaming',
+    openOnPlatformAria: 'Άνοιγμα {title} στο {platform}',
   },
   shareModal: {
     dialogAria: 'Κοινοποίηση τρέχοντος κομματιού',
