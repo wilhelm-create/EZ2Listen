@@ -4,6 +4,7 @@ import {
   clampCrossfadeMs,
   clampStationGainDb,
   removeStationGainMemory,
+  sanitizeStationGainMemoryMap,
   upsertStationGainMemory,
 } from '@ez2listen/core';
 import {
@@ -1022,7 +1023,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
               ? 1500
               : state.crossfadeMs;
           engine.setCrossfadeMs?.(effectiveCrossfadeMs);
-          engine.setStationGainDb?.(state.stationVolumeOffsets[station.id] ?? 0);
+          const nextStationGainDb = state.stationVolumeOffsets[station.id] ?? 0;
           const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
           engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
           engine.setHeadphoneCrossfeed?.(state.headphoneCrossfeed);
@@ -1069,7 +1070,10 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           });
 
           try {
-            await engine.playStation(station);
+            const playPromise = engine.playStation(station);
+            // Apply incoming station's gain after beginStationCrossfade() captures the outgoing gain.
+            engine.setStationGainDb?.(nextStationGainDb);
+            await playPromise;
           } catch {
             const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
             if (isOnline && station.providerId !== 'soundscape') {
@@ -3241,6 +3245,11 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         };
         return {
           ...merged,
+          stationVolumeOffsets: sanitizeStationGainMemoryMap(merged.stationVolumeOffsets),
+          crossfadeMs:
+            typeof merged.crossfadeMs === 'number' && Number.isFinite(merged.crossfadeMs)
+              ? clampCrossfadeMs(merged.crossfadeMs)
+              : 1000,
           wakeAlarm: sanitizeWakeAlarmConfig(merged.wakeAlarm),
           headphoneCrossfeed:
             typeof merged.headphoneCrossfeed === 'boolean' ? merged.headphoneCrossfeed : false,

@@ -100,6 +100,7 @@ ${SOUNDSCAPES_SECTION}
 - Custom stream URLs & M3U/OPML playlist import/export stored locally in the browser, plus live Archive.org Creative Commons (CC0/CC-BY) offline pack discovery.
 - Local-first favorites and liked songs exportable as JSON, CSV, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
 - Recently Played Listening Timeline: Local-first 100-track listening history with search filtering, relative timestamps, one-tap like rescue, replay station, CSV/M3U8 export, and optional Google Drive sync.
+- Per-Station Gain Memory & Smooth Station Crossfade: Per-station loudness trim (-12 dB to +6 dB, 0.5 dB steps) stored in a bounded 200-station local LRU memory map, paired with smooth equal-power station-switch crossfades (0s, 1.5s, 3s, 5s).
 
 ## Windows 11 Native Desktop Studio (EZ2Listen.exe v1.2.0)
 - Winget Package: winget install EchipaDeTocilari.EZ2Listen

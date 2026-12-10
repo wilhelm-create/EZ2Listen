@@ -308,4 +308,76 @@ describe('Per-Station Volume Memory & Smooth Station Crossfade', () => {
       mockCtx.restore();
     }
   });
+
+  it('supports 0s / 1.5s / 3s / 5s crossfade presets and preserves outgoing station gain on switch', async () => {
+    vi.useFakeTimers();
+    const mockCtx = installMockAudioContext();
+
+    try {
+      const store = useWebPlayerStore.getState();
+      for (const presetMs of [0, 1500, 3000, 5000]) {
+        store.setCrossfadeMs(presetMs);
+        expect(useWebPlayerStore.getState().crossfadeMs).toBe(presetMs);
+        expect(getWebAudioEngine().getCrossfadeMs()).toBe(presetMs);
+      }
+
+      const stationA = makeProceduralStation('proc-a', 'brown-noise');
+      const stationB = makeProceduralStation('proc-b', 'pink-noise');
+      useWebPlayerStore.getState().setStationVolumeOffset('proc-a', -6);
+      useWebPlayerStore.getState().setStationVolumeOffset('proc-b', 6);
+      useWebPlayerStore.getState().setCrossfadeMs(3000);
+
+      await useWebPlayerStore.getState().playStation(stationA);
+      expect(getWebAudioEngine().getStationGainDb()).toBe(-6);
+
+      const callsBeforeSwitch = mockCtx.gainNodes.length;
+      await useWebPlayerStore.getState().playStation(stationB);
+      expect(getWebAudioEngine().getStationGainDb()).toBe(6);
+
+      // The outgoing fadeOutGain node created during switch must start at stationA's -6 dB linear gain (~0.5012),
+      // not stationB's +6 dB (~1.995).
+      const fadeOutNodes = mockCtx.gainNodes
+        .slice(callsBeforeSwitch)
+        .filter((n) => n.gain.linearRampToValueAtTime.mock.calls.some((c) => c[0] === 0));
+      expect(fadeOutNodes.length).toBeGreaterThan(0);
+      const fadeOutStartGain = fadeOutNodes[0]!.gain.setValueAtTime.mock.calls[0]?.[0] as number;
+      expect(fadeOutStartGain).toBeCloseTo(10 ** (-6 / 20), 4);
+
+      await vi.advanceTimersByTimeAsync(3100);
+    } finally {
+      mockCtx.restore();
+    }
+  });
+
+  it('sanitizes persisted stationVolumeOffsets and crossfadeMs on rehydration', async () => {
+    const oversizedOffsets: Record<string, unknown> = {};
+    for (let i = 0; i < 205; i += 1) {
+      oversizedOffsets[`station-${i}`] = i === 204 ? 14.3 : -2.2;
+    }
+    oversizedOffsets['bad-nan'] = Number.NaN;
+    oversizedOffsets['bad-str'] = 'loud';
+    oversizedOffsets[''] = 3;
+
+    const storageKey = useWebPlayerStore.persist.getOptions().name ?? 'ez2listen-web-v1';
+    window.localStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        state: {
+          stationVolumeOffsets: oversizedOffsets,
+          crossfadeMs: 9999,
+        },
+        version: 0,
+      }),
+    );
+
+    await useWebPlayerStore.persist.rehydrate();
+
+    const rehydrated = useWebPlayerStore.getState();
+    expect(rehydrated.crossfadeMs).toBe(5000);
+    expect(Object.keys(rehydrated.stationVolumeOffsets).length).toBe(200);
+    expect(rehydrated.stationVolumeOffsets['bad-nan']).toBeUndefined();
+    expect(rehydrated.stationVolumeOffsets['bad-str']).toBeUndefined();
+    expect(rehydrated.stationVolumeOffsets['']).toBeUndefined();
+    expect(rehydrated.stationVolumeOffsets['station-204']).toBe(6);
+  });
 });

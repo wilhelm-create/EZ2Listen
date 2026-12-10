@@ -32,6 +32,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
 - Radio + Ambience Overlay: Layer procedural rain, vinyl crackle, café murmur, 40Hz focus, or generative ambient pads underneath any live radio stream with independent volume control and zero CORS issues.
 - Integrated Focus Pomodoro Audio Timer: Built-in 25/5 Classic, 50/10 Deep Work, 15/3 Sprint, and custom Pomodoro timer with automatic 40Hz Binaural + Soft Rain focus overlay layering, subtle radio ducking, 4-cycle long breaks, and 2.5s offline Web Audio Tibetan singing bowl phase chimes.
 - Recently Played Listening Timeline: Local-first 100-track history drawer with instant search, relative timestamps, one-tap like rescue, replay station, CSV/M3U8 export, and optional Google Drive sync.
+- Per-Station Gain Memory & Smooth Station Crossfade: Local 200-station LRU gain trim (-12 dB to +6 dB in 0.5 dB steps) and configurable equal-power station-switch crossfade (0s, 1.5s, 3s, 5s).
 - Custom Streams & M3U/OPML Playlists: Add direct Icecast/HLS stream URLs, import .m3u/.m3u8/.opml playlists, and export station lists to #EXTM3U.
 - Offline Travel Packs & Archive.org CC Search: Download curated Creative Commons packs (with clear Commercial/Lobby Safe CC0/CC-BY vs Personal Only NC badges) or search Archive.org for thousands of CC0/CC-BY albums.
 - Mobile & Desktop PWA: Installable on iOS, Android, macOS, and Windows with lock-screen MediaSession controls, 10-second smooth Sleep Timer fade-out, and 100% offline procedural audio on flights.

@@ -2553,7 +2553,7 @@ export function WebPlayerShell({
           aria-modal="true"
           aria-label={dict.player.eqTitle}
         >
-          <div className="apple-glass flex h-full w-full max-w-md flex-col overflow-y-auto p-6">
+          <div className="apple-glass flex h-full w-full max-w-md flex-col overflow-y-auto overflow-x-hidden p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:p-6 sm:pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
             <div className="flex items-center justify-between border-b border-slate-900/10 pb-4 dark:border-white/10">
               <div className="flex items-center gap-2.5">
                 <Sliders className="h-5 w-5 text-[#3b6df6] dark:text-sky-400" />
@@ -2568,7 +2568,7 @@ export function WebPlayerShell({
                 type="button"
                 onClick={() => setEqDrawerOpen(false)}
                 aria-label={dict.player.eqCloseAria}
-                className="rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-1.5 text-slate-500 transition hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -2620,7 +2620,7 @@ export function WebPlayerShell({
             {/* Per-Station Volume Trim & Smooth Crossfade */}
             <div className="mt-4 space-y-3 border-t border-slate-900/10 pt-4 dark:border-white/10">
               <div className="rounded-2xl border border-slate-900/10 bg-white/60 p-3 dark:border-white/10 dark:bg-slate-900/50">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="web-station-gain-slider"
                     className="text-xs font-medium text-slate-700 dark:text-slate-200"
@@ -2644,7 +2644,7 @@ export function WebPlayerShell({
                           resetStationVolumeOffset(activeStation.id);
                         }
                       }}
-                      className="min-h-[44px] rounded-xl border border-slate-900/10 bg-white/80 px-3 text-xs font-medium text-slate-700 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-45 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
+                      className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-900/10 bg-white/80 px-3 text-xs font-medium text-slate-700 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-45 dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
                     >
                       {dict.player.stationGainReset}
                     </button>
@@ -2696,7 +2696,7 @@ export function WebPlayerShell({
                           type="button"
                           aria-pressed={selected}
                           onClick={() => setCrossfadeMs(option.ms)}
-                          className={`min-h-[44px] rounded-xl px-3 text-xs font-medium transition ${
+                          className={`min-h-[44px] min-w-[44px] rounded-xl px-3 text-xs font-medium transition ${
                             selected
                               ? 'bg-[#3b6df6] text-white shadow-sm shadow-[#3b6df6]/30'
                               : 'border border-slate-900/10 bg-white/80 text-slate-700 hover:bg-white dark:border-white/10 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800'
