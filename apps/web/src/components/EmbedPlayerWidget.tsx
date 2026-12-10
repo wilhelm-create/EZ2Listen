@@ -154,6 +154,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Naskenujte pro bezplatný poslech ke spánku i na cesty',
     localBadgePrefix: 'Místní',
   },
+  hr: {
+    proBadge: '100 % bez autorskih naknada · Bez ZAMP-a',
+    proPopoverTitle: 'Zašto proceduralne zvučne kulise ne zahtijevaju ZAMP licencu',
+    proPopoverBody:
+      'Svih 8 zvučnih kulisa sintetizira se matematički u stvarnom vremenu izravno u vašem pregledniku putem Web Audio API-ja. Bez zaštićenih snimki, bez prijenosa trećih strana i bez repertoara kolektivnih organizacija (ZAMP, HUZIP, ZAPRAF).',
+    proPopoverClose: 'Zatvori informacije o licenciranju',
+    receptionLabel: 'Kiosk za recepciju i predvorje',
+    qrToggleLabel: 'QR za goste',
+    qrCaption: 'Skenirajte za besplatan zvuk za spavanje i putovanja',
+    localBadgePrefix: 'Lokalno',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;

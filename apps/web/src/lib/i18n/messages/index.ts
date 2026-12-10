@@ -6,6 +6,7 @@ import { EL_DICTIONARY } from './el';
 import { EN_DICTIONARY } from './en';
 import { ES_DICTIONARY } from './es';
 import { FR_DICTIONARY } from './fr';
+import { HR_DICTIONARY } from './hr';
 import { IT_DICTIONARY } from './it';
 import { PL_DICTIONARY } from './pl';
 import { PT_DICTIONARY } from './pt';
@@ -22,6 +23,7 @@ export const DICTIONARIES: Record<Locale, SiteDictionary> = {
   pl: PL_DICTIONARY,
   el: EL_DICTIONARY,
   cs: CS_DICTIONARY,
+  hr: HR_DICTIONARY,
 };
 
 export function getDictionary(locale: Locale = DEFAULT_LOCALE): SiteDictionary {

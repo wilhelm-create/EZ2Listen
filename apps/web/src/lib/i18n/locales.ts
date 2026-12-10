@@ -18,7 +18,7 @@ export const ALL_TARGET_LOCALES = [
 
 export type TargetLocale = (typeof ALL_TARGET_LOCALES)[number];
 
-export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs'] as const;
+export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr'] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
@@ -108,6 +108,13 @@ export const LOCALE_META: Record<Locale, LocaleMeta> = {
     shortLabel: 'CS',
     intlTag: 'cs-CZ',
     ogLocale: 'cs_CZ',
+  },
+  hr: {
+    code: 'hr',
+    nativeName: 'Hrvatski',
+    shortLabel: 'HR',
+    intlTag: 'hr-HR',
+    ogLocale: 'hr_HR',
   },
 };
 
