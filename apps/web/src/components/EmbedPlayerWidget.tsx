@@ -253,6 +253,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Scan for gratis søvn- og rejselyd',
     localBadgePrefix: 'Lokalt',
   },
+  fi: {
+    proBadge: '100 % tekijänoikeusvapaa · Ilman Teosto-/Gramex-maksuja',
+    proPopoverTitle: 'Miksi proseduraaliset äänimaisemat eivät vaadi musiikkilupaa',
+    proPopoverBody:
+      'Kaikki 8 äänimaisemaa syntetisoidaan matemaattisesti reaaliajassa suoraan selaimessasi Web Audio API:n avulla. Ei tekijänoikeudella suojattuja äänitteitä, ei kolmannen osapuolen lähetyksiä eikä Teoston tai Gramexin ohjelmistoa.',
+    proPopoverClose: 'Sulje lisenssitiedot',
+    receptionLabel: 'Vastaanotto- ja aulakioski',
+    qrToggleLabel: 'Vieraiden QR',
+    qrCaption: 'Skannaa ilmaista uni- ja matkaääntä varten',
+    localBadgePrefix: 'Paikallinen',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
