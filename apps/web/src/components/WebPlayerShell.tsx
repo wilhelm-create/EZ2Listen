@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type {
   ArtistDiscoveryMatch,
+  CuratedMixRecipe,
   EqBandGain,
   PassportChallengeSnapshot,
   SoundscapeId,
@@ -32,6 +33,7 @@ import {
   AlarmClock,
   Clock,
   CloudSun,
+  Command,
   Compass,
   Gift,
   Globe,
@@ -40,6 +42,7 @@ import {
   Maximize2,
   Moon,
   Pause,
+  PictureInPicture2,
   Pin,
   Plane,
   Play,
@@ -116,6 +119,21 @@ import { SiteBrandFooter } from './SiteBrandFooter';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { WebCommandPalette } from './WebCommandPalette';
+import {
+  getCommandPaletteCopy,
+  type CommandPaletteQuickAction,
+} from '../lib/command-palette';
+import {
+  openDocumentPipMiniPlayer,
+  type DocumentPipSessionHandle,
+} from '../lib/document-pip';
+import {
+  buildAdaptiveGlassCssVars,
+  computeAdaptiveGlassTint,
+  sampleArtworkDominantColor,
+  type AdaptiveGlassCssVars,
+} from '../lib/adaptive-glass-tint';
 
 export interface WebPlayerShellProps {
   initialStations: Station[];
@@ -684,6 +702,22 @@ export function WebPlayerShell({
   });
   const [visualizerOpen, setVisualizerOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [pipActive, setPipActive] = useState(false);
+  const [pipNotice, setPipNotice] = useState<string | null>(null);
+  const pipSessionRef = useRef<DocumentPipSessionHandle | null>(null);
+  const [isDarkTheme, setIsDarkTheme] = useState<boolean>(() => {
+    if (typeof document === 'undefined') return false;
+    return document.documentElement.classList.contains('dark');
+  });
+  const [adaptiveGlassVars, setAdaptiveGlassVars] = useState<AdaptiveGlassCssVars>(() =>
+    buildAdaptiveGlassCssVars(
+      computeAdaptiveGlassTint({
+        mode: 'light',
+      }),
+    ),
+  );
+  const commandPaletteCopy = useMemo(() => getCommandPaletteCopy(locale), [locale]);
 
   const [pendingDeepLinkMix, setPendingDeepLinkMix] = useState<SoundscapeMixLayer[] | null>(() => {
     const parsed = parseSoundscapeMix(initialMixParam);
@@ -1413,8 +1447,246 @@ export function WebPlayerShell({
     ? activeOfflinePack.tracks[activeOfflineTrackIndex] ?? null
     : null;
 
+  // Sync dark theme class for Adaptive Glass Tint & Document PiP window
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncTheme = (): void => {
+      setIsDarkTheme(document.documentElement.classList.contains('dark'));
+    };
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  // Global Ctrl+K / Cmd+K shortcut for Command Palette
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Adaptive Glass Tint: sample station artwork with CORS-safe accentPrimary/Secondary fallback
+  useEffect(() => {
+    const mode = isDarkTheme ? 'dark' : 'light';
+    const immediateTint = computeAdaptiveGlassTint({
+      accentPrimary: activeStation?.accentPrimary,
+      accentSecondary: activeStation?.accentSecondary,
+      mode,
+    });
+    setAdaptiveGlassVars(buildAdaptiveGlassCssVars(immediateTint));
+
+    const artworkUrl = nowPlaying?.artworkUrl ?? activeStation?.artworkUrl ?? null;
+    if (!artworkUrl) return;
+
+    const controller = new AbortController();
+    void sampleArtworkDominantColor(artworkUrl, {
+      signal: controller.signal,
+      timeoutMs: 2500,
+    }).then((sampledRgb) => {
+      if (controller.signal.aborted || !sampledRgb) return;
+      const artworkTint = computeAdaptiveGlassTint({
+        sampledRgb,
+        accentPrimary: activeStation?.accentPrimary,
+        accentSecondary: activeStation?.accentSecondary,
+        mode,
+      });
+      setAdaptiveGlassVars(buildAdaptiveGlassCssVars(artworkTint));
+    });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    activeStation?.accentPrimary,
+    activeStation?.accentSecondary,
+    activeStation?.artworkUrl,
+    nowPlaying?.artworkUrl,
+    isDarkTheme,
+  ]);
+
+  const buildCurrentPipState = useCallback(() => {
+    const trackLine =
+      nowPlaying && !activeOfflinePackId
+        ? [nowPlaying.artist, nowPlaying.title].filter(Boolean).join(' — ') || null
+        : activeOfflineTrack?.title ?? null;
+
+    return {
+      stationName: activeStationDisplayName ?? activeOfflinePack?.title ?? 'EZ2Listen',
+      stationSubtitle: activeStation?.brandName ?? 'Zero-Ad World Radio',
+      trackLine,
+      artworkUrl:
+        nowPlaying?.artworkUrl ??
+        activeOfflineTrack?.artworkUrl ??
+        activeStation?.artworkUrl ??
+        null,
+      accentPrimary: adaptiveGlassVars['--ez-adaptive-primary'],
+      accentSecondary: adaptiveGlassVars['--ez-adaptive-secondary'],
+      isPlaying,
+      isLiked: isCurrentTrackLiked,
+      canLike: Boolean(activeStation && nowPlaying && !activeOfflinePackId),
+      isDark: isDarkTheme,
+      locale,
+    };
+  }, [
+    activeStation,
+    activeStationDisplayName,
+    activeOfflinePack,
+    activeOfflinePackId,
+    activeOfflineTrack,
+    nowPlaying,
+    adaptiveGlassVars,
+    isPlaying,
+    isCurrentTrackLiked,
+    isDarkTheme,
+    locale,
+  ]);
+
+  const handleToggleDocumentPip = useCallback(async (): Promise<void> => {
+    if (pipSessionRef.current) {
+      pipSessionRef.current.close();
+      pipSessionRef.current = null;
+      setPipActive(false);
+      return;
+    }
+
+    setPipNotice(null);
+    const result = await openDocumentPipMiniPlayer({
+      state: buildCurrentPipState(),
+      callbacks: {
+        onTogglePlayPause: () => {
+          void togglePlayPause();
+        },
+        onTeleport: () => {
+          void teleportStation(isLobbySafeLocked ? undefined : undefined);
+        },
+        onToggleLike: () => {
+          toggleLikeSong();
+        },
+        onReturnToTab: () => {
+          pipSessionRef.current = null;
+          setPipActive(false);
+        },
+        onClose: () => {
+          pipSessionRef.current = null;
+          setPipActive(false);
+        },
+      },
+    });
+
+    if (result.ok) {
+      pipSessionRef.current = result.session;
+      setPipActive(true);
+    } else {
+      setPipActive(false);
+      setPipNotice(result.message);
+    }
+  }, [buildCurrentPipState, togglePlayPause, teleportStation, isLobbySafeLocked, toggleLikeSong]);
+
+  // Keep Document PiP Mini-Player synced with live playback state
+  useEffect(() => {
+    if (!pipSessionRef.current) return;
+    pipSessionRef.current.update(buildCurrentPipState());
+  }, [buildCurrentPipState]);
+
+  // Cleanup Document PiP on unmount
+  useEffect(() => {
+    return () => {
+      pipSessionRef.current?.close();
+      pipSessionRef.current = null;
+    };
+  }, []);
+
+  const handleExecuteCommandPaletteAction = useCallback(
+    (action: CommandPaletteQuickAction): void => {
+      switch (action.type) {
+        case 'sleep':
+          setSleepTimer(action.minutes);
+          break;
+        case 'pomodoro':
+          setPomodoroPanelOpen(true);
+          break;
+        case 'bedside':
+          setBedsideOpen(true);
+          break;
+        case 'teleport':
+          if (!isLobbySafeLocked) {
+            void teleportStation();
+          }
+          break;
+        case 'passport':
+          setPassportModalOpen(true);
+          break;
+        case 'worldmap':
+          setWorldMapOpen(true);
+          break;
+        case 'alarm':
+          setAlarmModalOpen(true);
+          break;
+        case 'pip':
+          void handleToggleDocumentPip();
+          break;
+        case 'flac':
+          setSelectedCategoryId('flac-lossless');
+          setSearchQuery('');
+          break;
+        case 'toggle-overlay':
+          toggleOverlayLayer(action.soundscapeId, 65);
+          break;
+        case 'play-pause':
+          if (action.desired === 'play' && isPlaying) return;
+          if (action.desired === 'pause' && !isPlaying) return;
+          void togglePlayPause();
+          break;
+        case 'like':
+          if (activeStation) {
+            toggleLikeSong();
+          }
+          break;
+      }
+    },
+    [
+      setSleepTimer,
+      isLobbySafeLocked,
+      teleportStation,
+      handleToggleDocumentPip,
+      toggleOverlayLayer,
+      isPlaying,
+      togglePlayPause,
+      activeStation,
+      toggleLikeSong,
+    ],
+  );
+
+  const handleSelectRecipeFromPalette = useCallback(
+    (recipe: CuratedMixRecipe): void => {
+      if (recipe.recommendedStationId && !isLobbySafeLocked) {
+        const matched = stations.find((s) => s.id === recipe.recommendedStationId);
+        if (matched) {
+          void playStation(matched);
+          setOverlayLayers([...recipe.layers]);
+          return;
+        }
+      }
+      void playSoundscapeMix([...recipe.layers], recipe.name);
+    },
+    [isLobbySafeLocked, stations, playStation, setOverlayLayers, playSoundscapeMix],
+  );
+
   return (
-    <div className="ez-pastel-canvas flex min-h-screen flex-col pb-32 text-slate-900 dark:text-slate-100">
+    <div
+      style={adaptiveGlassVars as unknown as React.CSSProperties}
+      className="ez-pastel-canvas ez-adaptive-shell flex min-h-screen flex-col pb-32 text-slate-900 dark:text-slate-100"
+    >
       {/* Minimalist Frosted Apple Top Bar */}
       <header className="sticky top-0 z-30 border-b border-white/70 bg-white/65 backdrop-blur-2xl dark:border-white/10 dark:bg-[#0d1426]/75">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 sm:px-6 sm:py-3">
@@ -1481,6 +1753,42 @@ export function WebPlayerShell({
 
             <LanguageSwitcher pagePath="" />
             <ThemeToggle />
+
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              aria-label={commandPaletteCopy.triggerAria}
+              title={commandPaletteCopy.triggerAria}
+              data-testid="open-command-palette-button"
+              className="apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+            >
+              <Command className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="hidden sm:inline">{commandPaletteCopy.triggerLabel}</span>
+              <kbd className="hidden rounded bg-slate-900/8 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300 md:inline">
+                Ctrl+K
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                void handleToggleDocumentPip();
+              }}
+              aria-label={commandPaletteCopy.pipTriggerAria}
+              title={commandPaletteCopy.pipTriggerAria}
+              aria-pressed={pipActive}
+              data-testid="open-pip-button"
+              className={`apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                pipActive
+                  ? 'border-[#3b6df6]/40 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
+              }`}
+            >
+              <PictureInPicture2 className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="hidden sm:inline">
+                {pipActive ? commandPaletteCopy.pipActiveLabel : commandPaletteCopy.pipTriggerLabel}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -3150,6 +3458,49 @@ export function WebPlayerShell({
           setSleepTimer(
             computeNextSleepExtensionMinutes(sleepEndsAtMs, minutesToAdd, Date.now()),
           );
+        }}
+      />
+
+      {pipNotice ? (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="pip-unsupported-notice"
+          className="fixed bottom-24 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-start gap-2.5 rounded-2xl border border-[#3b6df6]/25 bg-white/95 px-4 py-3 text-xs text-slate-800 shadow-xl backdrop-blur-xl dark:border-sky-400/30 dark:bg-slate-900/95 dark:text-slate-100"
+        >
+          <PictureInPicture2 className="mt-0.5 h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+          <p className="min-w-0 flex-1 leading-relaxed">{pipNotice}</p>
+          <button
+            type="button"
+            onClick={() => setPipNotice(null)}
+            aria-label={commandPaletteCopy.closeAria}
+            className="inline-flex min-h-[32px] min-w-[32px] shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
+
+      <WebCommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        stations={stations}
+        locale={locale}
+        onExecuteCommand={handleExecuteCommandPaletteAction}
+        onSelectStation={(station) => {
+          void playStation(station);
+        }}
+        onSelectSoundscape={(station) => {
+          void playStation(station);
+        }}
+        onSelectRecipe={handleSelectRecipeFromPalette}
+        onSelectCountry={(countryCode) => {
+          setPreferredCountryCode(countryCode);
+          setSelectedCategoryId('local-radio');
+        }}
+        onSelectCategory={(categoryId) => {
+          setSelectedCategoryId(categoryId);
+          setSearchQuery('');
         }}
       />
     </div>

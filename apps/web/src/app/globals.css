@@ -20,6 +20,11 @@
   --ez-brand-gradient: linear-gradient(135deg, #3b6df6 0%, #8b5cf6 52%, #ec4899 100%);
   --ez-glass-border-highlight: rgba(255, 255, 255, 0.88);
   --ez-glass-chromatic-inset: inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(192, 132, 252, 0.16);
+  --ez-adaptive-primary: #3b6df6;
+  --ez-adaptive-secondary: #8b5cf6;
+  --ez-adaptive-tint-soft: rgba(59, 109, 246, 0.085);
+  --ez-adaptive-tint-glow: rgba(139, 92, 246, 0.11);
+  --ez-adaptive-border: rgba(59, 109, 246, 0.24);
 }
 
 html.dark {
@@ -371,4 +376,24 @@ summary,
 
 .ez-safe-mb {
   margin-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Adaptive Glass Tint — subtle station-aware ambient wash (WCAG-clamped, zero green) */
+.ez-adaptive-shell {
+  background-image:
+    radial-gradient(54% 40% at 14% 4%, var(--ez-adaptive-tint-soft, rgba(59, 109, 246, 0.085)), transparent 64%),
+    radial-gradient(48% 36% at 88% 10%, var(--ez-adaptive-tint-glow, rgba(139, 92, 246, 0.11)), transparent 64%);
+  transition: background-color 320ms ease;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .ez-adaptive-shell {
+    background-image: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ez-adaptive-shell {
+    transition: none;
+  }
 }
