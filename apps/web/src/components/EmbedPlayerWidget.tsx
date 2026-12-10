@@ -286,6 +286,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Скенирајте за бесплатан звук за спавање и путовање',
     localBadgePrefix: 'Локално',
   },
+  ja: {
+    proBadge: '100% ロイヤリティフリー · JASRAC 等申請不要',
+    proPopoverTitle: 'プロシージャルサウンドスケープに音楽著作権ライセンスが不要な理由',
+    proPopoverBody:
+      '全 8 種類のサウンドスケープは、Web Audio API を使ってブラウザ内でリアルタイムに数学的合成されています。著作権保護された録音音源や第三者の放送再送信は一切使用せず、JASRAC や NexTone などの著作権管理楽曲も含まれません。',
+    proPopoverClose: 'ライセンス情報を閉じる',
+    receptionLabel: 'フロント＆ロビー用キオスク',
+    qrToggleLabel: '宿泊者用 QR',
+    qrCaption: 'スキャンして無料の睡眠・トラベルオーディオを再生',
+    localBadgePrefix: 'ローカル',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;

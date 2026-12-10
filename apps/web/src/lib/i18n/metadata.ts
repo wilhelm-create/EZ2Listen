@@ -229,6 +229,16 @@ const LOCALIZED_KEYWORDS: Record<Locale, string[]> = {
     'звук за спавање у авионском режиму',
     'радио апликација за Windows 11',
   ],
+  ja: [
+    'EZ2Listen',
+    '広告なし世界ラジオ',
+    'ロスレス FLAC ラジオ',
+    'オフライン睡眠サウンドスケープ',
+    'ブラウンノイズ',
+    'ピンクノイズ',
+    '機内モード睡眠オーディオ',
+    'Windows 11 ラジオアプリ',
+  ],
 };
 
 export function buildLocalizedMetadata(locale: Locale, pagePath: SitePagePath): Metadata {
