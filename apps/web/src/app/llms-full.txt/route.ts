@@ -96,7 +96,8 @@ ${SOUNDSCAPES_SECTION}
 - Smooth 10-second Sleep Timer fade-out for dorms, flights, and hotel rooms.
 - Direct origin audio streaming with zero audio re-streaming and optional 16 KB ICY burst metadata discovery.
 - Independent Radio + Ambience Overlay: blend procedural rain, vinyl crackle, café murmur, 40Hz focus, or generative ambient pads underneath any live radio stream.
-- Integrated Focus Pomodoro Audio Timer: Classic 25/5, Deep Work 50/10, Sprint 15/3, and custom 1–180m focus intervals with automatic 40Hz Binaural + Soft Rain focus layering, break easing, and 2.5s offline Web Audio Tibetan singing bowl chimes.
+- Integrated Focus Pomodoro Audio Timer: Classic 25/5, Deep Work 50/10, Sprint 15/3, and custom 1–180m focus intervals with automatic 40Hz Binaural + Soft Rain focus overlay layering, break easing, and 2.5s offline Web Audio Tibetan singing bowl chimes.
+- Bedside OLED Night Clock Mode: True-black (#000000) OLED-friendly nightstand clock with selectable ultra-dim Warm Amber (#f59e0b), Deep Red (#ef4444), and Dim White (#cbd5e1) typography, 25%–100% brightness dimmer, 24h/12h digital clock toggle, gentle 60s anti-burn-in pixel drift (disabled under prefers-reduced-motion), Screen Wake Lock API support, live sleep countdown & wake alarm badges, station/soundscape/overlay status, and single-tap +15m sleep, Play/Pause, Theme, and Exit controls.
 - Custom stream URLs & M3U/OPML playlist import/export stored locally in the browser, plus live Archive.org Creative Commons (CC0/CC-BY) offline pack discovery.
 - Local-first favorites and liked songs exportable as CSV, M3U8, JSON, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
 - Recently Played Listening Timeline: Local-first 100-track listening history with search filtering, relative timestamps, one-tap like rescue, replay station, CSV/M3U8 export, and optional Google Drive sync.
@@ -120,6 +121,7 @@ ${SOUNDSCAPES_SECTION}
 - Locked Commercial Lobby-Safe Mode: ${SITE_BASE_URL}/?preset=lobby-safe and ${SITE_BASE_URL}/embed?preset=lobby-safe
 - Pre-Flight PWA Install Trigger: ${SITE_BASE_URL}/?install=1
 - Pomodoro Focus Radio Deep-Link: ${SITE_BASE_URL}/?pomodoro=25-5&overlay=binaural-40hz:60,soft-rain:40 (also supports 50-10, 15-3, and custom focus-break durations)
+- Bedside OLED Night Clock Mode Deep-Link: ${SITE_BASE_URL}/?bedside=1
 - Programmatic Guides: /lobby-music-no-fees, /obs-stream-radio, /airplane-mode-sleep-sounds, /pomodoro-focus-radio, /focus-pomodoro-radio, /radio/[country], /genre/[slug], /soundscapes/[slug]
 
 ## Hospitality & Guest Guidebook Embed (/embed)

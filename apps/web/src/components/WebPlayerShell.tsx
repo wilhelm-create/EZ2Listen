@@ -101,7 +101,10 @@ import { PassportBadgeShield } from './PassportBadgeShield';
 import { WorldLocalRadioSection } from './WorldLocalRadioSection';
 import { PomodoroTimerModal } from './PomodoroTimerModal';
 import { AlarmModal, AlarmRingingBanner } from './AlarmModal';
-import { BedsideModeOverlay } from './BedsideModeOverlay';
+import {
+  BedsideClockOverlay,
+  computeNextSleepExtensionMinutes,
+} from './BedsideClockOverlay';
 import { CircadianScheduleModal } from './CircadianScheduleModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { BrandLogo } from './BrandLogo';
@@ -1513,7 +1516,7 @@ export function WebPlayerShell({
               aria-label={dict.bedside.triggerAria}
               title={dict.bedside.triggerAria}
               data-testid="open-bedside-button"
-              className="apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+              className="apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
             >
               <Moon className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
               <span className="hidden sm:inline">{dict.bedside.triggerLabel}</span>
@@ -2983,7 +2986,7 @@ export function WebPlayerShell({
         onToggleMute={toggleMute}
       />
 
-      <BedsideModeOverlay
+      <BedsideClockOverlay
         open={bedsideOpen}
         onClose={() => setBedsideOpen(false)}
         activeStation={activeStation}
@@ -2996,6 +2999,8 @@ export function WebPlayerShell({
               : activeOfflinePack?.subtitle ?? null
             : null
         }
+        activeMixName={activeMixName}
+        overlayLayers={overlayLayers}
         isPlaying={isPlaying}
         sleepEndsAtMs={sleepEndsAtMs}
         wakeAlarm={wakeAlarm}
@@ -3004,11 +3009,9 @@ export function WebPlayerShell({
           void togglePlayPause();
         }}
         onAddSleepMinutes={(minutesToAdd) => {
-          const currentNow = Date.now();
-          const remainingMs =
-            sleepEndsAtMs && sleepEndsAtMs > currentNow ? sleepEndsAtMs - currentNow : 0;
-          const nextMinutes = (remainingMs + minutesToAdd * 60_000) / 60_000;
-          setSleepTimer(nextMinutes);
+          setSleepTimer(
+            computeNextSleepExtensionMinutes(sleepEndsAtMs, minutesToAdd, Date.now()),
+          );
         }}
       />
     </div>
