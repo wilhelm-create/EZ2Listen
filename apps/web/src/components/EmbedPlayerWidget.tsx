@@ -121,6 +121,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Digitalize para áudio gratuito de sono e viagem',
     localBadgePrefix: 'Local',
   },
+  pl: {
+    proBadge: '100% bez tantiem · Zwolnione z opłat OZZ',
+    proPopoverTitle: 'Dlaczego proceduralne pejzaże dźwiękowe nie wymagają licencji',
+    proPopoverBody:
+      'Każdy z 8 pejzaży dźwiękowych jest syntetyzowany matematycznie w czasie rzeczywistym w przeglądarce przez Web Audio API. Zero nagrań chronionych prawem autorskim, zero transmisji podmiotów trzecich i zero repertuaru ZAiKS / STOART / ZPAV.',
+    proPopoverClose: 'Zamknij informacje o licencji',
+    receptionLabel: 'Kiosk recepcyjny i lobby',
+    qrToggleLabel: 'QR dla gości',
+    qrCaption: 'Zeskanuj, aby włączyć darmowe audio do snu i podróży',
+    localBadgePrefix: 'Lokalne',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
