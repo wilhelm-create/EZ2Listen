@@ -69,6 +69,16 @@ const LOCALIZED_KEYWORDS: Record<Locale, string[]> = {
     'audio offline modalità aereo',
     'app radio Windows 11',
   ],
+  pt: [
+    'EZ2Listen',
+    'rádio mundial sem anúncios',
+    'rádio FLAC sem perdas',
+    'paisagens sonoras offline para dormir',
+    'ruído castanho',
+    'ruído rosa',
+    'áudio offline modo de avião',
+    'aplicação rádio Windows 11',
+  ],
 };
 
 export function buildLocalizedMetadata(locale: Locale, pagePath: SitePagePath): Metadata {
