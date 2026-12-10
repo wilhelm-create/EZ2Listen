@@ -242,6 +242,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Skanna för gratis sömn- och reseljud',
     localBadgePrefix: 'Lokalt',
   },
+  da: {
+    proBadge: '100 % royaltyfri · Uden KODA/Gramex',
+    proPopoverTitle: 'Hvorfor procedurelle lydlandskaber ikke kræver musiklicens',
+    proPopoverBody:
+      'Alle 8 lydlandskaber syntetiseres matematisk i realtid direkte i din browser via Web Audio API. Ingen ophavsretligt beskyttede optagelser, ingen tredjepartsudsendelser og intet repertoire fra KODA eller Gramex.',
+    proPopoverClose: 'Luk licensinfo',
+    receptionLabel: 'Receptions- & lobbykiosk',
+    qrToggleLabel: 'Gæste-QR',
+    qrCaption: 'Scan for gratis søvn- og rejselyd',
+    localBadgePrefix: 'Lokalt',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
