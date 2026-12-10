@@ -363,6 +363,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'বিনামূল্যে ঘুম ও ভ্রমণের অডিওর জন্য স্ক্যান করুন',
     localBadgePrefix: 'স্থানীয়',
   },
+  ar: {
+    proBadge: '100% خالٍ من حقوق الملكية · معفى من رسوم PRO',
+    proPopoverTitle: 'لماذا لا تحتاج المشاهد الصوتية الإجرائية إلى ترخيص PRO',
+    proPopoverBody:
+      'يتم تركيب جميع المشاهد الصوتية الثمانية رياضياً في الوقت الفعلي داخل متصفحك عبر Web Audio API. لا توجد تسجيلات محمية بحقوق النشر، ولا بثوث لأطراف ثالثة، ولا أي مصنفات خاضعة لهيئات الإدارة الجماعية أو حقوق الأداء العلني (PRO).',
+    proPopoverClose: 'إغلاق معلومات الترخيص',
+    receptionLabel: 'كشك الاستقبال والردهة',
+    qrToggleLabel: 'QR للضيوف',
+    qrCaption: 'امسح الرمز لصوت مجاني للنوم والسفر',
+    localBadgePrefix: 'محلي',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
