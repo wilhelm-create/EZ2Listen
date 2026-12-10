@@ -88,6 +88,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Scannen für kostenloses Schlaf- & Reise-Audio',
     localBadgePrefix: 'Lokal',
   },
+  fr: {
+    proBadge: '100 % libre de droits · Sans SACEM',
+    proPopoverTitle: 'Pourquoi les paysages sonores procéduraux sont sans redevance',
+    proPopoverBody:
+      'Les 8 paysages sonores sont synthétisés mathématiquement en temps réel dans votre navigateur via la Web Audio API. Aucun enregistrement protégé ni diffusion tierce.',
+    proPopoverClose: 'Fermer les infos de licence',
+    receptionLabel: 'Borne Réception & Hall',
+    qrToggleLabel: 'QR Voyageurs',
+    qrCaption: 'Scannez pour l’audio gratuit sommeil et voyage',
+    localBadgePrefix: 'Local',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;

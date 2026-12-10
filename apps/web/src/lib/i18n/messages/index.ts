@@ -3,6 +3,7 @@ import type { SiteDictionary } from '../types';
 import { DE_DICTIONARY } from './de';
 import { EN_DICTIONARY } from './en';
 import { ES_DICTIONARY } from './es';
+import { FR_DICTIONARY } from './fr';
 import { RO_DICTIONARY } from './ro';
 
 export const DICTIONARIES: Record<Locale, SiteDictionary> = {
@@ -10,6 +11,7 @@ export const DICTIONARIES: Record<Locale, SiteDictionary> = {
   ro: RO_DICTIONARY,
   es: ES_DICTIONARY,
   de: DE_DICTIONARY,
+  fr: FR_DICTIONARY,
 };
 
 export function getDictionary(locale: Locale = DEFAULT_LOCALE): SiteDictionary {
