@@ -3,9 +3,15 @@ import { createJSONStorage, persist, type StateStorage } from 'zustand/middlewar
 import {
   clampCrossfadeMs,
   clampStationGainDb,
+  isCrossfeedPreset,
+  isWarmthMode,
   removeStationGainMemory,
+  resolveCrossfeedPreset,
+  resolveWarmthMode,
   sanitizeStationGainMemoryMap,
   upsertStationGainMemory,
+  type CrossfeedPreset,
+  type WarmthMode,
 } from '@ez2listen/core';
 import {
   BUILTIN_EQ_PRESETS,
@@ -283,7 +289,9 @@ export interface WebPlayerState {
   activeEqPresetId: string;
   eqBands: EqBandGain[];
   headphoneCrossfeed: boolean;
+  crossfeedPreset: CrossfeedPreset;
   tubeWarmth: boolean;
+  warmthMode: WarmthMode;
   sleepTimerMinutes: number | null;
   sleepTimerEndsAt: number | null;
   sleepEndsAtMs: number | null;
@@ -359,7 +367,9 @@ export interface WebPlayerState {
   setEqPreset: (id: string) => void;
   setEqBandGain: (freq: EqBandGain['frequencyHz'], gainDb: number) => void;
   setHeadphoneCrossfeed: (enabled: boolean) => void;
+  setCrossfeedPreset: (preset: CrossfeedPreset) => void;
   setTubeWarmth: (enabled: boolean) => void;
+  setWarmthMode: (mode: WarmthMode) => void;
   setSleepTimer: (minutes: number | null) => void;
   playPreviewTrack: (song: LikedSong | NowPlayingTrack) => Promise<void>;
   stopPreviewTrack: () => void;
@@ -903,7 +913,9 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         activeEqPresetId: 'flat',
         eqBands: getDefaultFlatBands(),
         headphoneCrossfeed: false,
+        crossfeedPreset: 'off',
         tubeWarmth: false,
+        warmthMode: 'off',
         sleepTimerMinutes: null,
         sleepTimerEndsAt: null,
         sleepEndsAtMs: null,
@@ -1026,8 +1038,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           const nextStationGainDb = state.stationVolumeOffsets[station.id] ?? 0;
           const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
           engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
-          engine.setHeadphoneCrossfeed?.(state.headphoneCrossfeed);
-          engine.setTubeWarmth?.(state.tubeWarmth);
+          engine.setCrossfeedPreset?.(state.crossfeedPreset);
+          engine.setWarmthMode?.(state.warmthMode);
 
           let circadianOverridePatch: Partial<
             Pick<WebPlayerState, 'circadianPausedSlotId' | 'circadianLastAppliedSlotId'>
@@ -1406,22 +1418,42 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           });
         },
 
-        setHeadphoneCrossfeed: (enabled: boolean): void => {
-          const next = Boolean(enabled);
-          getWebAudioEngine().setHeadphoneCrossfeed?.(next);
+        setCrossfeedPreset: (preset: CrossfeedPreset): void => {
+          const safePreset: CrossfeedPreset = isCrossfeedPreset(preset) ? preset : 'off';
+          const engine = getWebAudioEngine();
+          if (typeof engine.setCrossfeedPreset === 'function') {
+            engine.setCrossfeedPreset(safePreset);
+          } else {
+            engine.setHeadphoneCrossfeed?.(safePreset !== 'off');
+          }
           set({
-            headphoneCrossfeed: next,
+            crossfeedPreset: safePreset,
+            headphoneCrossfeed: safePreset !== 'off',
+            profileUpdatedAtIso: new Date().toISOString(),
+          });
+        },
+
+        setHeadphoneCrossfeed: (enabled: boolean): void => {
+          get().setCrossfeedPreset(Boolean(enabled) ? 'natural' : 'off');
+        },
+
+        setWarmthMode: (mode: WarmthMode): void => {
+          const safeMode: WarmthMode = isWarmthMode(mode) ? mode : 'off';
+          const engine = getWebAudioEngine();
+          if (typeof engine.setWarmthMode === 'function') {
+            engine.setWarmthMode(safeMode);
+          } else {
+            engine.setTubeWarmth?.(safeMode !== 'off');
+          }
+          set({
+            warmthMode: safeMode,
+            tubeWarmth: safeMode !== 'off',
             profileUpdatedAtIso: new Date().toISOString(),
           });
         },
 
         setTubeWarmth: (enabled: boolean): void => {
-          const next = Boolean(enabled);
-          getWebAudioEngine().setTubeWarmth?.(next);
-          set({
-            tubeWarmth: next,
-            profileUpdatedAtIso: new Date().toISOString(),
-          });
+          get().setWarmthMode(Boolean(enabled) ? 'tube-warmth' : 'off');
         },
 
         setSleepTimer: (minutes: number | null): void => {
@@ -1699,8 +1731,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           engine.setMuted(state.muted);
           const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
           engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
-          engine.setHeadphoneCrossfeed?.(state.headphoneCrossfeed);
-          engine.setTubeWarmth?.(state.tubeWarmth);
+          engine.setCrossfeedPreset?.(state.crossfeedPreset);
+          engine.setWarmthMode?.(state.warmthMode);
 
           set((prev) => {
             const manualPausedSlot =
@@ -1943,8 +1975,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           engine.setStationGainDb?.(state.stationVolumeOffsets['soundscape:mix'] ?? 0);
           const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
           engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
-          engine.setHeadphoneCrossfeed?.(state.headphoneCrossfeed);
-          engine.setTubeWarmth?.(state.tubeWarmth);
+          engine.setCrossfeedPreset?.(state.crossfeedPreset);
+          engine.setWarmthMode?.(state.warmthMode);
 
           const mixStation = buildSoundscapeMixStation(normalized, name);
           const manualPausedSlot =
@@ -2502,8 +2534,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
 
           const preset = BUILTIN_EQ_PRESETS.find((p) => p.id === state.activeEqPresetId);
           engine.setEqBands(state.eqBands, preset?.preampDb ?? 0);
-          engine.setHeadphoneCrossfeed?.(state.headphoneCrossfeed);
-          engine.setTubeWarmth?.(state.tubeWarmth);
+          engine.setCrossfeedPreset?.(state.crossfeedPreset);
+          engine.setWarmthMode?.(state.warmthMode);
           engine.setStationGainDb?.(state.stationVolumeOffsets[stationToStart.id] ?? 0);
           engine.setMuted(false);
 
@@ -3216,7 +3248,9 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         activeEqPresetId: state.activeEqPresetId,
         eqBands: state.eqBands,
         headphoneCrossfeed: state.headphoneCrossfeed,
+        crossfeedPreset: state.crossfeedPreset,
         tubeWarmth: state.tubeWarmth,
+        warmthMode: state.warmthMode,
         blockedAdsCount: state.blockedAdsCount,
         preferredCountryCode: state.preferredCountryCode,
         offlineShuffle: state.offlineShuffle,
@@ -3239,10 +3273,19 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         teleportTunerSoundEnabled: state.teleportTunerSoundEnabled,
       }),
       merge: (persistedState, currentState) => {
+        const persistedRaw = persistedState as Partial<WebPlayerState> | undefined;
         const merged = {
           ...currentState,
-          ...(persistedState as Partial<WebPlayerState>),
+          ...persistedRaw,
         };
+        const resolvedCrossfeedPreset = resolveCrossfeedPreset(
+          persistedRaw?.crossfeedPreset,
+          persistedRaw?.headphoneCrossfeed,
+        );
+        const resolvedWarmthMode = resolveWarmthMode(
+          persistedRaw?.warmthMode,
+          persistedRaw?.tubeWarmth,
+        );
         return {
           ...merged,
           stationVolumeOffsets: sanitizeStationGainMemoryMap(merged.stationVolumeOffsets),
@@ -3251,9 +3294,10 @@ export const useWebPlayerStore = create<WebPlayerState>()(
               ? clampCrossfadeMs(merged.crossfadeMs)
               : 1000,
           wakeAlarm: sanitizeWakeAlarmConfig(merged.wakeAlarm),
-          headphoneCrossfeed:
-            typeof merged.headphoneCrossfeed === 'boolean' ? merged.headphoneCrossfeed : false,
-          tubeWarmth: typeof merged.tubeWarmth === 'boolean' ? merged.tubeWarmth : false,
+          crossfeedPreset: resolvedCrossfeedPreset,
+          headphoneCrossfeed: resolvedCrossfeedPreset !== 'off',
+          warmthMode: resolvedWarmthMode,
+          tubeWarmth: resolvedWarmthMode !== 'off',
           circadianEnabled:
             typeof merged.circadianEnabled === 'boolean' ? merged.circadianEnabled : false,
           circadianSlots: sanitizeCircadianSlots(merged.circadianSlots),
@@ -3272,6 +3316,12 @@ export const useWebPlayerStore = create<WebPlayerState>()(
               : true,
           teleportHistoryIds: [],
         };
+      },
+      onRehydrateStorage: () => (rehydratedState) => {
+        if (!rehydratedState) return;
+        const engine = getWebAudioEngine();
+        engine.setCrossfeedPreset?.(rehydratedState.crossfeedPreset);
+        engine.setWarmthMode?.(rehydratedState.warmthMode);
       },
     },
   ),

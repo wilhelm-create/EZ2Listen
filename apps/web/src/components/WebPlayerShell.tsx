@@ -30,9 +30,7 @@ import {
   Clock,
   CloudSun,
   Compass,
-  Flame,
   Gift,
-  Headphones,
   Heart,
   Layers,
   Maximize2,
@@ -88,6 +86,7 @@ import {
 import { sanitizeStayName } from '../lib/stay-params';
 import { StationBrowser } from './StationBrowser';
 import { StationFeedbackBar } from './StationFeedbackBar';
+import { AudiophileDspControls } from './AudiophileDspControls';
 import { LikedSongsDrawer } from './LikedSongsDrawer';
 import { RecentlyPlayedDrawer } from './RecentlyPlayedDrawer';
 import { TravelPacksDrawer } from './TravelPacksDrawer';
@@ -311,8 +310,8 @@ export function WebPlayerShell({
     crossfadeMs,
     activeEqPresetId,
     eqBands,
-    headphoneCrossfeed,
-    tubeWarmth,
+    crossfeedPreset,
+    warmthMode,
     sleepTimerMinutes,
     sleepEndsAtMs,
     previewingKey,
@@ -365,8 +364,8 @@ export function WebPlayerShell({
     setPreferredCountryCode,
     setEqPreset,
     setEqBandGain,
-    setHeadphoneCrossfeed,
-    setTubeWarmth,
+    setCrossfeedPreset,
+    setWarmthMode,
     setSleepTimer,
     playPreviewTrack,
     stopPreviewTrack,
@@ -454,8 +453,8 @@ export function WebPlayerShell({
       crossfadeMs: s.crossfadeMs,
       activeEqPresetId: s.activeEqPresetId,
       eqBands: s.eqBands,
-      headphoneCrossfeed: s.headphoneCrossfeed,
-      tubeWarmth: s.tubeWarmth,
+      crossfeedPreset: s.crossfeedPreset,
+      warmthMode: s.warmthMode,
       sleepTimerMinutes: s.sleepTimerMinutes,
       sleepEndsAtMs: s.sleepEndsAtMs,
       previewingKey: s.previewingKey,
@@ -508,8 +507,8 @@ export function WebPlayerShell({
       setPreferredCountryCode: s.setPreferredCountryCode,
       setEqPreset: s.setEqPreset,
       setEqBandGain: s.setEqBandGain,
-      setHeadphoneCrossfeed: s.setHeadphoneCrossfeed,
-      setTubeWarmth: s.setTubeWarmth,
+      setCrossfeedPreset: s.setCrossfeedPreset,
+      setWarmthMode: s.setWarmthMode,
       setSleepTimer: s.setSleepTimer,
       playPreviewTrack: s.playPreviewTrack,
       stopPreviewTrack: s.stopPreviewTrack,
@@ -2548,12 +2547,12 @@ export function WebPlayerShell({
       {/* 10-Band EQ Drawer — Luminous Frosted Apple Glass */}
       {eqDrawerOpen ? (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/20 backdrop-blur-sm dark:bg-slate-950/60"
+          className="fixed inset-0 z-50 flex items-end justify-end bg-slate-900/20 backdrop-blur-sm sm:items-stretch dark:bg-slate-950/60"
           role="dialog"
           aria-modal="true"
           aria-label={dict.player.eqTitle}
         >
-          <div className="apple-glass flex h-full w-full max-w-md flex-col overflow-y-auto overflow-x-hidden p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:p-6 sm:pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
+          <div className="apple-glass flex max-h-[92dvh] w-full max-w-md flex-col overflow-y-auto overflow-x-hidden rounded-t-2xl p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:h-full sm:max-h-none sm:rounded-none sm:p-6 sm:pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
             <div className="flex items-center justify-between border-b border-slate-900/10 pb-4 dark:border-white/10">
               <div className="flex items-center gap-2.5">
                 <Sliders className="h-5 w-5 text-[#3b6df6] dark:text-sky-400" />
@@ -2710,78 +2709,15 @@ export function WebPlayerShell({
                 </div>
               </div>
 
-              {/* Audiophile Headphone Crossfeed & Tube Warmth */}
-              <div className="rounded-2xl border border-slate-900/10 bg-white/60 p-3 dark:border-white/10 dark:bg-slate-900/50">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <Headphones className="mt-0.5 h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-slate-800 dark:text-slate-100">
-                        {dict.player.headphoneCrossfeedLabel}
-                      </p>
-                      <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                        {dict.player.headphoneCrossfeedDesc}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label={dict.player.headphoneCrossfeedLabel}
-                    aria-checked={headphoneCrossfeed}
-                    onClick={() => setHeadphoneCrossfeed(!headphoneCrossfeed)}
-                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-end"
-                  >
-                    <span
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
-                        headphoneCrossfeed ? 'bg-[#3b6df6]' : 'bg-slate-300 dark:bg-slate-700'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition ${
-                          headphoneCrossfeed ? 'translate-x-5' : 'translate-x-0.5'
-                        }`}
-                      />
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-slate-900/10 bg-white/60 p-3 dark:border-white/10 dark:bg-slate-900/50">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <Flame className="mt-0.5 h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-slate-800 dark:text-slate-100">
-                        {dict.player.tubeWarmthLabel}
-                      </p>
-                      <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                        {dict.player.tubeWarmthDesc}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label={dict.player.tubeWarmthLabel}
-                    aria-checked={tubeWarmth}
-                    onClick={() => setTubeWarmth(!tubeWarmth)}
-                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-end"
-                  >
-                    <span
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
-                        tubeWarmth ? 'bg-[#3b6df6]' : 'bg-slate-300 dark:bg-slate-700'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition ${
-                          tubeWarmth ? 'translate-x-5' : 'translate-x-0.5'
-                        }`}
-                      />
-                    </span>
-                  </button>
-                </div>
-              </div>
+              {/* Audiophile Headphone Crossfeed & Analog Warmth DSP */}
+              <AudiophileDspControls
+                locale={locale}
+                dspActive={dspActive}
+                crossfeedPreset={crossfeedPreset}
+                warmthMode={warmthMode}
+                onSelectCrossfeedPreset={setCrossfeedPreset}
+                onSelectWarmthMode={setWarmthMode}
+              />
             </div>
           </div>
         </div>
