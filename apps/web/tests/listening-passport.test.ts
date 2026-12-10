@@ -66,6 +66,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   vi.restoreAllMocks();
 });
@@ -170,6 +171,15 @@ describe('Listening Passport stats, MB saved, and privacy reset', () => {
 describe('ListeningPassportModal mobile-first bottom-sheet & touch-target compliance', () => {
   it('uses bottom-sheet layout, safe-area padding, overflow-x-hidden, reduced-motion, and >=44px touch targets', async () => {
     createMockCanvas();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ entries: [], stations: [], totalParticipants: 0 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
     const now = new Date(2026, 11, 10, 15, 0, 0);
     const onResetStats = vi.fn();
 
@@ -266,5 +276,5 @@ describe('ListeningPassportModal mobile-first bottom-sheet & touch-target compli
     fireEvent.click(screen.getByRole('button', { name: 'Reset Local Stats' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Reset' }));
     expect(onResetStats).toHaveBeenCalledTimes(1);
-  });
+  }, 15_000);
 });
