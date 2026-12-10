@@ -5,6 +5,7 @@ import {
   formatPomodoroParam,
   parseMixRecipeParams,
   parsePomodoroParam,
+  parseWorldMapDeepLink,
   serializeSoundscapeMix,
 } from '@ez2listen/core';
 import { AeoKnowledgeSection, getAeoFaqItems } from '../../components/AeoKnowledgeSection';
@@ -33,6 +34,9 @@ interface LocalizedHomePageProps {
     soundscape?: string;
     pomodoro?: string;
     bedside?: string;
+    worldmap?: string;
+    worldMap?: string;
+    hub?: string;
   }>;
 }
 
@@ -72,6 +76,10 @@ export default async function LocalizedHomePage({
   const parsedPomodoro = parsePomodoroParam(resolvedSearchParams.pomodoro);
   const initialPomodoroParam = parsedPomodoro ? formatPomodoroParam(parsedPomodoro) : null;
   const initialBedsideOpen = parseBedsideFlag(resolvedSearchParams.bedside);
+  const parsedWorldMap = parseWorldMapDeepLink(
+    resolvedSearchParams.worldMap ?? resolvedSearchParams.worldmap,
+    resolvedSearchParams.hub,
+  );
   const recipeParams = parseMixRecipeParams({
     mix: resolvedSearchParams.mix,
     station: resolvedSearchParams.station,
@@ -113,6 +121,8 @@ export default async function LocalizedHomePage({
         initialSoundscapeParam={initialSoundscapeParam}
         initialPomodoroParam={initialPomodoroParam}
         initialBedsideOpen={initialBedsideOpen}
+        initialWorldMapOpen={parsedWorldMap.open}
+        initialWorldMapHubId={parsedWorldMap.hubId}
         beforeFooter={<AeoKnowledgeSection locale={rawLocale} variant="home" />}
       />
     </>

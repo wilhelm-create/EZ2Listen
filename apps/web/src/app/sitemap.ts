@@ -31,6 +31,7 @@ const STATIC_SEO_ROUTES: readonly {
   { path: '/airplane-mode-sleep-sounds', changeFrequency: 'weekly', priority: 0.85 },
   { path: '/pomodoro-focus-radio', changeFrequency: 'weekly', priority: 0.85 },
   { path: '/focus-pomodoro-radio', changeFrequency: 'weekly', priority: 0.85 },
+  { path: '/world-radio-map', changeFrequency: 'weekly', priority: 0.85 },
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {

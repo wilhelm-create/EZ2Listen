@@ -487,3 +487,125 @@ export function buildFocusPomodoroJsonLd(): Record<string, unknown> {
     ],
   };
 }
+
+export const WORLD_RADIO_MAP_CANONICAL_URL = `${SITE_BASE_URL}/world-radio-map`;
+
+export const WORLD_RADIO_MAP_HOW_TO_STEPS: readonly {
+  name: string;
+  text: string;
+  url: string;
+}[] = [
+  {
+    name: 'Open the Interactive Day/Night World Radio Map',
+    text: 'Tap the World Radio Map button in the EZ2Listen header or visit ez2listen.com/?worldmap=1 to launch the live solar terminator map with zero external map tiles.',
+    url: `${WORLD_RADIO_MAP_CANONICAL_URL}#hubs`,
+  },
+  {
+    name: 'Explore Daylight, Twilight & Nighttime Radio Hubs',
+    text: 'Inspect the live solar terminator shadow, filter 22 global radio hubs by region (Americas, Europe, Africa & Mid-East, Asia-Pacific), and scrub the UTC solar curve to preview Day, Twilight, and Night phases.',
+    url: `${WORLD_RADIO_MAP_CANONICAL_URL}#how-it-works`,
+  },
+  {
+    name: 'Tune Into Local Time Stations in One Tap',
+    text: 'Click any city pin—such as Tokyo, Paris, Seattle, Berlin, London, or Bucharest—to see its exact HH:MM local time and start playing curated zero-ad or lossless FLAC streams immediately.',
+    url: `${WORLD_RADIO_MAP_CANONICAL_URL}#hubs`,
+  },
+  {
+    name: 'Filter Any Country in the Full Directory',
+    text: 'Use the Filter Country in Directory action to browse all local cultural, public, and independent stations from that hub’s country with zero commercials.',
+    url: `${WORLD_RADIO_MAP_CANONICAL_URL}#faq`,
+  },
+];
+
+export const WORLD_RADIO_MAP_FAQ_ITEMS: readonly AeoFaqItem[] = [
+  {
+    question: 'How does the Interactive Day/Night World Radio Map calculate sunlight?',
+    answer:
+      'EZ2Listen computes solar declination, equation of time, subsolar coordinates, and the Earth day/night terminator curve locally using pure solar astronomy math in TypeScript—with zero external map tiles, zero tracking requests, and zero third-party map APIs.',
+  },
+  {
+    question: 'Does the World Radio Map show live local time for every city hub?',
+    answer:
+      'Yes. Each of the 22 global hubs displays its real-time HH:MM local clock using IANA time zones alongside its live solar state (Day, Twilight, or Night) and solar elevation angle.',
+  },
+  {
+    question: 'Can I deep-link directly to a specific city hub on the World Radio Map?',
+    answer:
+      'Yes. Open https://ez2listen.com/?worldmap=1 to launch the map directly, or pass any hub slug such as https://ez2listen.com/?worldmap=tokyo, ?worldmap=paris, ?worldmap=seattle, or ?worldmap=bucharest to pre-select that city.',
+  },
+  {
+    question: 'Is the World Radio Map safe for commercial lobbies and privacy-conscious listeners?',
+    answer:
+      'Yes. Because the SVG globe and solar terminator are rendered 100% locally in your browser without third-party map tiles, no listener IP is sent to map providers. When Lobby-Safe Mode (?preset=lobby-safe) is active, hub playback automatically restricts itself to royalty-free procedural soundscapes.',
+  },
+];
+
+export function buildWorldRadioMapJsonLd(): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebApplication',
+        '@id': `${WORLD_RADIO_MAP_CANONICAL_URL}#webapp`,
+        name: 'EZ2Listen Interactive Day/Night World Radio Map',
+        url: WORLD_RADIO_MAP_CANONICAL_URL,
+        applicationCategory: 'MultimediaApplication',
+        operatingSystem: 'Web, iOS, Android, macOS, Windows 11',
+        isAccessibleForFree: true,
+        inLanguage: 'en',
+        description:
+          'Interactive Day/Night World Radio Map with live solar terminator math, real-time local city clocks, and one-tap zero-ad & lossless FLAC global radio hubs—zero external map tiles.',
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+      },
+      {
+        '@type': 'HowTo',
+        '@id': `${WORLD_RADIO_MAP_CANONICAL_URL}#howto`,
+        name: 'How to Explore Global Radio by Local Time and Daylight',
+        description:
+          'Use the EZ2Listen Interactive Day/Night World Radio Map to discover live zero-ad radio stations across sunlit and nighttime cities worldwide.',
+        totalTime: 'PT2M',
+        step: WORLD_RADIO_MAP_HOW_TO_STEPS.map((item, idx) => ({
+          '@type': 'HowToStep',
+          position: idx + 1,
+          name: item.name,
+          text: item.text,
+          url: item.url,
+        })),
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${WORLD_RADIO_MAP_CANONICAL_URL}#faq`,
+        mainEntity: WORLD_RADIO_MAP_FAQ_ITEMS.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer,
+          },
+        })),
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${WORLD_RADIO_MAP_CANONICAL_URL}#breadcrumb`,
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'EZ2Listen Web Player',
+            item: SITE_BASE_URL,
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Interactive Day/Night World Radio Map',
+            item: WORLD_RADIO_MAP_CANONICAL_URL,
+          },
+        ],
+      },
+    ],
+  };
+}

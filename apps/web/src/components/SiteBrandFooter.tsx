@@ -10,6 +10,7 @@ import { ez2stayUrl, publicPath, type Locale } from '../lib/i18n/locales';
 import { getDictionary } from '../lib/i18n/messages';
 import { getOfficialSocialProfiles, type SocialProfileLink } from '../lib/seo/brand';
 import { BrandLogo } from './BrandLogo';
+import { getWorldMapCopy } from './WorldRadioMapModal';
 
 export interface SiteBrandFooterProps {
   locale?: Locale;
@@ -166,6 +167,12 @@ export const SiteBrandFooter = React.memo(function SiteBrandFooter({
                 className="inline-flex min-h-[44px] items-center px-2 transition hover:text-slate-900 dark:hover:text-white"
               >
                 {dict.footer.navInstall}
+              </Link>
+              <Link
+                href="/world-radio-map"
+                className="inline-flex min-h-[44px] items-center px-2 transition hover:text-slate-900 dark:hover:text-white"
+              >
+                {getWorldMapCopy(activeLocale).guideLink}
               </Link>
               <Link
                 href={publicPath(activeLocale, '/privacy')}

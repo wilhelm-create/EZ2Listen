@@ -26,6 +26,7 @@ import {
   parseMixRecipeParams,
   parsePomodoroParam,
   parseTeleportDeepLink,
+  parseWorldMapDeepLink,
 } from '@ez2listen/core';
 import {
   AlarmClock,
@@ -33,6 +34,7 @@ import {
   CloudSun,
   Compass,
   Gift,
+  Globe,
   Heart,
   Layers,
   Maximize2,
@@ -109,6 +111,7 @@ import {
   computeNextSleepExtensionMinutes,
 } from './BedsideClockOverlay';
 import { CircadianScheduleModal } from './CircadianScheduleModal';
+import { WorldRadioMapModal, getWorldMapCopy } from './WorldRadioMapModal';
 import { SiteBrandFooter } from './SiteBrandFooter';
 import { BrandLogo } from './BrandLogo';
 import { ThemeToggle } from './ThemeToggle';
@@ -129,6 +132,8 @@ export interface WebPlayerShellProps {
   initialPomodoroParam?: string | null;
   initialInstallOpen?: boolean;
   initialBedsideOpen?: boolean;
+  initialWorldMapOpen?: boolean;
+  initialWorldMapHubId?: string | null;
   initialAmbassadorCode?: string | null;
   initialHostRef?: string | null;
   beforeFooter?: React.ReactNode;
@@ -301,6 +306,8 @@ export function WebPlayerShell({
   initialPomodoroParam = null,
   initialInstallOpen = false,
   initialBedsideOpen = false,
+  initialWorldMapOpen = false,
+  initialWorldMapHubId = null,
   initialAmbassadorCode = null,
   initialHostRef = null,
   beforeFooter,
@@ -656,6 +663,18 @@ export function WebPlayerShell({
     return parseAlarmDeepLink(new URLSearchParams(window.location.search).get('alarm')).open;
   });
   const [circadianModalOpen, setCircadianModalOpen] = useState(false);
+  const [worldMapOpen, setWorldMapOpen] = useState<boolean>(() => {
+    if (initialWorldMapOpen) return true;
+    if (typeof window === 'undefined') return false;
+    const sp = new URLSearchParams(window.location.search);
+    return parseWorldMapDeepLink(sp.get('worldMap') ?? sp.get('worldmap'), sp.get('hub')).open;
+  });
+  const [worldMapHubId, setWorldMapHubId] = useState<string | null>(() => {
+    if (initialWorldMapHubId) return initialWorldMapHubId;
+    if (typeof window === 'undefined') return null;
+    const sp = new URLSearchParams(window.location.search);
+    return parseWorldMapDeepLink(sp.get('worldMap') ?? sp.get('worldmap'), sp.get('hub')).hubId;
+  });
   const [bedsideOpen, setBedsideOpen] = useState<boolean>(() => {
     if (initialBedsideOpen) return true;
     if (typeof window === 'undefined') return false;
@@ -684,6 +703,7 @@ export function WebPlayerShell({
   const deepLinkAlarmAppliedRef = useRef(false);
   const deepLinkCircadianAppliedRef = useRef(false);
   const deepLinkTeleportAppliedRef = useRef(false);
+  const deepLinkWorldMapAppliedRef = useRef(false);
 
   const {
     configured: googleConfigured,
@@ -847,6 +867,20 @@ export function WebPlayerShell({
 
     if (parseBedsideFlag(params.get('bedside'))) {
       setBedsideOpen(true);
+    }
+
+    if (!deepLinkWorldMapAppliedRef.current) {
+      const parsedWorldMap = parseWorldMapDeepLink(
+        params.get('worldMap') ?? params.get('worldmap'),
+        params.get('hub'),
+      );
+      if (parsedWorldMap.open) {
+        deepLinkWorldMapAppliedRef.current = true;
+        setWorldMapOpen(true);
+        if (parsedWorldMap.hubId) {
+          setWorldMapHubId(parsedWorldMap.hubId);
+        }
+      }
     }
 
     if (!deepLinkAlarmAppliedRef.current) {
@@ -1559,6 +1593,18 @@ export function WebPlayerShell({
                   {activeCircadianSlotLabel}
                 </span>
               ) : null}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWorldMapOpen(true)}
+              aria-label={getWorldMapCopy(locale).title}
+              title={getWorldMapCopy(locale).title}
+              data-testid="open-world-map-button"
+              className="apple-glass-pill inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
+            >
+              <Globe className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+              <span className="hidden sm:inline">{getWorldMapCopy(locale).title}</span>
             </button>
 
             <button
@@ -2977,6 +3023,23 @@ export function WebPlayerShell({
           void applyCircadianSlotNow(slotId);
         }}
         onResetDefaults={resetCircadianDefaults}
+      />
+
+      <WorldRadioMapModal
+        open={worldMapOpen}
+        onClose={() => setWorldMapOpen(false)}
+        stations={stations}
+        activeStationId={activeStation?.id ?? null}
+        isPlaying={isPlaying}
+        initialHubId={worldMapHubId}
+        lobbySafeLocked={isLobbySafeLocked}
+        onPlayStation={(station) => {
+          void playStation(station);
+        }}
+        onFilterCountry={(countryCode) => {
+          setPreferredCountryCode(countryCode);
+          setSelectedCategoryId('local-radio');
+        }}
       />
 
       <ConnectedPomodoroPanel

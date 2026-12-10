@@ -36,6 +36,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
 - Circadian Auto-Mood Daily Audio Schedule: Automatic 24-hour audio mood scheduling across 4 customizable daily blocks (Morning, Focus/Daytime, Evening, and Night 22:00–06:00) with curated zero-ad stations, procedural ambience overlays, smooth crossfade transitions, and automatic manual-override pause until the next slot boundary.
 - Teleport Radio Roulette & Analog Tuner Sound: One-tap mood-aware radio roulette across verified ad-free and lossless FLAC stations (Any / Surprise, Late Night, Morning Coffee, Deep Focus, Roadtrip, Audiophile FLAC) with 12-station repeat-avoidance history and an optional offline 220ms Web Audio retro FM/SW analog tuner static burst.
 - Live Now-Playing Track Previews on Station Cards: Visibility-aware, rate-limited, TTL-cached live track previews (Artist — Title) displayed directly on Favorites, Featured, and Directory station cards for fast-metadata stations (Radio Paradise, SomaFM, FIP, France Musique, Radio Swiss, NTS).
+- Interactive Day/Night World Radio Map (Local Time): Real-time solar terminator and sunlit/night hemisphere map rendered as a 100% offline inline SVG (zero external map tiles, zero tracking) with 22 curated global radio hubs, live local HH:MM times, UTC time-scrub preview, and one-tap zero-ad station playback.
 - Recently Played Listening Timeline: Local-first 100-track history drawer with instant search, relative timestamps, one-tap like rescue, replay station, CSV/M3U8 export, and optional Google Drive sync.
 - Open Track In Music Services & M3U8/CSV Export: One-tap deep-links from Liked Songs, Recently Played, and Share Cards to Spotify, Apple Music, YouTube Music, Bandcamp, and Discogs, plus RFC-4180 formula-safe CSV spreadsheet export and #EXTM3U M3U8 playlist export.
 - Per-Station Gain Memory & Smooth Station Crossfade: Local 200-station LRU gain trim (-12 dB to +6 dB in 0.5 dB steps) and configurable equal-power station-switch crossfade (0s, 1.5s, 3s, 5s).
@@ -55,6 +56,7 @@ const LLMS_TXT = `# EZ2Listen (ez2listen.com)
   - Sunrise Fade-In Wake-Up Radio Alarm: https://ez2listen.com/?alarm=1 (or https://ez2listen.com/?alarm=07:30)
   - Circadian Auto-Mood Daily Audio Schedule: https://ez2listen.com/?circadian=1 (also supports ?circadian=auto and ?circadian=on)
   - Teleport Radio Roulette & Analog Tuner Sound: https://ez2listen.com/?teleport=1 (also supports ?teleport=late-night and ?teleport=lossless-surprise)
+  - Interactive Day/Night World Radio Map: https://ez2listen.com/?worldmap=1 (or pre-select any city hub via https://ez2listen.com/?worldmap=tokyo, ?worldmap=paris, ?worldmap=bucharest, or ?worldMap=1&hub=seattle)
   - Locked Commercial Lobby-Safe Player: https://ez2listen.com/?preset=lobby-safe and https://ez2listen.com/embed?preset=lobby-safe
   - Country & Category Filters: https://ez2listen.com/?country=RO and https://ez2listen.com/?cat=jazz-lounge
 
@@ -76,6 +78,7 @@ ${OFFICIAL_SOCIAL_SECTION}
 - Airplane Mode Sleep Sounds: https://ez2listen.com/airplane-mode-sleep-sounds
 - Pomodoro Focus Radio Timer: https://ez2listen.com/pomodoro-focus-radio
 - Focus Pomodoro Audio Timer: https://ez2listen.com/focus-pomodoro-radio
+- Interactive Day/Night World Radio Map: https://ez2listen.com/world-radio-map
 - Country Radio Guides: https://ez2listen.com/radio/ro (and /radio/<country-code>)
 - Genre Guides: https://ez2listen.com/genre/chill-lofi (and /genre/<slug>)
 - Soundscape Guides: https://ez2listen.com/soundscapes/brown-noise (and /soundscapes/<slug>)

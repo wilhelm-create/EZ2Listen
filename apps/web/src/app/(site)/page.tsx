@@ -14,6 +14,7 @@ import {
   formatPomodoroParam,
   parseMixRecipeParams,
   parsePomodoroParam,
+  parseWorldMapDeepLink,
   serializeSoundscapeMix,
 } from '@ez2listen/core';
 import {
@@ -39,6 +40,9 @@ interface HomePageProps {
     pomodoro?: string;
     install?: string;
     bedside?: string;
+    worldmap?: string;
+    worldMap?: string;
+    hub?: string;
     amb?: string;
     hostRef?: string;
   }>;
@@ -78,6 +82,10 @@ export default async function HomePage({
       : null;
   const initialInstallOpen = parseInstallFlag(params.install);
   const initialBedsideOpen = parseBedsideFlag(params.bedside);
+  const parsedWorldMap = parseWorldMapDeepLink(
+    params.worldMap ?? params.worldmap,
+    params.hub,
+  );
   const initialAmbassadorCode = sanitizeAffiliateParam(params.amb);
   const initialHostRef = sanitizeAffiliateParam(params.hostRef);
 
@@ -112,6 +120,8 @@ export default async function HomePage({
         initialPomodoroParam={initialPomodoroParam}
         initialInstallOpen={initialInstallOpen}
         initialBedsideOpen={initialBedsideOpen}
+        initialWorldMapOpen={parsedWorldMap.open}
+        initialWorldMapHubId={parsedWorldMap.hubId}
         initialAmbassadorCode={initialAmbassadorCode}
         initialHostRef={initialHostRef}
         beforeFooter={<AeoKnowledgeSection locale={DEFAULT_LOCALE} variant="home" />}
