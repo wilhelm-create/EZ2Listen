@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
@@ -444,14 +445,126 @@ function verifyLocale(loc) {
   };
 }
 
-function runCommandOrThrow(cmd) {
+function runCommandOrThrow(cmd, cwd = ROOT) {
   const res = spawnSync(cmd, {
-    cwd: ROOT,
+    cwd,
     shell: true,
     stdio: 'inherit',
   });
   if (res.status !== 0) {
     throw new Error(`Command failed (exit ${res.status}): ${cmd}`);
+  }
+}
+
+function getLocaleTouchedPaths(loc) {
+  return [
+    `apps/web/src/lib/i18n/messages/${loc}.ts`,
+    'apps/web/src/lib/i18n/locales.ts',
+    'apps/web/src/lib/i18n/messages/index.ts',
+    'apps/web/src/lib/i18n/metadata.ts',
+    'apps/web/src/components/EmbedPlayerWidget.tsx',
+  ];
+}
+
+function hasUnrelatedDirtyFiles(loc) {
+  const res = spawnSync('git', ['status', '--porcelain', '-uall'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  });
+  if (res.status !== 0) return false;
+  const allowed = new Set(getLocaleTouchedPaths(loc));
+  for (const line of res.stdout.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const rawPath = line.slice(3).trim().replace(/^"|"$/g, '');
+    const normalized = rawPath.includes(' -> ') ? rawPath.split(' -> ').pop().trim() : rawPath;
+    if (!allowed.has(normalized.replace(/\\/g, '/'))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function setupWorktreeNodeModules(wtDir) {
+  const rootNm = path.join(ROOT, 'node_modules');
+  const wtNm = path.join(wtDir, 'node_modules');
+  fs.mkdirSync(wtNm, { recursive: true });
+  const createdJunctions = [];
+
+  for (const entry of fs.readdirSync(rootNm, { withFileTypes: true })) {
+    if (entry.name === '.vite') continue;
+    const src = path.join(rootNm, entry.name);
+    const dst = path.join(wtNm, entry.name);
+    if (entry.name === '@ez2listen') {
+      fs.mkdirSync(dst, { recursive: true });
+      const wsMap = {
+        core: path.join(wtDir, 'packages', 'core'),
+        web: path.join(wtDir, 'apps', 'web'),
+        desktop: path.join(wtDir, 'apps', 'desktop'),
+      };
+      for (const [pkg, target] of Object.entries(wsMap)) {
+        const pkgDst = path.join(dst, pkg);
+        fs.symlinkSync(target, pkgDst, 'junction');
+        createdJunctions.push(pkgDst);
+      }
+      continue;
+    }
+    if (entry.isDirectory() || entry.isSymbolicLink()) {
+      fs.symlinkSync(src, dst, 'junction');
+      createdJunctions.push(dst);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(src, dst);
+    }
+  }
+  return createdJunctions;
+}
+
+function runInCleanWorktree(loc, fn) {
+  const wtDir = path.join(os.tmpdir(), `ez2listen-i18n-wt-${loc}-${process.pid}-${Date.now()}`);
+  let junctions = [];
+  try {
+    runCommandOrThrow(`git worktree add --detach "${wtDir}" HEAD`, ROOT);
+    junctions = setupWorktreeNodeModules(wtDir);
+
+    // Copy the 5 locale files + latest verify script into the clean worktree
+    for (const rel of [...getLocaleTouchedPaths(loc), 'scripts/verify-i18n-rollout.mjs']) {
+      const src = path.join(ROOT, rel);
+      const dst = path.join(wtDir, rel);
+      if (fs.existsSync(src)) {
+        fs.mkdirSync(path.dirname(dst), { recursive: true });
+        fs.copyFileSync(src, dst);
+      }
+    }
+
+    // Preserve untracked .env.local if present so next build sees exact environment
+    const envLocal = path.join(ROOT, 'apps', 'web', '.env.local');
+    if (fs.existsSync(envLocal)) {
+      fs.copyFileSync(envLocal, path.join(wtDir, 'apps', 'web', '.env.local'));
+    }
+
+    return fn(wtDir);
+  } finally {
+    // Unlink ONLY junctions first so real node_modules targets are never touched
+    for (const j of junctions.reverse()) {
+      try {
+        if (fs.existsSync(j)) fs.rmdirSync(j);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    try {
+      const wtNm = path.join(wtDir, 'node_modules');
+      if (fs.existsSync(wtNm)) fs.rmSync(wtNm, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup errors
+    }
+    const rmRes = spawnSync('git', ['worktree', 'remove', '--force', wtDir], {
+      cwd: ROOT,
+      stdio: 'ignore',
+    });
+    if (rmRes.status !== 0 && fs.existsSync(wtDir)) {
+      fs.rmSync(wtDir, { recursive: true, force: true });
+      spawnSync('git', ['worktree', 'prune'], { cwd: ROOT, stdio: 'ignore' });
+    }
   }
 }
 
@@ -489,12 +602,24 @@ function main() {
   }
 
   if (opts.verifyFull) {
-    runCommandOrThrow('npm run typecheck');
-    runCommandOrThrow(
-      'npm test --workspace=apps/web -- tests/i18n.test.ts tests/seo-aeo-analytics.test.ts',
-    );
-    runCommandOrThrow('npm test --workspace=packages/core');
-    runCommandOrThrow('npm run build:web');
+    const runSuite = (cwd) => {
+      runCommandOrThrow('npm run typecheck', cwd);
+      runCommandOrThrow(
+        'npm test --workspace=apps/web -- tests/i18n.test.ts tests/seo-aeo-analytics.test.ts',
+        cwd,
+      );
+      runCommandOrThrow('npm test --workspace=packages/core', cwd);
+      runCommandOrThrow('npm run build:web', cwd);
+    };
+
+    if (hasUnrelatedDirtyFiles(opts.locale)) {
+      console.log(
+        '[verify-i18n-rollout] Detected unrelated dirty working-tree files; running --verify-full in clean isolated HEAD worktree.',
+      );
+      runInCleanWorktree(opts.locale, runSuite);
+    } else {
+      runSuite(ROOT);
+    }
   }
 }
 
