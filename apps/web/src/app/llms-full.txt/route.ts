@@ -98,8 +98,9 @@ ${SOUNDSCAPES_SECTION}
 - Independent Radio + Ambience Overlay: blend procedural rain, vinyl crackle, café murmur, 40Hz focus, or generative ambient pads underneath any live radio stream.
 - Integrated Focus Pomodoro Audio Timer: Classic 25/5, Deep Work 50/10, Sprint 15/3, and custom 1–180m focus intervals with automatic 40Hz Binaural + Soft Rain focus layering, break easing, and 2.5s offline Web Audio Tibetan singing bowl chimes.
 - Custom stream URLs & M3U/OPML playlist import/export stored locally in the browser, plus live Archive.org Creative Commons (CC0/CC-BY) offline pack discovery.
-- Local-first favorites and liked songs exportable as JSON, CSV, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
+- Local-first favorites and liked songs exportable as CSV, M3U8, JSON, or TXT, plus optional opt-in Google Drive appdata sync (ez2listen-profile-v1.json).
 - Recently Played Listening Timeline: Local-first 100-track listening history with search filtering, relative timestamps, one-tap like rescue, replay station, CSV/M3U8 export, and optional Google Drive sync.
+- Open Track In Music Services & M3U8/CSV Export: One-tap URL-encoded track links from Liked Songs, Recently Played, and Share Cards to Spotify, Apple Music, YouTube Music, Bandcamp, and Discogs, paired with RFC-4180 formula-injection-safe CSV spreadsheet export and #EXTM3U / M3U8 playlist export.
 - Per-Station Gain Memory & Smooth Station Crossfade: Per-station loudness trim (-12 dB to +6 dB, 0.5 dB steps) stored in a bounded 200-station local LRU memory map, paired with smooth equal-power station-switch crossfades (0s, 1.5s, 3s, 5s).
 - Audiophile Headphone Crossfeed & Warmth DSP: Pure Web Audio Bauer/Meier headphone crossfeed with Off, Natural (250 µs, 700 Hz LPF), and Studio (180 µs, 950 Hz LPF) presets using RMS zero-clipping gain normalization, paired with 2x oversampled Analog Warmth DSP (Off, Tube Warmth, Tape Air) and subtle low/high harmonic shelving EQ with bit-transparent bypass and automatic CORS-safe fallback on non-CORS streams.
 

@@ -202,7 +202,7 @@ export function LikedSongsView() {
                   ? 'Filter liked songs'
                   : 'Filter recently played'
               }
-              className="apple-glass-pill rounded-full py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100"
+              className="apple-glass-pill min-h-[44px] rounded-full py-2 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100"
             />
           </div>
 
@@ -211,7 +211,7 @@ export function LikedSongsView() {
             disabled={activeExportTracks.length === 0}
             onClick={handleDownloadCsv}
             aria-label="Download CSV"
-            className="apple-glass-pill flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="apple-glass-pill inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <Download className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
             .CSV
@@ -222,7 +222,7 @@ export function LikedSongsView() {
             disabled={activeExportTracks.length === 0}
             onClick={handleDownloadM3u8}
             aria-label="Download M3U8 playlist"
-            className="apple-glass-pill flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="apple-glass-pill inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
           >
             <Download className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
             .M3U8
@@ -234,7 +234,7 @@ export function LikedSongsView() {
                 key={fmt}
                 type="button"
                 onClick={() => handleLegacyExport(fmt)}
-                className="apple-glass-pill flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
+                className="apple-glass-pill inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 text-xs font-medium text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 <Download className="h-3.5 w-3.5 text-[#3b6df6] dark:text-sky-400" />
                 .{fmt.toUpperCase()}

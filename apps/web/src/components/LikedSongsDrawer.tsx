@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type {
   HistoryTrackEntry,
   LikedSong,
@@ -134,6 +134,24 @@ export function LikedSongsDrawer({
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [openLinksRowKey, setOpenLinksRowKey] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) {
+      setConfirmingClear(false);
+      setOpenLinksRowKey(null);
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, onClose]);
+
   const likedKeySet = useMemo(() => {
     const keys = new Set<string>();
     for (const song of likedSongs) {
@@ -221,12 +239,17 @@ export function LikedSongsDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/20 backdrop-blur-sm dark:bg-slate-950/60"
+      className="fixed inset-0 z-50 flex items-end justify-end bg-slate-900/20 backdrop-blur-sm sm:items-stretch dark:bg-slate-950/60"
       role="dialog"
       aria-modal="true"
       aria-label={activeTab === 'liked' ? dict.likedDrawer.title : dict.likedDrawer.tabRecent}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
     >
-      <div className="apple-glass flex h-full w-full max-w-md flex-col">
+      <div className="apple-glass flex max-h-[90dvh] w-full flex-col overflow-x-hidden rounded-t-2xl pb-[env(safe-area-inset-bottom)] motion-reduce:transition-none sm:h-full sm:max-h-none sm:max-w-md sm:rounded-none sm:pb-0">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-900/10 px-4 py-3.5 sm:px-5 dark:border-white/10">
           <div className="flex min-w-0 items-center gap-2.5">

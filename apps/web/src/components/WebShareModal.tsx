@@ -3,15 +3,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { NowPlayingTrack, Station } from '@ez2listen/core';
 import {
+  buildExternalTrackLinks,
   buildShareText,
   buildShareableMixUrl,
   buildSocialShareUrls,
   generateQrMatrix,
   renderShareCardToCanvas,
 } from '@ez2listen/core';
-import { Check, Copy, Download, Gift, QrCode, Share2, X } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, Gift, QrCode, Share2, X } from 'lucide-react';
 import { useI18n } from '../lib/i18n/context';
-import { SITE_BASE_URL, absoluteSiteUrl } from '../lib/i18n/locales';
+import { SITE_BASE_URL, absoluteSiteUrl, formatTemplate } from '../lib/i18n/locales';
 import type { SoundscapeMixLayer } from '../lib/web-audio-engine';
 import { serializeSoundscapeMix } from '../lib/web-store';
 
@@ -354,6 +355,18 @@ export function WebShareModal({
     }
   };
 
+  const externalTrackLinks = useMemo(() => {
+    const cleanTitle = track?.title?.trim();
+    if (!cleanTitle || station?.providerId === 'soundscape') {
+      return [];
+    }
+    return buildExternalTrackLinks({
+      artist: track?.artist,
+      title: cleanTitle,
+      appleMusicUrl: track?.appleMusicUrl,
+    });
+  }, [track?.artist, track?.title, track?.appleMusicUrl, station?.providerId]);
+
   const shareButtons = [
     { label: 'X', href: socialLinks.x },
     { label: 'WhatsApp', href: socialLinks.whatsapp },
@@ -368,8 +381,13 @@ export function WebShareModal({
       role="dialog"
       aria-modal="true"
       aria-label={dict.shareModal.dialogAria}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
     >
-      <div className="apple-glass max-h-[92vh] w-full max-w-lg overflow-x-hidden overflow-y-auto rounded-t-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-2xl sm:p-6">
+      <div className="apple-glass max-h-[92vh] w-full max-w-lg overflow-x-hidden overflow-y-auto rounded-t-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] motion-reduce:transition-none sm:rounded-2xl sm:p-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Share2 className="h-5 w-5 text-[#3b6df6] dark:text-sky-400" />
@@ -480,6 +498,38 @@ export function WebShareModal({
             <Share2 className="h-3.5 w-3.5" />
             <span>{isRo ? 'Trimite Cardul PNG Direct' : 'Share Image Card'}</span>
           </button>
+        ) : null}
+
+        {externalTrackLinks.length > 0 && track ? (
+          <div className="mt-4 border-t border-slate-900/10 pt-4 dark:border-white/10">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {dict.likedDrawer.openInLabel}
+            </p>
+            <div
+              role="group"
+              aria-label={formatTemplate(dict.likedDrawer.openInTrackAria, {
+                title: track.title,
+              })}
+              className="mt-2.5 flex flex-wrap gap-2"
+            >
+              {externalTrackLinks.map((link) => (
+                <a
+                  key={link.platform}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={formatTemplate(dict.likedDrawer.openOnPlatformAria, {
+                    title: track.title,
+                    platform: link.label,
+                  })}
+                  className="apple-glass-pill inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-[#3b6df6] transition hover:bg-white motion-reduce:transition-none dark:text-sky-300 dark:hover:bg-slate-800/80"
+                >
+                  <span>{link.label}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                </a>
+              ))}
+            </div>
+          </div>
         ) : null}
 
         <div className="mt-4 border-t border-slate-900/10 pt-4 dark:border-white/10">
