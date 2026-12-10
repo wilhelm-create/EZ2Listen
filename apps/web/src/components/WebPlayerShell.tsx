@@ -372,6 +372,7 @@ export function WebPlayerShell({
     weatherAmbienceEnabled,
     weatherAmbienceInfo,
     weatherAmbienceLoading,
+    weatherAmbienceStatus,
     teleportMood,
     teleportTunerSoundEnabled,
     loadStations,
@@ -515,6 +516,7 @@ export function WebPlayerShell({
       weatherAmbienceEnabled: s.weatherAmbienceEnabled,
       weatherAmbienceInfo: s.weatherAmbienceInfo,
       weatherAmbienceLoading: s.weatherAmbienceLoading,
+      weatherAmbienceStatus: s.weatherAmbienceStatus,
       teleportMood: s.teleportMood,
       teleportTunerSoundEnabled: s.teleportTunerSoundEnabled,
       loadStations: s.loadStations,
@@ -1326,7 +1328,12 @@ export function WebPlayerShell({
   useEffect(() => {
     if (!weatherAmbienceEnabled || isOffline || isLobbySafeLocked) return;
     const current = useWebPlayerStore.getState();
-    if (!current.weatherAmbienceInfo && !current.weatherAmbienceLoading) {
+    if (
+      !current.weatherAmbienceInfo &&
+      !current.weatherAmbienceLoading &&
+      current.weatherAmbienceStatus !== 'error' &&
+      current.weatherAmbienceStatus !== 'offline'
+    ) {
       void refreshWeatherAmbience(activeCountryCode);
     }
     const intervalId = window.setInterval(() => {
@@ -2540,9 +2547,9 @@ export function WebPlayerShell({
               <div
                 aria-label="Ambience Overlay"
                 data-testid="ambience-overlay-bar"
-                className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/8 pt-2 dark:border-white/10"
+                className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-slate-900/8 pt-2 dark:border-white/10"
               >
-                <div className="flex max-w-full flex-wrap items-center gap-1.5">
+                <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     data-testid="weather-sync-toggle"
@@ -2559,9 +2566,13 @@ export function WebPlayerShell({
                     onClick={() => {
                       void toggleWeatherAmbienceSync(activeCountryCode);
                     }}
-                    className={`apple-glass-pill inline-flex min-h-[44px] max-w-full flex-wrap items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                    className={`apple-glass-pill inline-flex min-h-[44px] min-w-[44px] max-w-full flex-wrap items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
                       weatherAmbienceEnabled
-                        ? 'border-[#3b6df6]/40 bg-[#3b6df6]/14 text-[#3b6df6] shadow-xs hover:bg-[#3b6df6]/22 dark:border-sky-400/45 dark:bg-sky-400/18 dark:text-sky-200'
+                        ? weatherAmbienceStatus === 'offline' ||
+                          weatherAmbienceStatus === 'error' ||
+                          (isOffline && !weatherAmbienceInfo)
+                          ? 'border-amber-500/40 bg-amber-500/12 text-amber-800 hover:bg-amber-500/20 dark:border-amber-400/40 dark:bg-amber-400/15 dark:text-amber-200'
+                          : 'border-[#3b6df6]/40 bg-[#3b6df6]/14 text-[#3b6df6] shadow-xs hover:bg-[#3b6df6]/22 dark:border-sky-400/45 dark:bg-sky-400/18 dark:text-sky-200'
                         : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
                     }`}
                   >
@@ -2583,11 +2594,24 @@ export function WebPlayerShell({
                           </span>
                         ) : null}
                       </>
+                    ) : weatherAmbienceEnabled &&
+                      !weatherAmbienceLoading &&
+                      (isOffline ||
+                        weatherAmbienceStatus === 'offline' ||
+                        weatherAmbienceStatus === 'error') ? (
+                      <>
+                        <CloudSun className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-300" />
+                        <span data-testid="weather-sync-fallback-status">
+                          {isOffline || weatherAmbienceStatus === 'offline'
+                            ? `${dict.weather.syncLabel} · Offline`
+                            : `${dict.weather.syncLabel} · Unavailable`}
+                        </span>
+                      </>
                     ) : (
                       <>
                         <CloudSun
                           className={`h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400 ${
-                            weatherAmbienceLoading ? 'animate-pulse' : ''
+                            weatherAmbienceLoading ? 'animate-pulse motion-reduce:animate-none' : ''
                           }`}
                         />
                         <span>
@@ -2612,9 +2636,9 @@ export function WebPlayerShell({
                         onClick={() => {
                           void toggleOverlayLayer(pill.id, pill.defaultGain);
                         }}
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
                           isOverlayActive
-                            ? 'bg-[#3b6df6] text-white shadow-xs'
+                            ? 'bg-[#3b6df6] text-white shadow-xs dark:bg-sky-500 dark:text-slate-950'
                             : 'bg-slate-900/5 text-slate-700 hover:bg-slate-900/10 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15'
                         }`}
                       >
@@ -2627,7 +2651,7 @@ export function WebPlayerShell({
                       type="button"
                       onClick={clearOverlay}
                       aria-label="Clear ambience overlay"
-                      className="rounded-full px-2 py-0.5 text-[11px] font-medium text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-rose-500/10 hover:text-rose-700 dark:text-slate-300 dark:hover:text-rose-300"
                     >
                       Off
                     </button>

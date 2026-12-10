@@ -157,7 +157,22 @@ export function mapWeatherToSoundscapes(
     };
   }
 
-  // 5. Clear warm night (!isDay, WMO 0–2, temp >= 10°C)
+  // 5. Cold night (!isDay && temperatureC < 8°C when not thunderstorm/rain/snow-WMO)
+  if (!isDay && temperatureC < 8) {
+    return {
+      category: 'snow',
+      weatherCode,
+      temperatureC,
+      isDay,
+      label: 'Cold & Cozy Fireplace',
+      layers: [
+        { id: 'warm-fireplace', gain: 75 },
+        { id: 'mountain-creek', gain: 40 },
+      ],
+    };
+  }
+
+  // 6. Clear warm night (!isDay, WMO 0–2, temp >= 10°C)
   if (!isDay && weatherCode >= 0 && weatherCode <= 2 && temperatureC >= 10) {
     return {
       category: 'clear-night',
@@ -169,7 +184,7 @@ export function mapWeatherToSoundscapes(
     };
   }
 
-  // 6. Windy / Fog / Overcast (WMO 3, 45–48) or cool clear night (2°C..9.9°C)
+  // 7. Windy / Fog / Overcast (WMO 3, 45–48) or cool night (8°C..9.9°C)
   if (isWindyOrFogOrOvercastWmo(weatherCode) || !isDay) {
     const isFog = weatherCode >= 45 && weatherCode <= 48;
     return {
@@ -187,7 +202,7 @@ export function mapWeatherToSoundscapes(
     };
   }
 
-  // 7. Sunny / Partly cloudy daytime
+  // 8. Sunny / Partly cloudy daytime
   return {
     category: 'sunny-day',
     weatherCode,
@@ -199,4 +214,20 @@ export function mapWeatherToSoundscapes(
       { id: 'cozy-bistro', gain: 35 },
     ],
   };
+}
+
+/**
+ * Positional-argument wrapper around `mapWeatherToSoundscapes` converting
+ * `(wmoCode, tempC, isNight)` into a 0-MB procedural soundscape recommendation.
+ */
+export function mapWeatherToAmbience(
+  wmoCode: number,
+  tempC: number,
+  isNight: boolean,
+): WeatherAmbienceRecommendation {
+  return mapWeatherToSoundscapes({
+    weatherCode: wmoCode,
+    temperatureC: tempC,
+    isDay: !isNight,
+  });
 }

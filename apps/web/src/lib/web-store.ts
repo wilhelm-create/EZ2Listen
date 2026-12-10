@@ -416,6 +416,7 @@ export interface WebPlayerState {
   weatherAmbienceEnabled: boolean;
   weatherAmbienceInfo: WeatherAmbienceRecommendation | null;
   weatherAmbienceLoading: boolean;
+  weatherAmbienceStatus: 'idle' | 'syncing' | 'active' | 'offline' | 'error';
   teleportMood: TeleportMood;
   teleportTunerSoundEnabled: boolean;
   teleportHistoryIds: string[];
@@ -1061,6 +1062,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         weatherAmbienceEnabled: false,
         weatherAmbienceInfo: null,
         weatherAmbienceLoading: false,
+        weatherAmbienceStatus: 'idle',
         teleportMood: 'surprise',
         teleportTunerSoundEnabled: true,
         teleportHistoryIds: [],
@@ -2159,6 +2161,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             weatherAmbienceEnabled: false,
             weatherAmbienceInfo: null,
             weatherAmbienceLoading: false,
+            weatherAmbienceStatus: 'idle',
           });
         },
 
@@ -2958,6 +2961,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
               weatherAmbienceEnabled: false,
               weatherAmbienceInfo: null,
               weatherAmbienceLoading: false,
+              weatherAmbienceStatus: 'idle',
               overlayLayers: [],
               profileUpdatedAtIso: new Date().toISOString(),
             });
@@ -2966,6 +2970,10 @@ export const useWebPlayerStore = create<WebPlayerState>()(
 
           set({
             weatherAmbienceEnabled: true,
+            weatherAmbienceStatus:
+              typeof navigator !== 'undefined' && navigator.onLine === false
+                ? 'offline'
+                : 'syncing',
             profileUpdatedAtIso: new Date().toISOString(),
           });
           await get().refreshWeatherAmbience(fallbackCountryCode);
@@ -2977,39 +2985,46 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           if (!get().weatherAmbienceEnabled) {
             return null;
           }
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            set({
+              weatherAmbienceLoading: false,
+              weatherAmbienceStatus: 'offline',
+            });
+            return null;
+          }
           if (weatherRefreshInFlight) {
             return weatherRefreshInFlight;
           }
 
           const run = (async (): Promise<WeatherAmbienceRecommendation | null> => {
-            set({ weatherAmbienceLoading: true });
+            set({ weatherAmbienceLoading: true, weatherAmbienceStatus: 'syncing' });
             try {
               const geoCoords = await requestCoarseGeolocationCoordinates();
+              const fallbackCoords = resolveFallbackWeatherCoordinates(
+                get().preferredCountryCode,
+                fallbackCountryCode,
+              );
               const coarse =
-                geoCoords ??
-                roundCoarseCoordinates(
-                  resolveFallbackWeatherCoordinates(
-                    get().preferredCountryCode,
-                    fallbackCountryCode,
-                  ).lat,
-                  resolveFallbackWeatherCoordinates(
-                    get().preferredCountryCode,
-                    fallbackCountryCode,
-                  ).lon,
-                );
+                geoCoords ?? roundCoarseCoordinates(fallbackCoords.lat, fallbackCoords.lon);
 
               const response = await fetch(
                 `/api/weather?lat=${encodeURIComponent(String(coarse.lat))}&lon=${encodeURIComponent(String(coarse.lon))}`,
               );
               if (!response.ok) {
-                set({ weatherAmbienceLoading: false });
+                set({
+                  weatherAmbienceLoading: false,
+                  weatherAmbienceStatus: 'error',
+                });
                 return null;
               }
 
               const json = (await response.json()) as unknown;
               const recommendation = parseWeatherApiRecommendation(json);
               if (!recommendation || !get().weatherAmbienceEnabled) {
-                set({ weatherAmbienceLoading: false });
+                set({
+                  weatherAmbienceLoading: false,
+                  weatherAmbienceStatus: recommendation ? 'idle' : 'error',
+                });
                 return null;
               }
 
@@ -3017,10 +3032,17 @@ export const useWebPlayerStore = create<WebPlayerState>()(
               set({
                 weatherAmbienceInfo: recommendation,
                 weatherAmbienceLoading: false,
+                weatherAmbienceStatus: 'active',
               });
               return recommendation;
             } catch {
-              set({ weatherAmbienceLoading: false });
+              set({
+                weatherAmbienceLoading: false,
+                weatherAmbienceStatus:
+                  typeof navigator !== 'undefined' && navigator.onLine === false
+                    ? 'offline'
+                    : 'error',
+              });
               return null;
             } finally {
               weatherRefreshInFlight = null;
@@ -3433,6 +3455,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
               : false,
           weatherAmbienceInfo: null,
           weatherAmbienceLoading: false,
+          weatherAmbienceStatus: 'idle',
           teleportMood: isTeleportMood(merged.teleportMood) ? merged.teleportMood : 'surprise',
           teleportTunerSoundEnabled:
             typeof merged.teleportTunerSoundEnabled === 'boolean'

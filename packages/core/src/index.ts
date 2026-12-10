@@ -286,6 +286,7 @@ export {
   roundCoarseCoordinates,
   getWeatherCategoryEmoji,
   mapWeatherToSoundscapes,
+  mapWeatherToAmbience,
   type WeatherConditionCategory,
   type WeatherAmbienceInput,
   type WeatherAmbienceRecommendation,

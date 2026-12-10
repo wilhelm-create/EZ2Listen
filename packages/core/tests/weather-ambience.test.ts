@@ -3,6 +3,7 @@ import {
   VALID_SOUNDSCAPE_IDS,
   getWeatherCategoryEmoji,
   isSoundscapeId,
+  mapWeatherToAmbience,
   mapWeatherToSoundscapes,
   roundCoarseCoordinates,
 } from '../src/index';
@@ -180,6 +181,86 @@ describe('weather-ambience', () => {
         }
         expect(getWeatherCategoryEmoji(result.category).length).toBeGreaterThan(0);
       }
+    });
+
+    it('maps cold nights (< 8°C when not thunderstorm/rain/snow-WMO) to warm-fireplace + mountain-creek', () => {
+      const clearColdNight = mapWeatherToSoundscapes({
+        weatherCode: 0,
+        temperatureC: 5.5,
+        isDay: false,
+      });
+      expect(clearColdNight.category).toBe('snow');
+      expect(clearColdNight.layers).toEqual([
+        { id: 'warm-fireplace', gain: 75 },
+        { id: 'mountain-creek', gain: 40 },
+      ]);
+
+      const foggyColdNight = mapWeatherToSoundscapes({
+        weatherCode: 45,
+        temperatureC: 7.9,
+        isDay: false,
+      });
+      expect(foggyColdNight.category).toBe('snow');
+      expect(foggyColdNight.layers).toEqual([
+        { id: 'warm-fireplace', gain: 75 },
+        { id: 'mountain-creek', gain: 40 },
+      ]);
+
+      // At exactly 8°C at night (clear), it does not trigger cold-night fireplace
+      const thresholdNight = mapWeatherToSoundscapes({
+        weatherCode: 0,
+        temperatureC: 8,
+        isDay: false,
+      });
+      expect(thresholdNight.category).toBe('windy-overcast');
+      expect(thresholdNight.layers).toEqual([{ id: 'ocean-waves', gain: 55 }]);
+
+      // Daytime at 5.5°C clear stays sunny-day (only < 2°C triggers daytime cold fireplace)
+      const coolClearDay = mapWeatherToSoundscapes({
+        weatherCode: 0,
+        temperatureC: 5.5,
+        isDay: true,
+      });
+      expect(coolClearDay.category).toBe('sunny-day');
+    });
+
+    it('covers all WMO buckets, temperature thresholds, and day/night variants via mapWeatherToAmbience', () => {
+      // Clear day (WMO 0..2, isNight=false)
+      const clearDay = mapWeatherToAmbience(2, 21, false);
+      expect(clearDay.isDay).toBe(true);
+      expect(clearDay.category).toBe('sunny-day');
+
+      // Freezing day (< 2°C, isNight=false)
+      const freezingDay = mapWeatherToAmbience(1, 1.9, false);
+      expect(freezingDay.isDay).toBe(true);
+      expect(freezingDay.category).toBe('snow');
+      expect(freezingDay.layers[0]?.id).toBe('warm-fireplace');
+
+      // Cold night (< 8°C, isNight=true)
+      const coldNight = mapWeatherToAmbience(3, 6.2, true);
+      expect(coldNight.isDay).toBe(false);
+      expect(coldNight.category).toBe('snow');
+      expect(coldNight.layers).toEqual([
+        { id: 'warm-fireplace', gain: 75 },
+        { id: 'mountain-creek', gain: 40 },
+      ]);
+
+      // Clear warm night (>= 10°C, isNight=true)
+      const warmNight = mapWeatherToAmbience(0, 10, true);
+      expect(warmNight.isDay).toBe(false);
+      expect(warmNight.category).toBe('clear-night');
+      expect(warmNight.layers).toEqual([{ id: 'summer-crickets', gain: 65 }]);
+
+      // Drizzle (WMO 51) & heavy drizzle (WMO 57)
+      expect(mapWeatherToAmbience(51, 4, true).category).toBe('rain');
+      expect(mapWeatherToAmbience(57, 4, true).layers.map((l) => l.id)).toEqual([
+        'soft-rain',
+        'distant-thunder',
+      ]);
+
+      // Snow showers (WMO 86) & thunderstorm with hail (WMO 99)
+      expect(mapWeatherToAmbience(86, -1, false).category).toBe('snow');
+      expect(mapWeatherToAmbience(99, 5, true).category).toBe('thunderstorm');
     });
   });
 });

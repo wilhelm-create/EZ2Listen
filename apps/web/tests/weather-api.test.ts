@@ -51,6 +51,7 @@ describe('GET /api/weather and Weather Ambience Store Opt-In', () => {
       weatherAmbienceEnabled: false,
       weatherAmbienceInfo: null,
       weatherAmbienceLoading: false,
+      weatherAmbienceStatus: 'idle',
       overlayLayers: [],
       preferredCountryCode: null,
     });
@@ -320,5 +321,48 @@ describe('GET /api/weather and Weather Ambience Store Opt-In', () => {
     expect(useWebPlayerStore.getState().overlayLayers).toEqual([
       { id: 'summer-crickets', gain: 65 },
     ]);
+    expect(useWebPlayerStore.getState().weatherAmbienceStatus).toBe('active');
+  });
+
+  it('degrades gracefully when offline (navigator.onLine === false) or when /api/weather fails without crashing', async () => {
+    const originalOnLineDescriptor = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    const fetchMock = vi.fn().mockRejectedValue(new Error('Network down'));
+    globalThis.fetch = fetchMock;
+
+    Object.defineProperty(navigator, 'onLine', {
+      value: false,
+      configurable: true,
+    });
+
+    try {
+      await useWebPlayerStore.getState().toggleWeatherAmbienceSync('RO');
+      const offlineState = useWebPlayerStore.getState();
+      expect(offlineState.weatherAmbienceEnabled).toBe(true);
+      expect(offlineState.weatherAmbienceLoading).toBe(false);
+      expect(offlineState.weatherAmbienceStatus).toBe('offline');
+      expect(offlineState.weatherAmbienceInfo).toBeNull();
+      // Should not even attempt network fetch while offline
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // Now simulate online but /api/weather failing
+      Object.defineProperty(navigator, 'onLine', {
+        value: true,
+        configurable: true,
+      });
+      await useWebPlayerStore.getState().refreshWeatherAmbience('RO');
+      const errorState = useWebPlayerStore.getState();
+      expect(errorState.weatherAmbienceLoading).toBe(false);
+      expect(errorState.weatherAmbienceStatus).toBe('error');
+      expect(errorState.weatherAmbienceInfo).toBeNull();
+    } finally {
+      if (originalOnLineDescriptor) {
+        Object.defineProperty(navigator, 'onLine', originalOnLineDescriptor);
+      } else {
+        Object.defineProperty(navigator, 'onLine', {
+          value: true,
+          configurable: true,
+        });
+      }
+    }
   });
 });
