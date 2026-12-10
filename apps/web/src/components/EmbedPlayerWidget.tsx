@@ -4,12 +4,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EmbedConfig, EmbedMode, EmbedPreset, Station } from '@ez2listen/core';
 import { EMBED_PRESET_META, generateQrMatrix } from '@ez2listen/core';
 import {
+  History,
   Info,
   Pause,
   Play,
   QrCode,
+  Search,
   ShieldCheck,
   Sparkles,
+  Star,
   Volume2,
   VolumeX,
   X,
@@ -18,6 +21,31 @@ import { getStationDisplayName } from '../lib/i18n/display';
 import { absoluteSiteUrl, DEFAULT_LOCALE, isLocale, publicPath, type Locale } from '../lib/i18n/locales';
 import { getDictionary } from '../lib/i18n/messages';
 import { getWebAudioEngine } from '../lib/web-audio-engine';
+import {
+  EMBED_SEARCH_THRESHOLD,
+  buildEmbedStationList,
+  buildPinnedEmbedStations,
+  filterStationsByQuery,
+  findEmbedStation,
+  getEmbedStorage,
+  parseStationParam,
+  pickEmbedStationId,
+  pushRecentId,
+  readEmbedFavorites,
+  readEmbedLastStations,
+  readEmbedRecents,
+  resolveEmbedStationId,
+  resolveFavoriteSet,
+  toggleFavoriteForStation,
+  withLastStation,
+  writeEmbedFavorites,
+  writeEmbedLastStations,
+  writeEmbedRecents,
+  type EmbedLastStationMap,
+  type EmbedStationList,
+  type EmbedStorage,
+} from '../lib/embed-stations';
+import { getEmbedStationCopy } from '../lib/embed-stations-copy';
 import { BrandLogo } from './BrandLogo';
 import {
   parseCountryParam,
@@ -30,6 +58,8 @@ export interface EmbedPlayerWidgetProps {
   config: EmbedConfig;
   stations: Station[];
   stayName?: string | null;
+  /** Sanitized `?station=<id|slug>`; ignored when not visible for the preset (lobby-safe wins). */
+  initialStationId?: string | null;
 }
 
 interface KioskCopy {
@@ -399,7 +429,7 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
 };
 
 export const EMBED_MIN_HEIGHT = 64;
-export const EMBED_MAX_HEIGHT = 420;
+export const EMBED_MAX_HEIGHT = 560;
 
 export function clampEmbedHeight(height: number): number {
   if (!Number.isFinite(height)) return EMBED_MIN_HEIGHT;
@@ -455,118 +485,210 @@ export function EmbedPlayerWidget({
   config,
   stations,
   stayName,
+  initialStationId = null,
 }: EmbedPlayerWidgetProps): React.ReactElement {
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const measureRef = useRef<HTMLDivElement | null>(null);
   const isLockedLobbySafe = config.preset === 'lobby-safe';
   const [activePreset, setActivePreset] = useState<EmbedPreset>(config.preset);
-  const [activeStationId, setActiveStationId] = useState<string | null>(() => {
-    if (config.soundscape) {
-      return `soundscape:${config.soundscape}`;
-    }
-    return null;
-  });
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [proInfoOpen, setProInfoOpen] = useState(false);
   const [showKioskQr, setShowKioskQr] = useState(true);
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [recents, setRecents] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     setActivePreset(config.preset);
   }, [config.preset]);
 
-  useEffect(() => {
-    if (config.soundscape) {
-      setActiveStationId(`soundscape:${config.soundscape}`);
-    }
-  }, [config.soundscape]);
-
   const safeStayName = useMemo(() => sanitizeStayName(stayName), [stayName]);
   const safeCountry = useMemo(() => parseCountryParam(config.country), [config.country]);
   const safeRef = useMemo(() => sanitizeAffiliateParam(config.ref), [config.ref]);
+  const safeInitialStationId = useMemo(() => parseStationParam(initialStationId), [initialStationId]);
+  const soundscapeId = config.soundscape ?? null;
+  const soundscapeTarget = soundscapeId ? `soundscape:${soundscapeId}` : null;
   const mode: EmbedMode = config.mode ?? 'card';
   const effectivePreset: EmbedPreset = isLockedLobbySafe ? 'lobby-safe' : activePreset;
   const presetMeta = EMBED_PRESET_META[effectivePreset] ?? EMBED_PRESET_META.sleep;
 
   const embedLocale: Locale = isLocale(config.lang) ? config.lang : DEFAULT_LOCALE;
-  const dict = getDictionary(embedLocale);
+  const dict = useMemo(() => getDictionary(embedLocale), [embedLocale]);
   const kioskCopy = KIOSK_COPY[embedLocale];
+  const stationCopy = getEmbedStationCopy(embedLocale);
+  const getName = useCallback((station: Station): string => getStationDisplayName(station, dict), [dict]);
 
-  // Enforce strict lobby-safe filtering: preset="lobby-safe" ONLY exposes lobbySafe === true stations.
-  const visibleStations = useMemo(() => {
-    const base =
-      isLockedLobbySafe || effectivePreset === 'lobby-safe' || presetMeta.lobbySafeOnly
-        ? stations.filter((s) => s.lobbySafe === true)
-        : stations.filter(
-            (s) =>
-              s.adFreeTier === 'verified_zero_ads' ||
-              s.adFreeTier === 'royalty_free_safe' ||
-              (safeCountry &&
-                s.countryCode?.toUpperCase() === safeCountry &&
-                s.adFreeTier === 'curated_protected'),
-          );
+  // Filter (strict lobby-safe / country / soundscape rules) -> dedupe by display name -> rank.
+  const stationList: EmbedStationList = useMemo(
+    () =>
+      buildEmbedStationList({
+        stations,
+        preset: effectivePreset,
+        lockedLobbySafe: isLockedLobbySafe,
+        lobbySafeOnly: presetMeta.lobbySafeOnly,
+        preferredStationIds: presetMeta.preferredStationIds,
+        country: safeCountry,
+        soundscapeId,
+        getName,
+      }),
+    [stations, effectivePreset, isLockedLobbySafe, presetMeta, safeCountry, soundscapeId, getName],
+  );
+  const visibleStations = stationList.stations;
 
-    const preferredOrder = new Map<string, number>();
-    presetMeta.preferredStationIds.forEach((id, idx) => preferredOrder.set(id, idx));
-
-    const prioritized = base.filter(
-      (s) =>
-        preferredOrder.has(s.id) ||
-        (safeCountry ? s.countryCode?.toUpperCase() === safeCountry : false) ||
-        (config.soundscape ? s.id === `soundscape:${config.soundscape}` : false),
-    );
-    const list = prioritized.length > 0 ? prioritized : base;
-
-    return [...list].sort((a, b) => {
-      if (config.soundscape) {
-        const targetId = `soundscape:${config.soundscape}`;
-        if (a.id === targetId && b.id !== targetId) return -1;
-        if (b.id === targetId && a.id !== targetId) return 1;
-      }
-      if (safeCountry && !isLockedLobbySafe) {
-        const aLocal = a.countryCode?.toUpperCase() === safeCountry;
-        const bLocal = b.countryCode?.toUpperCase() === safeCountry;
-        if (aLocal !== bLocal) return aLocal ? -1 : 1;
-      }
-      const aRank = preferredOrder.get(a.id) ?? 999;
-      const bRank = preferredOrder.get(b.id) ?? 999;
-      if (aRank !== bRank) return aRank - bRank;
-      return a.name.localeCompare(b.name);
-    });
-  }, [stations, isLockedLobbySafe, effectivePreset, presetMeta, safeCountry, config.soundscape]);
-
-  const activeStation = useMemo(
-    () => visibleStations.find((s) => s.id === activeStationId) ?? visibleStations[0] ?? null,
-    [visibleStations, activeStationId],
+  // Initial station: `?station=` (if visible) > soundscape param > first. The guest's remembered
+  // station for the preset is applied after mount (storage is client-only) when no param matched.
+  const [activeStationId, setActiveStationId] = useState<string | null>(() =>
+    pickEmbedStationId(stationList, [safeInitialStationId, soundscapeTarget]),
   );
 
-  const activeStationDisplayName = activeStation ? getStationDisplayName(activeStation, dict) : '';
+  // Refs mirror state so parent commands landing in the same tick (setStation + togglePlay)
+  // always act on the latest selection and list.
+  const listRef = useRef<EmbedStationList>(stationList);
+  listRef.current = stationList;
+  const presetRef = useRef<EmbedPreset>(effectivePreset);
+  presetRef.current = effectivePreset;
+  const activeIdRef = useRef<string | null>(activeStationId);
+  const isPlayingRef = useRef(false);
+  const storageRef = useRef<EmbedStorage | null>(null);
+  const favoritesRef = useRef<string[]>([]);
+  const recentsRef = useRef<string[]>([]);
+  const lastStationsRef = useRef<EmbedLastStationMap>({});
+  const userChoseRef = useRef(false);
+
+  const selectStationId = useCallback((id: string | null): void => {
+    activeIdRef.current = id;
+    setActiveStationId(id);
+  }, []);
+
+  const currentStation = useCallback(
+    (): Station | null =>
+      findEmbedStation(listRef.current, activeIdRef.current) ?? listRef.current.stations[0] ?? null,
+    [],
+  );
+
+  // Load favorites / recents / last station per preset (guarded: may be unavailable in iframes).
+  useEffect(() => {
+    const storage = getEmbedStorage();
+    storageRef.current = storage;
+    favoritesRef.current = readEmbedFavorites(storage);
+    recentsRef.current = readEmbedRecents(storage);
+    lastStationsRef.current = readEmbedLastStations(storage);
+    setFavorites(favoritesRef.current);
+    setRecents(recentsRef.current);
+    if (userChoseRef.current) return;
+    const list = listRef.current;
+    if (resolveEmbedStationId(list, safeInitialStationId)) return;
+    const remembered = resolveEmbedStationId(list, lastStationsRef.current[presetRef.current]);
+    if (remembered) selectStationId(remembered);
+  }, [safeInitialStationId, selectStationId]);
+
+  const activeStation = useMemo(
+    () => findEmbedStation(stationList, activeStationId) ?? visibleStations[0] ?? null,
+    [stationList, visibleStations, activeStationId],
+  );
+
+  const activeStationDisplayName = activeStation ? getName(activeStation) : '';
+
+  const rememberPlayed = useCallback((stationId: string): void => {
+    const nextRecents = pushRecentId(recentsRef.current, stationId);
+    recentsRef.current = nextRecents;
+    setRecents(nextRecents);
+    writeEmbedRecents(storageRef.current, nextRecents);
+    lastStationsRef.current = withLastStation(lastStationsRef.current, presetRef.current, stationId);
+    writeEmbedLastStations(storageRef.current, lastStationsRef.current);
+  }, []);
+
+  const pausePlayback = useCallback((): void => {
+    getWebAudioEngine().pause();
+    isPlayingRef.current = false;
+    setIsPlaying(false);
+  }, []);
 
   // CRITICAL: Audio is ONLY started on explicit user click (or explicit parent command) — never on mount!
-  const handleSelectAndPlay = useCallback(
+  const startStation = useCallback(
     async (station: Station): Promise<void> => {
-      if ((isLockedLobbySafe || effectivePreset === 'lobby-safe') && station.lobbySafe !== true) {
+      if ((isLockedLobbySafe || presetRef.current === 'lobby-safe') && station.lobbySafe !== true) {
         return;
       }
+      const visible = findEmbedStation(listRef.current, station.id);
+      if (!visible) return;
 
-      const engine = getWebAudioEngine();
-
-      if (activeStationId === station.id && isPlaying) {
-        engine.pause();
+      userChoseRef.current = true;
+      selectStationId(visible.id);
+      rememberPlayed(visible.id);
+      try {
+        await getWebAudioEngine().playStation(visible);
+      } catch {
+        isPlayingRef.current = false;
         setIsPlaying(false);
         return;
       }
-
-      setActiveStationId(station.id);
-      await engine.playStation(station);
+      isPlayingRef.current = true;
       setIsPlaying(true);
     },
-    [isLockedLobbySafe, effectivePreset, activeStationId, isPlaying],
+    [isLockedLobbySafe, selectStationId, rememberPlayed],
+  );
+
+  const handleSelectAndPlay = useCallback(
+    async (station: Station): Promise<void> => {
+      const current = currentStation();
+      if (current?.id === station.id && isPlayingRef.current) {
+        pausePlayback();
+        return;
+      }
+      await startStation(station);
+    },
+    [currentStation, pausePlayback, startStation],
   );
 
   const handleTogglePlay = useCallback(async (): Promise<void> => {
-    if (!activeStation) return;
-    await handleSelectAndPlay(activeStation);
-  }, [activeStation, handleSelectAndPlay]);
+    const station = currentStation();
+    if (!station) return;
+    await handleSelectAndPlay(station);
+  }, [currentStation, handleSelectAndPlay]);
+
+  /** Host `setStation`: selects a visible station; switches audio only if already playing. */
+  const handleSetStation = useCallback(
+    (raw: unknown): void => {
+      const station = findEmbedStation(listRef.current, parseStationParam(raw));
+      if (!station) return;
+      userChoseRef.current = true;
+      if (isPlayingRef.current) {
+        if (currentStation()?.id !== station.id) void startStation(station);
+        return;
+      }
+      selectStationId(station.id);
+    },
+    [currentStation, selectStationId, startStation],
+  );
+
+  const handleToggleFavorite = useCallback((stationId: string): void => {
+    const next = toggleFavoriteForStation(listRef.current, favoritesRef.current, stationId);
+    favoritesRef.current = next;
+    setFavorites(next);
+    writeEmbedFavorites(storageRef.current, next);
+  }, []);
+
+  // Preset switch (host chips): resume the guest's last station of that preset.
+  const previousPresetRef = useRef<EmbedPreset>(effectivePreset);
+  useEffect(() => {
+    if (previousPresetRef.current === effectivePreset) return;
+    previousPresetRef.current = effectivePreset;
+    setQuery('');
+    const list = listRef.current;
+    if (isPlayingRef.current && resolveEmbedStationId(list, activeIdRef.current)) return;
+    const nextId = pickEmbedStationId(list, [lastStationsRef.current[effectivePreset], soundscapeTarget]);
+    selectStationId(nextId);
+    if (isPlayingRef.current) {
+      const next = findEmbedStation(list, nextId);
+      if (next) {
+        void startStation(next);
+      } else {
+        pausePlayback();
+      }
+    }
+  }, [effectivePreset, soundscapeTarget, selectStationId, startStation, pausePlayback]);
 
   const handleToggleMute = useCallback((): void => {
     const engine = getWebAudioEngine();
@@ -605,11 +727,13 @@ export function EmbedPlayerWidget({
     );
   }, [isPlaying, muted, effectivePreset, activeStation?.id, activeStationDisplayName, getTargetOrigin]);
 
-  // Outbound ResizeObserver postMessage (height clamped 64..420)
+  // Outbound ResizeObserver postMessage (border-box height of the content, clamped 64..560).
+  // Card mode measures the inner content wrapper, so the iframe can shrink as well as grow
+  // (the root fills the iframe viewport with `min-h-screen`).
   useEffect(() => {
     if (typeof window === 'undefined' || window.parent === window) return;
     if (typeof ResizeObserver !== 'function') return;
-    const node = rootRef.current;
+    const node = measureRef.current ?? rootRef.current;
     if (!node) return;
 
     const postHeight = (measured: number): void => {
@@ -618,7 +742,7 @@ export function EmbedPlayerWidget({
       window.parent.postMessage(
         {
           type: 'ez2listen:resize',
-          height: clampEmbedHeight(measured),
+          height: clampEmbedHeight(Math.ceil(measured)),
         },
         targetOrigin,
       );
@@ -626,8 +750,8 @@ export function EmbedPlayerWidget({
 
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
-      const measured = entry?.contentRect?.height ?? node.getBoundingClientRect().height;
-      postHeight(measured);
+      const borderBox = entry?.borderBoxSize?.[0]?.blockSize;
+      postHeight(typeof borderBox === 'number' ? borderBox : node.getBoundingClientRect().height);
     });
     observer.observe(node);
 
@@ -645,7 +769,7 @@ export function EmbedPlayerWidget({
       if (window.parent !== window && event.source && event.source !== window.parent) return;
 
       const data = event.data as
-        | { type?: unknown; action?: unknown; preset?: unknown }
+        | { type?: unknown; action?: unknown; preset?: unknown; stationId?: unknown }
         | null
         | undefined;
       if (!data || typeof data !== 'object' || data.type !== 'ez2listen:command') return;
@@ -655,11 +779,13 @@ export function EmbedPlayerWidget({
           void handleTogglePlay();
           break;
         case 'pause':
-          getWebAudioEngine().pause();
-          setIsPlaying(false);
+          pausePlayback();
           break;
         case 'toggleMute':
           handleToggleMute();
+          break;
+        case 'setStation':
+          handleSetStation(data.stationId);
           break;
         case 'setPreset': {
           if (isLockedLobbySafe) return;
@@ -677,7 +803,39 @@ export function EmbedPlayerWidget({
     return () => {
       window.removeEventListener('message', handleMessage);
     };
-  }, [handleTogglePlay, handleToggleMute, isLockedLobbySafe]);
+  }, [handleTogglePlay, handleToggleMute, handleSetStation, pausePlayback, isLockedLobbySafe]);
+
+  const favoriteSet = useMemo(() => resolveFavoriteSet(stationList, favorites), [stationList, favorites]);
+  const pinnedStations = useMemo(
+    () => buildPinnedEmbedStations(stationList, favorites, recents),
+    [stationList, favorites, recents],
+  );
+  const showSearch = visibleStations.length > EMBED_SEARCH_THRESHOLD;
+  const listedStations = useMemo(
+    () => (showSearch ? filterStationsByQuery(visibleStations, query, getName) : visibleStations),
+    [showSearch, visibleStations, query, getName],
+  );
+
+  // Keep the active station visible inside the scrollable list (scrolls the list only, never
+  // the page / host document — so no scrollIntoView).
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeStationIdForScroll = activeStation?.id ?? null;
+  useEffect(() => {
+    const container = listContainerRef.current;
+    if (!container || !activeStationIdForScroll) return;
+    const row = Array.from(container.children).find(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && child.getAttribute('data-station-id') === activeStationIdForScroll,
+    );
+    if (!row) return;
+    const rowTop = row.offsetTop;
+    const rowBottom = rowTop + row.offsetHeight;
+    if (rowTop < container.scrollTop) {
+      container.scrollTop = rowTop;
+    } else if (rowBottom > container.scrollTop + container.clientHeight) {
+      container.scrollTop = rowBottom - container.clientHeight;
+    }
+  }, [activeStationIdForScroll, effectivePreset]);
 
   const isKioskLobbySafe = mode === 'kiosk' && effectivePreset === 'lobby-safe';
   const isMini = mode === 'mini';
@@ -999,10 +1157,30 @@ export function EmbedPlayerWidget({
   }
 
   const containerClass = isGuide2026
-    ? 'theme-guide2026 min-h-screen w-full p-3 sm:p-4'
+    ? 'theme-guide2026 min-h-screen w-full'
     : isLight
-      ? 'ez-pastel-canvas min-h-screen w-full p-3 text-slate-900 sm:p-4'
-      : 'ez-mesh-bg min-h-screen w-full p-3 text-slate-100 sm:p-4';
+      ? 'ez-pastel-canvas min-h-screen w-full text-slate-900'
+      : 'ez-mesh-bg min-h-screen w-full text-slate-100';
+
+  const stationToneClass = (isSelected: boolean, isActivePlaying: boolean): string =>
+    isActivePlaying
+      ? 'bg-blue-600 text-white shadow-sm'
+      : isSelected
+        ? isGuide2026
+          ? 'g26-pill'
+          : isLight
+            ? 'bg-slate-900 text-white'
+            : 'border border-blue-500/60 bg-blue-500/20 text-blue-200'
+        : isGuide2026
+          ? 'border border-slate-900/10 bg-white/75 text-slate-800 hover:bg-white'
+          : isLight
+            ? 'border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
+            : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-blue-500/50 hover:text-white';
+
+  const searchInputClass =
+    isGuide2026 || isLight
+      ? 'border border-slate-900/10 bg-white/85 text-slate-900 placeholder:text-slate-500 focus:border-blue-500/60'
+      : 'border border-slate-700 bg-slate-900/80 text-slate-100 placeholder:text-slate-500 focus:border-blue-500/60';
 
   const cardClass = isGuide2026
     ? 'g26-glass rounded-3xl p-4 shadow-sm'
@@ -1029,6 +1207,7 @@ export function EmbedPlayerWidget({
       data-preset={effectivePreset}
       data-mode={mode}
     >
+      <div ref={measureRef} className="p-3 sm:p-4">
       <div className={`mx-auto max-w-xl ${cardClass}`}>
         {safeStayName ? (
           <div role="status" className={welcomeBannerClass}>
@@ -1098,52 +1277,125 @@ export function EmbedPlayerWidget({
           </div>
         </div>
 
+        {pinnedStations.length > 0 ? (
+          <div className="mt-3" role="group" aria-label={stationCopy.pinnedLabel}>
+            <p className={`mb-1 text-[10px] font-semibold uppercase tracking-wide ${mutedTextClass}`}>
+              {stationCopy.pinnedLabel}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {pinnedStations.map(({ station, kind }) => {
+                const isSelected = activeStation?.id === station.id;
+                const isActivePlaying = isSelected && isPlaying;
+                return (
+                  <button
+                    key={`pinned-${station.id}`}
+                    type="button"
+                    data-pinned-station-id={station.id}
+                    data-pinned-kind={kind}
+                    aria-pressed={isActivePlaying}
+                    onClick={() => {
+                      void handleSelectAndPlay(station);
+                    }}
+                    className={`inline-flex min-w-0 max-w-[calc(50%-0.1875rem)] items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${stationToneClass(
+                      isSelected,
+                      isActivePlaying,
+                    )}`}
+                  >
+                    {kind === 'favorite' ? (
+                      <Star className="h-3 w-3 shrink-0 fill-current" aria-hidden="true" />
+                    ) : (
+                      <History className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="truncate">{getName(station)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {showSearch ? (
+          <label className="relative mt-2.5 block">
+            <span className="sr-only">{stationCopy.searchPlaceholder}</span>
+            <Search
+              className={`pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 ${mutedTextClass}`}
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={stationCopy.searchPlaceholder}
+              autoComplete="off"
+              enterKeyHint="search"
+              maxLength={60}
+              className={`w-full rounded-full py-1 pl-8 pr-3 text-[16px] leading-6 outline-none transition sm:text-xs ${searchInputClass}`}
+            />
+          </label>
+        ) : null}
+
         <div
-          className="mt-3.5 flex flex-wrap gap-2"
+          ref={listContainerRef}
+          className={`relative mt-2 grid grid-cols-1 gap-1 overflow-y-auto overscroll-contain pr-0.5 sm:grid-cols-2 ${
+            pinnedStations.length > 2 ? 'max-h-[8rem]' : 'max-h-[9.5rem]'
+          }`}
           role="list"
           aria-label={dict.embed.presetStationsAria}
         >
-          {visibleStations.map((station) => {
+          {listedStations.map((station) => {
             const isSelected = activeStation?.id === station.id;
             const isActivePlaying = isSelected && isPlaying;
-            const displayName = getStationDisplayName(station, dict);
+            const isFavorite = favoriteSet.has(station.id);
+            const displayName = getName(station);
             return (
-              <button
+              <div
                 key={station.id}
-                type="button"
-                role="listitem"
-                onClick={() => {
-                  void handleSelectAndPlay(station);
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  isActivePlaying
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : isSelected
-                      ? isGuide2026
-                        ? 'g26-pill'
-                        : isLight
-                          ? 'bg-slate-900 text-white'
-                          : 'border border-blue-500/60 bg-blue-500/20 text-blue-200'
-                      : isGuide2026
-                        ? 'border border-slate-900/10 bg-white/75 text-slate-800 hover:bg-white'
-                        : isLight
-                          ? 'border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          : 'border border-slate-800 bg-slate-900/80 text-slate-300 hover:border-blue-500/50 hover:text-white'
-                }`}
+                data-station-id={station.id}
+                className={`flex min-w-0 items-center rounded-xl transition ${stationToneClass(
+                  isSelected,
+                  isActivePlaying,
+                )}`}
               >
-                {station.providerId === 'soundscape' ? (
-                  <Sparkles className="h-3 w-3" />
-                ) : (
-                  <Play className="h-3 w-3" />
-                )}
-                <span>{displayName}</span>
-              </button>
+                <button
+                  type="button"
+                  role="listitem"
+                  onClick={() => {
+                    void handleSelectAndPlay(station);
+                  }}
+                  aria-pressed={isActivePlaying}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 pl-2.5 pr-1 text-left text-xs font-semibold"
+                >
+                  {station.providerId === 'soundscape' ? (
+                    <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Play className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="truncate">{displayName}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleFavorite(station.id)}
+                  aria-pressed={isFavorite}
+                  aria-label={`${isFavorite ? stationCopy.removeFavorite : stationCopy.addFavorite}: ${displayName}`}
+                  title={isFavorite ? stationCopy.removeFavorite : stationCopy.addFavorite}
+                  className={`mr-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition ${
+                    isFavorite ? 'opacity-100' : 'opacity-45 hover:opacity-100'
+                  }`}
+                >
+                  <Star className={`h-3.5 w-3.5 ${isFavorite ? 'fill-current' : ''}`} aria-hidden="true" />
+                </button>
+              </div>
             );
           })}
         </div>
+        {showSearch && listedStations.length === 0 ? (
+          <p role="status" className={`mt-1.5 text-[11px] ${mutedTextClass}`}>
+            {stationCopy.noMatches}
+          </p>
+        ) : null}
 
-        <div className={`mt-3 flex items-center justify-between text-[11px] ${mutedTextClass}`}>
-          <span>
+        <div className={`mt-3 flex items-center justify-between gap-2 text-[11px] ${mutedTextClass}`}>
+          <span className="min-w-0 truncate">
             {isPlaying && activeStation
               ? `${playingLabel}: ${activeStationDisplayName}`
               : tapToPlayLabel}
@@ -1152,11 +1404,12 @@ export function EmbedPlayerWidget({
             href={fullAppHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+            className="shrink-0 font-medium text-blue-600 hover:underline dark:text-blue-400"
           >
             ez2listen.com
           </a>
         </div>
+      </div>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import {
   getSoundscapeStations,
 } from '@ez2listen/core';
 import { EmbedPlayerWidget } from '../../components/EmbedPlayerWidget';
+import { parseStationParam } from '../../lib/embed-stations';
 import { isLocale } from '../../lib/i18n/locales';
 import {
   parseCountryParam,
@@ -58,6 +59,7 @@ interface EmbedPageProps {
     country?: string;
     soundscape?: string;
     ref?: string;
+    station?: string;
   }>;
 }
 
@@ -71,6 +73,8 @@ export default async function EmbedPage({
   const country = parseCountryParam(params.country);
   const soundscape = parseSoundscapeParam(params.soundscape);
   const ref = sanitizeAffiliateParam(params.ref);
+  // `?station=<id|slug>`: initial station, ignored by the widget when not visible for the preset.
+  const initialStationId = parseStationParam(params.station);
 
   const config: EmbedConfig = {
     preset,
@@ -103,5 +107,12 @@ export default async function EmbedPage({
           ...countryStations,
         ];
 
-  return <EmbedPlayerWidget config={config} stations={stations} stayName={stayName} />;
+  return (
+    <EmbedPlayerWidget
+      config={config}
+      stations={stations}
+      stayName={stayName}
+      initialStationId={initialStationId}
+    />
+  );
 }

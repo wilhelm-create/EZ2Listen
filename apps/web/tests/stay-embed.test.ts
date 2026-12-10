@@ -4,7 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import {
   getCuratedZeroAdStations,
   getRadioParadiseStations,
+  getRomaniaFallbackStations,
+  getSomaFmFallbackStations,
   getSoundscapeStations,
+  type EmbedConfig,
 } from '@ez2listen/core';
 
 const mockPlayStation = vi.fn().mockResolvedValue(undefined);
@@ -42,6 +45,7 @@ afterEach(() => {
   mockPause.mockClear();
   mockSetMuted.mockClear();
   vi.restoreAllMocks();
+  window.localStorage.clear();
 });
 
 describe('stay-params query parsers', () => {
@@ -110,7 +114,7 @@ describe('Embed origin allowlist & height clamping', () => {
     expect(resolveEmbedTargetOrigin('https://evil.com/page')).toBeNull();
     expect(clampEmbedHeight(20)).toBe(64);
     expect(clampEmbedHeight(240)).toBe(240);
-    expect(clampEmbedHeight(900)).toBe(420);
+    expect(clampEmbedHeight(900)).toBe(560);
   });
 });
 
@@ -284,5 +288,195 @@ describe('EmbedPlayerWidget modes, A3 white-label & postMessage protocol', () =>
     render(element);
     expect(screen.getByText(/Bun venit, oaspete la/i)).toBeTruthy();
     expect(screen.getAllByRole('listitem')).toHaveLength(21);
+  });
+});
+
+describe('EmbedPlayerWidget station picker (dedupe, favorites, recents, station param, setStation)', () => {
+  const roStations = getRomaniaFallbackStations().filter(
+    (s) => s.adFreeTier === 'verified_zero_ads' || s.adFreeTier === 'curated_protected',
+  );
+  const chillStations = [
+    ...getSoundscapeStations(),
+    ...getRadioParadiseStations(),
+    ...getSomaFmFallbackStations(),
+    ...getCuratedZeroAdStations(),
+    ...roStations,
+  ];
+  const chillConfig: EmbedConfig = {
+    preset: 'chill',
+    theme: 'guide2026',
+    lang: 'ro',
+    compact: false,
+    mode: 'card',
+    country: 'RO',
+  };
+
+  function stationRows(): HTMLElement[] {
+    return screen.getAllByRole('listitem');
+  }
+
+  function command(data: Record<string, unknown>): void {
+    fireEvent(window, new MessageEvent('message', { origin: 'https://ez2stay.com', data }));
+  }
+
+  it('renders the RO chill list without duplicates and with the news station last', () => {
+    render(React.createElement(EmbedPlayerWidget, { config: chillConfig, stations: chillStations }));
+    const names = stationRows().map((row) => row.textContent ?? '');
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.filter((n) => n.includes('Antena Satelor'))).toHaveLength(1);
+    expect(names.filter((n) => n.includes('România Cultural'))).toHaveLength(1);
+    expect(names[names.length - 1]).toContain('Actualități');
+    expect(names[0]).not.toContain('Actualități');
+    // 8 stations: no search box needed, no pinned row before the guest picks anything.
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Favorite și recente' })).toBeNull();
+  });
+
+  it('stars a favorite (persisted) and shows it plus recents in the pinned row', async () => {
+    render(React.createElement(EmbedPlayerWidget, { config: chillConfig, stations: chillStations }));
+    fireEvent.click(screen.getByRole('button', { name: /Adaugă la favorite: Radio România Antena Satelor/ }));
+    expect(JSON.parse(window.localStorage.getItem('ez2listen:embed:favorites:v1') ?? '[]')).toEqual([
+      'publicradio:srr-antena-satelor',
+    ]);
+    const pinned = screen.getByRole('group', { name: 'Favorite și recente' });
+    expect(pinned.textContent).toContain('Antena Satelor');
+
+    const cultural = stationRows().find((row) => row.textContent?.includes('România Cultural'));
+    fireEvent.click(cultural as HTMLElement);
+    await waitFor(() => expect(mockPlayStation).toHaveBeenCalledTimes(1));
+    expect(mockPlayStation.mock.calls[0]?.[0]?.id).toBe('publicradio:srr-cultural');
+    expect(JSON.parse(window.localStorage.getItem('ez2listen:embed:recents:v1') ?? '[]')).toEqual([
+      'publicradio:srr-cultural',
+    ]);
+    expect(JSON.parse(window.localStorage.getItem('ez2listen:embed:last-station:v1') ?? '{}')).toEqual({
+      chill: 'publicradio:srr-cultural',
+    });
+    const kinds = Array.from(
+      screen.getByRole('group', { name: 'Favorite și recente' }).querySelectorAll('[data-pinned-kind]'),
+    ).map((el) => el.getAttribute('data-pinned-kind'));
+    expect(kinds).toEqual(['favorite', 'recent']);
+
+    // Un-star removes it from storage and from the pinned favorites.
+    fireEvent.click(screen.getByRole('button', { name: /Elimină din favorite: Radio România Antena Satelor/ }));
+    expect(JSON.parse(window.localStorage.getItem('ez2listen:embed:favorites:v1') ?? '[]')).toEqual([]);
+  });
+
+  it('resumes the remembered station of the preset (station param wins when visible)', async () => {
+    window.localStorage.setItem(
+      'ez2listen:embed:last-station:v1',
+      JSON.stringify({ chill: 'radiobrowser:ro-muzical' }),
+    );
+    render(React.createElement(EmbedPlayerWidget, { config: chillConfig, stations: chillStations }));
+    command({ type: 'ez2listen:command', action: 'togglePlay' });
+    await waitFor(() => expect(mockPlayStation).toHaveBeenCalledTimes(1));
+    expect(mockPlayStation.mock.calls[0]?.[0]?.id).toBe('publicradio:srr-muzical');
+    cleanup();
+    mockPlayStation.mockClear();
+
+    render(
+      React.createElement(EmbedPlayerWidget, {
+        config: chillConfig,
+        stations: chillStations,
+        initialStationId: 'radiobrowser:ro-antena-satelor',
+      }),
+    );
+    command({ type: 'ez2listen:command', action: 'togglePlay' });
+    await waitFor(() => expect(mockPlayStation).toHaveBeenCalledTimes(1));
+    expect(mockPlayStation.mock.calls[0]?.[0]?.id).toBe('publicradio:srr-antena-satelor');
+  });
+
+  it('ignores a station param that is not visible (lobby-safe wins)', async () => {
+    render(
+      React.createElement(EmbedPlayerWidget, {
+        config: { ...chillConfig, preset: 'lobby-safe' },
+        stations: chillStations,
+        initialStationId: 'radioparadise:mellow',
+      }),
+    );
+    command({ type: 'ez2listen:command', action: 'togglePlay' });
+    await waitFor(() => expect(mockPlayStation).toHaveBeenCalledTimes(1));
+    expect(mockPlayStation.mock.calls[0]?.[0]?.lobbySafe).toBe(true);
+    // 21 lobby-safe stations > 8: search box is shown and filters the list.
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'zzzz-no-match' } });
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+    expect(screen.getByText('Niciun post nu corespunde căutării')).toBeTruthy();
+  });
+
+  it('setStation + togglePlay in the same tick plays the new station and reports stationId', async () => {
+    const postMessageSpy = vi.fn();
+    Object.defineProperty(window, 'parent', {
+      configurable: true,
+      value: { postMessage: postMessageSpy },
+    });
+    Object.defineProperty(document, 'referrer', {
+      configurable: true,
+      value: 'https://ez2stay.com/guidebook/demo',
+    });
+
+    render(React.createElement(EmbedPlayerWidget, { config: chillConfig, stations: chillStations }));
+    command({ type: 'ez2listen:command', action: 'setStation', stationId: 'radiobrowser:ro-cultural' });
+    command({ type: 'ez2listen:command', action: 'togglePlay' });
+    await waitFor(() => expect(mockPlayStation).toHaveBeenCalledTimes(1));
+    expect(mockPlayStation.mock.calls[0]?.[0]?.id).toBe('publicradio:srr-cultural');
+    await waitFor(() => {
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'ez2listen:state',
+          isPlaying: true,
+          preset: 'chill',
+          stationId: 'publicradio:srr-cultural',
+          stationName: 'Radio România Cultural',
+        }),
+        'https://ez2stay.com',
+      );
+    });
+
+    // While playing, setStation switches audio; unknown or hidden ids are ignored.
+    command({ type: 'ez2listen:command', action: 'setStation', stationId: 'somafm:groovesalad' });
+    await waitFor(() => expect(mockPlayStation).toHaveBeenCalledTimes(2));
+    expect(mockPlayStation.mock.calls[1]?.[0]?.id).toBe('somafm:groovesalad');
+    command({ type: 'ez2listen:command', action: 'setStation', stationId: 'not-a-station' });
+    command({ type: 'ez2listen:command', action: 'setStation', stationId: '<script>' });
+    expect(mockPlayStation).toHaveBeenCalledTimes(2);
+
+    // Untrusted origins cannot switch stations.
+    fireEvent(
+      window,
+      new MessageEvent('message', {
+        origin: 'https://evil.example',
+        data: { type: 'ez2listen:command', action: 'setStation', stationId: 'radioparadise:mellow' },
+      }),
+    );
+    expect(mockPlayStation).toHaveBeenCalledTimes(2);
+  });
+
+  it('setStation after setPreset resolves against the new preset list', async () => {
+    render(React.createElement(EmbedPlayerWidget, { config: chillConfig, stations: chillStations }));
+    command({ type: 'ez2listen:command', action: 'setPreset', preset: 'jazz' });
+    await waitFor(() =>
+      expect(
+        screen.getByText((_, el) => el?.getAttribute('data-preset') === 'jazz' && el.tagName === 'DIV'),
+      ).toBeTruthy(),
+    );
+    command({ type: 'ez2listen:command', action: 'setStation', stationId: 'swiss:jazz' });
+    command({ type: 'ez2listen:command', action: 'togglePlay' });
+    await waitFor(() => expect(mockPlayStation).toHaveBeenCalledTimes(1));
+    expect(mockPlayStation.mock.calls[0]?.[0]?.id).toBe('swiss:jazz');
+  });
+
+  it('EmbedPage passes a sanitized station param to the widget', async () => {
+    const element = await EmbedPage({
+      searchParams: Promise.resolve({
+        preset: 'chill',
+        lang: 'ro',
+        country: 'RO',
+        station: 'radio-romania-antena-satelor',
+      }),
+    });
+    render(element);
+    command({ type: 'ez2listen:command', action: 'togglePlay' });
+    await waitFor(() => expect(mockPlayStation).toHaveBeenCalledTimes(1));
+    expect(mockPlayStation.mock.calls[0]?.[0]?.name).toBe('Radio România Antena Satelor');
   });
 });
