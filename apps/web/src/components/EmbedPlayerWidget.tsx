@@ -209,6 +209,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Отсканируйте: бесплатное аудио для сна и поездок',
     localBadgePrefix: 'Местное',
   },
+  tr: {
+    proBadge: '%100 Telifsiz · Meslek Birliğinden Muaf',
+    proPopoverTitle: 'Prosedürel Ses Ortamları Neden Telif Lisansı Gerektirmez?',
+    proPopoverBody:
+      '8 ses ortamının tümü tarayıcınızda Web Audio API aracılığıyla gerçek zamanlı ve matematiksel olarak sentezlenir. Hiçbir telifli kayıt, üçüncü taraf yayını veya MESAM / MSG / MÜ-YAP gibi meslek birliği repertuvarı içermez.',
+    proPopoverClose: 'Lisans bilgisini kapat',
+    receptionLabel: 'Resepsiyon ve Lobi Kiosku',
+    qrToggleLabel: 'Misafir QR',
+    qrCaption: 'Ücretsiz uyku ve seyahat sesi için okutun',
+    localBadgePrefix: 'Yerel',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
