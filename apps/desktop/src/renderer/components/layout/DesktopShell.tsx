@@ -596,23 +596,33 @@ function DiscoverHomeView({
 
   const isSearchMode = searchQuery.trim().length > 0;
 
+  const searchHaystacks = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const station of stations) {
+      map.set(
+        station.id,
+        [
+          station.name,
+          station.brandName ?? '',
+          station.description ?? '',
+          station.providerId,
+          ...station.tags,
+        ]
+          .join(' ')
+          .toLowerCase(),
+      );
+    }
+    return map;
+  }, [stations]);
+
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    const matched = stations.filter((station) => {
-      const haystack = [
-        station.name,
-        station.brandName ?? '',
-        station.description ?? '',
-        station.providerId,
-        ...station.tags,
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(q);
-    });
+    const matched = stations.filter((station) =>
+      (searchHaystacks.get(station.id) ?? '').includes(q),
+    );
     return dedupeAndSortStations(matched, remoteStations, pinnedIds, searchQuery);
-  }, [stations, remoteStations, searchQuery, pinnedIds]);
+  }, [stations, searchHaystacks, remoteStations, searchQuery, pinnedIds]);
 
   const artistCategory = useMemo(() => {
     const tag = artistMatch?.mappedTag?.trim().toLowerCase();
@@ -1270,6 +1280,29 @@ export function DesktopAppRoot() {
   const toggleFullscreen = usePlayerStore((s) => s.toggleFullscreen);
   const openMiniPlayer = usePlayerStore((s) => s.openMiniPlayer);
   const closeShareModal = usePlayerStore((s) => s.closeShareModal);
+  const stations = usePlayerStore((s) => s.stations);
+  const activeStation = usePlayerStore((s) => s.activeStation);
+  const brokenUndoToast = usePlayerStore((s) => s.brokenUndoToast);
+  const streamErrorPrompt = usePlayerStore((s) => s.streamErrorPrompt);
+  const feedbackErrorToast = usePlayerStore((s) => s.feedbackErrorToast);
+  const reportStationBroken = usePlayerStore((s) => s.reportStationBroken);
+  const undoReportStationBroken = usePlayerStore((s) => s.undoReportStationBroken);
+  const dismissStreamErrorPrompt = usePlayerStore((s) => s.dismissStreamErrorPrompt);
+  const dismissBrokenUndoToast = usePlayerStore((s) => s.dismissBrokenUndoToast);
+  const dismissFeedbackErrorToast = usePlayerStore((s) => s.dismissFeedbackErrorToast);
+
+  useEffect(() => {
+    if (!brokenUndoToast) return;
+    const delay = Math.max(500, brokenUndoToast.expiresAtMs - Date.now());
+    const timer = window.setTimeout(() => dismissBrokenUndoToast(), delay);
+    return () => window.clearTimeout(timer);
+  }, [brokenUndoToast, dismissBrokenUndoToast]);
+
+  useEffect(() => {
+    if (!feedbackErrorToast) return;
+    const timer = window.setTimeout(() => dismissFeedbackErrorToast(), 4500);
+    return () => window.clearTimeout(timer);
+  }, [feedbackErrorToast, dismissFeedbackErrorToast]);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryId | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1598,6 +1631,79 @@ export function DesktopAppRoot() {
       <EqPanel />
       <ShareModal />
       <CommandPalette />
+
+      {/* Stream Error Auto-Prompt, Broken Undo Toast & Daily Cap Notice */}
+      {streamErrorPrompt && (
+        <div
+          role="status"
+          className="apple-glass-dock fixed bottom-28 left-1/2 z-50 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-amber-500/30 bg-slate-900/95 px-4 py-2 text-xs text-amber-200 shadow-lg"
+        >
+          <span>&ldquo;{streamErrorPrompt.stationName}&rdquo; appears offline. Mark as broken?</span>
+          <button
+            type="button"
+            onClick={() => {
+              const target =
+                stations.find((s) => s.id === streamErrorPrompt.stationId) ?? activeStation;
+              if (target) {
+                void reportStationBroken(target, 'no_audio');
+              } else {
+                dismissStreamErrorPrompt();
+              }
+            }}
+            className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-500"
+          >
+            Mark broken
+          </button>
+          <button
+            type="button"
+            onClick={dismissStreamErrorPrompt}
+            className="rounded-lg px-2 py-1 text-[11px] text-slate-300 hover:bg-white/10"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {brokenUndoToast && (
+        <div
+          role="status"
+          className="apple-glass-dock fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2.5 rounded-full bg-slate-900/95 px-4 py-2 text-xs text-slate-100 shadow-lg"
+        >
+          <span>Hidden &ldquo;{brokenUndoToast.stationName}&rdquo; (not working).</span>
+          <button
+            type="button"
+            onClick={() => void undoReportStationBroken(brokenUndoToast.stationId)}
+            className="rounded-full bg-[#3b6df6] px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-[#2b5ce6]"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            onClick={dismissBrokenUndoToast}
+            aria-label="Dismiss"
+            className="rounded-full p-0.5 text-slate-400 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {feedbackErrorToast === 'daily_cap' && (
+        <div
+          role="status"
+          className="apple-glass-dock fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-rose-500/30 bg-slate-900/95 px-4 py-2 text-xs text-rose-200 shadow-lg"
+        >
+          <span>Daily broken-report limit reached (10/day).</span>
+          <button
+            type="button"
+            onClick={dismissFeedbackErrorToast}
+            aria-label="Dismiss"
+            className="rounded-full p-0.5 text-rose-300 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Toast Notification */}
       {toastMessage && (

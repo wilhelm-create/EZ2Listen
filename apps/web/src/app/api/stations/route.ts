@@ -14,6 +14,7 @@ import {
   type Station,
 } from '@ez2listen/core';
 import { filterOnlineStations } from '../../../lib/station-health';
+import { getStationFeedbackStore } from '../../../lib/station-feedback-store';
 import { normalizeCountryCode } from '../../../lib/countries';
 
 const VALID_PRESETS: ReadonlySet<EmbedPreset> = new Set<EmbedPreset>([
@@ -496,6 +497,15 @@ export async function GET(request: Request): Promise<NextResponse> {
   }
 
   stations = await filterOnlineStations(stations);
+
+  try {
+    const hiddenIds = await getStationFeedbackStore().store.getPermanentlyHiddenStationIds();
+    if (hiddenIds.size > 0) {
+      stations = stations.filter((station) => !hiddenIds.has(station.id));
+    }
+  } catch {
+    // Feedback store errors must never break station listing.
+  }
 
   return NextResponse.json(
     {

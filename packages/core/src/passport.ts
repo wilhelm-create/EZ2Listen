@@ -18,6 +18,9 @@ export interface ListeningPassportStats {
   stationMinutes: Record<string, PassportStationRecord>;
   activeDays: string[];
   lastUpdatedIso: string;
+  communityXp?: number;
+  communityXpDateKey?: string;
+  communityXpToday?: number;
 }
 
 export interface RecordListeningMinuteInput {
@@ -119,6 +122,7 @@ export function createEmptyPassportStats(nowDate: Date = new Date()): ListeningP
     stationMinutes: {},
     activeDays: [],
     lastUpdatedIso: nowDate.toISOString(),
+    communityXp: 0,
   };
 }
 
@@ -580,4 +584,40 @@ export function renderListeningPassportCard(
   ctx.restore();
 
   return safeCanvasToDataUrl(canvas);
+}
+
+export function recordCommunityFeedbackXp(
+  stats: ListeningPassportStats,
+  amount: number = 5,
+  nowDate: Date = new Date(),
+  dailyCap: number = 30,
+): { stats: ListeningPassportStats; awardedXp: number } {
+  const safeAmount = Math.max(0, Math.floor(Number.isFinite(amount) ? amount : 0));
+  const safeCap = Math.max(0, Math.floor(Number.isFinite(dailyCap) ? dailyCap : 30));
+  if (safeAmount === 0 || safeCap === 0) {
+    return { stats, awardedXp: 0 };
+  }
+
+  const todayKey = formatLocalDateKey(nowDate);
+  const previousToday =
+    stats.communityXpDateKey === todayKey
+      ? Math.max(0, Math.floor(stats.communityXpToday ?? 0))
+      : 0;
+  const remaining = Math.max(0, safeCap - previousToday);
+  const awardedXp = Math.min(safeAmount, remaining);
+  if (awardedXp <= 0) {
+    return { stats, awardedXp: 0 };
+  }
+
+  const nextCommunityXp = Math.max(0, Math.floor(stats.communityXp ?? 0)) + awardedXp;
+  return {
+    awardedXp,
+    stats: {
+      ...stats,
+      communityXp: nextCommunityXp,
+      communityXpDateKey: todayKey,
+      communityXpToday: previousToday + awardedXp,
+      lastUpdatedIso: nowDate.toISOString(),
+    },
+  };
 }

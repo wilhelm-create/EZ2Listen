@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import {
+  clampCrossfadeMs,
+  clampStationGainDb,
+  removeStationGainMemory,
+  upsertStationGainMemory,
+} from '@ez2listen/core';
+import {
   BUILTIN_EQ_PRESETS,
   DEFAULT_CIRCADIAN_SLOTS,
   DEFAULT_WAKE_ALARM_CONFIG,
@@ -9,6 +15,8 @@ import {
   VALID_SOUNDSCAPE_IDS,
   advancePomodoroPhase,
   buildPomodoroConfig,
+  canStationBeReportedBroken,
+  createEmptyFeedbackSummary,
   createEmptyPassportStats,
   createInitialPomodoroState,
   dedupeLikedSongs,
@@ -25,6 +33,7 @@ import {
   parsePomodoroParam,
   parseSoundscapeMix,
   pickTeleportStation,
+  recordCommunityFeedbackXp,
   recordHistoryTrackEntry,
   recordListeningMinute,
   roundCoarseCoordinates,
@@ -34,6 +43,7 @@ import {
   serializeSoundscapeMix,
   shouldTriggerWakeAlarmAt,
   type AdShieldMode,
+  type BrokenReportReason,
   type CircadianSlotConfig,
   type CircadianSlotId,
   type DownloadedOfflinePack,
@@ -54,6 +64,8 @@ import {
   type SoundscapeId,
   type SoundscapeMixLayer,
   type Station,
+  type StationFeedbackSummary,
+  type StationVote,
   type TeleportMood,
   type WakeAlarmConfig,
   type WeatherAmbienceRecommendation,
@@ -239,6 +251,11 @@ export interface LoadStationsParams {
 export interface WebPlayerState {
   stations: Station[];
   hiddenOfflineIds: string[];
+  locallyHiddenStationIds: string[];
+  stationFeedback: Record<string, StationFeedbackSummary>;
+  brokenUndoToast: { stationId: string; stationName: string; expiresAtMs: number } | null;
+  streamErrorPrompt: { stationId: string; stationName: string; providerId: ProviderId } | null;
+  feedbackErrorToast: string | null;
   loadingStations: boolean;
   activeStation: Station | null;
   nowPlaying: NowPlayingTrack | null;
@@ -417,37 +434,24 @@ export interface WebPlayerState {
     moodOverride?: TeleportMood,
     candidatePoolOverride?: readonly Station[],
   ) => Promise<Station | null>;
+  fetchStationFeedback: (stationIds: readonly string[]) => Promise<void>;
+  voteStation: (
+    stationId: string,
+    vote: StationVote,
+    reason?: BrokenReportReason | null,
+  ) => Promise<void>;
+  reportStationBroken: (
+    station: Station,
+    reason?: BrokenReportReason | null,
+  ) => Promise<void>;
+  undoReportStationBroken: (stationId: string) => Promise<void>;
+  dismissStreamErrorPrompt: () => void;
+  dismissBrokenUndoToast: () => void;
+  dismissFeedbackErrorToast: () => void;
 }
 
 const STORAGE_KEY = 'ez2listen-web-v1';
 const NOW_PLAYING_POLL_MS = 15_000;
-const MAX_STATION_VOLUME_OFFSETS = 200;
-
-function upsertStationVolumeOffset(
-  current: Record<string, number>,
-  stationId: string,
-  db: number,
-): Record<string, number> {
-  const clamped = Math.round(clamp(Number.isFinite(db) ? db : 0, -12, 6) * 2) / 2;
-  const next: Record<string, number> = {};
-  for (const [key, value] of Object.entries(current)) {
-    if (key !== stationId) {
-      next[key] = value;
-    }
-  }
-  next[stationId] = clamped;
-  const keys = Object.keys(next);
-  if (keys.length > MAX_STATION_VOLUME_OFFSETS) {
-    const excess = keys.length - MAX_STATION_VOLUME_OFFSETS;
-    for (let i = 0; i < excess; i += 1) {
-      const oldestKey = keys[i];
-      if (oldestKey !== undefined) {
-        delete next[oldestKey];
-      }
-    }
-  }
-  return next;
-}
 export const SLEEP_FADE_LEAD_MS = 10_000;
 
 let nowPlayingPollTimer: ReturnType<typeof setInterval> | null = null;
@@ -570,13 +574,56 @@ function getDefaultFlatBands(): EqBandGain[] {
   return (flat?.bands ?? []).map((band) => ({ ...band }));
 }
 
-function getSafeStorage(): StateStorage {
+const STORAGE_WRITE_DEBOUNCE_MS = 400;
+const AD_SHIELD_MAX_HOLD_MS = 180_000;
+let adShieldActivatedAtMs = 0;
+
+export function createDebouncedStorage(
+  rawStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+  debounceMs = STORAGE_WRITE_DEBOUNCE_MS,
+): StateStorage & { flush: () => void } {
   const memoryMap = new Map<string, string>();
+  const pendingWrites = new Map<string, string>();
+  const lastWritten = new Map<string, string>();
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  const commitKey = (name: string): void => {
+    const timer = timers.get(name);
+    if (timer) {
+      clearTimeout(timer);
+      timers.delete(name);
+    }
+    const value = pendingWrites.get(name);
+    if (value === undefined) return;
+    pendingWrites.delete(name);
+    if (lastWritten.get(name) === value) return;
+    if (rawStorage) {
+      try {
+        rawStorage.setItem(name, value);
+        lastWritten.set(name, value);
+        return;
+      } catch {
+        // Fallback to memory storage when storage quota is full or blocked.
+      }
+    }
+    memoryMap.set(name, value);
+    lastWritten.set(name, value);
+  };
+
+  const flush = (): void => {
+    for (const key of Array.from(pendingWrites.keys())) {
+      commitKey(key);
+    }
+  };
+
   return {
     getItem: (name: string): string | null => {
-      if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+      if (pendingWrites.has(name)) {
+        return pendingWrites.get(name) ?? null;
+      }
+      if (rawStorage) {
         try {
-          return window.localStorage.getItem(name);
+          return rawStorage.getItem(name);
         } catch {
           return memoryMap.get(name) ?? null;
         }
@@ -584,20 +631,36 @@ function getSafeStorage(): StateStorage {
       return memoryMap.get(name) ?? null;
     },
     setItem: (name: string, value: string): void => {
-      if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
-        try {
-          window.localStorage.setItem(name, value);
-          return;
-        } catch {
-          // Fallback to memory storage when storage quota is full or blocked.
-        }
+      if (lastWritten.get(name) === value && !pendingWrites.has(name)) {
+        return;
       }
-      memoryMap.set(name, value);
+      pendingWrites.set(name, value);
+      if (debounceMs <= 0) {
+        commitKey(name);
+        return;
+      }
+      const existingTimer = timers.get(name);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+      }
+      timers.set(
+        name,
+        setTimeout(() => {
+          commitKey(name);
+        }, debounceMs),
+      );
     },
     removeItem: (name: string): void => {
-      if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+      const existingTimer = timers.get(name);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        timers.delete(name);
+      }
+      pendingWrites.delete(name);
+      lastWritten.delete(name);
+      if (rawStorage) {
         try {
-          window.localStorage.removeItem(name);
+          rawStorage.removeItem(name);
           return;
         } catch {
           // Ignore and clear memory fallback.
@@ -605,7 +668,31 @@ function getSafeStorage(): StateStorage {
       }
       memoryMap.delete(name);
     },
+    flush,
   };
+}
+
+function getSafeStorage(): StateStorage {
+  const hasLocalStorage =
+    typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
+  const isVitest =
+    typeof process !== 'undefined' && Boolean(process.env?.VITEST);
+  const storage = createDebouncedStorage(
+    hasLocalStorage ? window.localStorage : null,
+    isVitest ? 0 : STORAGE_WRITE_DEBOUNCE_MS,
+  );
+  if (typeof window !== 'undefined' && !isVitest) {
+    window.addEventListener('beforeunload', storage.flush);
+    window.addEventListener('pagehide', storage.flush);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          storage.flush();
+        }
+      });
+    }
+  }
+  return storage;
 }
 
 function buildFallbackStations(): Station[] {
@@ -699,22 +786,40 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           },
         });
         engine.subscribe((engineState) => {
-          set((prev) => ({
-            isPlaying: engineState.isPlaying,
-            isBuffering: engineState.isBuffering,
-            dspActive: engineState.dspActive,
-            adShieldActive: engineState.adShieldActive,
-            adShieldReason: engineState.adShieldReason,
-            previewingKey: engineState.isPreviewPlaying ? prev.previewingKey : null,
-            offlineCurrentTimeSec: prev.activeOfflinePackId
-              ? (engineState.currentTimeSec ?? 0)
-              : 0,
-            offlineDurationSec: prev.activeOfflinePackId
-              ? (engineState.durationSec ?? 0) > 0
-                ? engineState.durationSec
-                : prev.offlineDurationSec
-              : 0,
-          }));
+          set((prev) => {
+            let nextStreamErrorPrompt = prev.streamErrorPrompt;
+            if (engineState.isPlaying) {
+              nextStreamErrorPrompt = null;
+            } else if (
+              engineState.status === 'error' &&
+              prev.activeStation &&
+              canStationBeReportedBroken(prev.activeStation) &&
+              !prev.locallyHiddenStationIds.includes(prev.activeStation.id)
+            ) {
+              nextStreamErrorPrompt = {
+                stationId: prev.activeStation.id,
+                stationName: prev.activeStation.name,
+                providerId: prev.activeStation.providerId,
+              };
+            }
+            return {
+              isPlaying: engineState.isPlaying,
+              isBuffering: engineState.isBuffering,
+              dspActive: engineState.dspActive,
+              adShieldActive: engineState.adShieldActive,
+              adShieldReason: engineState.adShieldReason,
+              streamErrorPrompt: nextStreamErrorPrompt,
+              previewingKey: engineState.isPreviewPlaying ? prev.previewingKey : null,
+              offlineCurrentTimeSec: prev.activeOfflinePackId
+                ? (engineState.currentTimeSec ?? 0)
+                : 0,
+              offlineDurationSec: prev.activeOfflinePackId
+                ? (engineState.durationSec ?? 0) > 0
+                  ? engineState.durationSec
+                  : prev.offlineDurationSec
+                : 0,
+            };
+          });
         });
       };
 
@@ -766,6 +871,11 @@ export const useWebPlayerStore = create<WebPlayerState>()(
       return {
         stations: getSoundscapeStations(),
         hiddenOfflineIds: [],
+        locallyHiddenStationIds: [],
+        stationFeedback: {},
+        brokenUndoToast: null,
+        streamErrorPrompt: null,
+        feedbackErrorToast: null,
         loadingStations: false,
         activeStation: null,
         nowPlaying: null,
@@ -1207,9 +1317,9 @@ export const useWebPlayerStore = create<WebPlayerState>()(
 
         setStationVolumeOffset: (stationId: string, db: number): void => {
           if (!stationId) return;
-          const clamped = Math.round(clamp(Number.isFinite(db) ? db : 0, -12, 6) * 2) / 2;
+          const clamped = clampStationGainDb(db);
           set((prev) => ({
-            stationVolumeOffsets: upsertStationVolumeOffset(
+            stationVolumeOffsets: upsertStationGainMemory(
               prev.stationVolumeOffsets,
               stationId,
               clamped,
@@ -1224,9 +1334,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         resetStationVolumeOffset: (stationId: string): void => {
           if (!stationId) return;
           set((prev) => {
-            if (!(stationId in prev.stationVolumeOffsets)) return prev;
-            const next = { ...prev.stationVolumeOffsets };
-            delete next[stationId];
+            const next = removeStationGainMemory(prev.stationVolumeOffsets, stationId);
+            if (next === prev.stationVolumeOffsets) return prev;
             return {
               stationVolumeOffsets: next,
               profileUpdatedAtIso: new Date().toISOString(),
@@ -1238,7 +1347,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         },
 
         setCrossfadeMs: (ms: number): void => {
-          const clamped = clamp(Number.isFinite(ms) ? ms : 0, 0, 5000);
+          const clamped = clampCrossfadeMs(ms);
           getWebAudioEngine().setCrossfadeMs?.(clamped);
           set({
             crossfadeMs: clamped,
@@ -1384,8 +1493,15 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             if (!response.ok) return null;
             const data = (await response.json()) as NowPlayingApiResponse;
 
-            if (data.isAdBreak && adShieldMode === 'music_bridge') {
+            const isVerifiedZeroAds = activeStation.adFreeTier === 'verified_zero_ads';
+            const adHoldExpired =
+              adShieldActive &&
+              adShieldActivatedAtMs > 0 &&
+              Date.now() - adShieldActivatedAtMs >= AD_SHIELD_MAX_HOLD_MS;
+
+            if (data.isAdBreak && !isVerifiedZeroAds && adShieldMode === 'music_bridge' && !adHoldExpired) {
               if (!adShieldActive) {
+                adShieldActivatedAtMs = Date.now();
                 getWebAudioEngine().triggerAdBridge(data.adReason ?? 'Commercial break detected');
                 set((prev) => ({
                   adShieldActive: true,
@@ -1394,7 +1510,8 @@ export const useWebPlayerStore = create<WebPlayerState>()(
                   blockedAdsCount: prev.blockedAdsCount + 1,
                 }));
               }
-            } else if (!data.isAdBreak && adShieldActive && data.track) {
+            } else if (adShieldActive && (!data.isAdBreak || isVerifiedZeroAds || adHoldExpired)) {
+              adShieldActivatedAtMs = 0;
               const engine = getWebAudioEngine();
               engine.restoreFromBridge();
               set({
@@ -2850,6 +2967,225 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           await get().playStation(nextStation);
           return nextStation;
         },
+
+        fetchStationFeedback: async (stationIds: readonly string[]) => {
+          const uniqueIds = Array.from(new Set(stationIds.filter(Boolean))).slice(0, 120);
+          if (uniqueIds.length === 0) return;
+          try {
+            const res = await fetch(
+              `/api/stations/feedback?ids=${encodeURIComponent(uniqueIds.join(','))}`,
+              { cache: 'no-store' },
+            );
+            if (!res.ok) return;
+            const data = (await res.json()) as {
+              summaries?: Record<string, StationFeedbackSummary>;
+              hiddenIds?: string[];
+            };
+            const summaries = data.summaries ?? {};
+            const hiddenSet = new Set(data.hiddenIds ?? []);
+            set((prev) => {
+              const nextFeedback = { ...prev.stationFeedback, ...summaries };
+              const hasHidden =
+                hiddenSet.size > 0 && prev.stations.some((s) => hiddenSet.has(s.id));
+              return hasHidden
+                ? {
+                    stationFeedback: nextFeedback,
+                    stations: prev.stations.filter((s) => !hiddenSet.has(s.id)),
+                  }
+                : { stationFeedback: nextFeedback };
+            });
+          } catch {
+            // Network errors should not disrupt playback or browsing.
+          }
+        },
+
+        voteStation: async (
+          stationId: string,
+          vote: StationVote,
+          reason: BrokenReportReason | null = null,
+        ) => {
+          if (!stationId) return;
+          const prevSummary =
+            get().stationFeedback[stationId] ?? createEmptyFeedbackSummary(stationId);
+
+          const nextSummary: StationFeedbackSummary = { ...prevSummary };
+          if (vote === 'like') {
+            if (prevSummary.userVote === 'like') {
+              nextSummary.likes = Math.max(0, prevSummary.likes - 1);
+              nextSummary.userVote = null;
+            } else {
+              nextSummary.likes += 1;
+              if (prevSummary.userVote === 'dislike') {
+                nextSummary.dislikes = Math.max(0, prevSummary.dislikes - 1);
+              }
+              nextSummary.userVote = 'like';
+            }
+          } else if (prevSummary.userVote === 'dislike' && !reason) {
+            nextSummary.dislikes = Math.max(0, prevSummary.dislikes - 1);
+            nextSummary.userVote = null;
+          } else {
+            if (prevSummary.userVote !== 'dislike') {
+              nextSummary.dislikes += 1;
+            }
+            if (prevSummary.userVote === 'like') {
+              nextSummary.likes = Math.max(0, prevSummary.likes - 1);
+            }
+            nextSummary.userVote = 'dislike';
+            if (reason) nextSummary.userReason = reason;
+          }
+
+          set((prev) => {
+            const shouldAwardXp =
+              nextSummary.userVote !== null && prevSummary.userVote !== nextSummary.userVote;
+            const xpRes = shouldAwardXp
+              ? recordCommunityFeedbackXp(prev.listeningPassport)
+              : { stats: prev.listeningPassport, awardedXp: 0 };
+            return {
+              stationFeedback: { ...prev.stationFeedback, [stationId]: nextSummary },
+              listeningPassport: xpRes.stats,
+            };
+          });
+
+          try {
+            const res = await fetch('/api/stations/feedback', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'vote', stationId, vote, reason }),
+            });
+            if (res.ok) {
+              const data = (await res.json()) as { summary?: StationFeedbackSummary };
+              if (data.summary) {
+                const confirmed = data.summary;
+                set((prev) => ({
+                  stationFeedback: { ...prev.stationFeedback, [stationId]: confirmed },
+                }));
+              }
+            }
+          } catch {
+            // Keep optimistic state if offline.
+          }
+        },
+
+        reportStationBroken: async (
+          station: Station,
+          reason: BrokenReportReason | null = null,
+        ) => {
+          if (!canStationBeReportedBroken(station)) return;
+          const stationId = station.id;
+          const prevSummary =
+            get().stationFeedback[stationId] ?? createEmptyFeedbackSummary(stationId);
+
+          const optimistic: StationFeedbackSummary = {
+            ...prevSummary,
+            brokenReports: prevSummary.userReportedBroken
+              ? prevSummary.brokenReports
+              : prevSummary.brokenReports + 1,
+            userReportedBroken: true,
+            userReason: reason ?? prevSummary.userReason ?? null,
+          };
+
+          set((prev) => {
+            const xpRes = !prevSummary.userReportedBroken
+              ? recordCommunityFeedbackXp(prev.listeningPassport)
+              : { stats: prev.listeningPassport, awardedXp: 0 };
+            return {
+              locallyHiddenStationIds: prev.locallyHiddenStationIds.includes(stationId)
+                ? prev.locallyHiddenStationIds
+                : [...prev.locallyHiddenStationIds, stationId],
+              stationFeedback: { ...prev.stationFeedback, [stationId]: optimistic },
+              brokenUndoToast: {
+                stationId,
+                stationName: station.name,
+                expiresAtMs: Date.now() + 5000,
+              },
+              streamErrorPrompt:
+                prev.streamErrorPrompt?.stationId === stationId ? null : prev.streamErrorPrompt,
+              listeningPassport: xpRes.stats,
+            };
+          });
+
+          try {
+            const res = await fetch('/api/stations/feedback', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'report_broken',
+                stationId,
+                providerId: station.providerId,
+                broken: true,
+                reason,
+              }),
+            });
+            if (res.ok) {
+              const data = (await res.json()) as {
+                accepted: boolean;
+                reason?: string;
+                summary?: StationFeedbackSummary;
+              };
+              if (!data.accepted && data.reason === 'daily_cap') {
+                set((prev) => ({
+                  locallyHiddenStationIds: prev.locallyHiddenStationIds.filter(
+                    (id) => id !== stationId,
+                  ),
+                  stationFeedback: { ...prev.stationFeedback, [stationId]: prevSummary },
+                  brokenUndoToast: null,
+                  feedbackErrorToast: 'daily_cap',
+                }));
+                return;
+              }
+              if (data.summary) {
+                const confirmed = data.summary;
+                set((prev) => ({
+                  stationFeedback: { ...prev.stationFeedback, [stationId]: confirmed },
+                }));
+              }
+            }
+          } catch {
+            // Keep local hide if offline.
+          }
+        },
+
+        undoReportStationBroken: async (stationId: string) => {
+          set((prev) => ({
+            locallyHiddenStationIds: prev.locallyHiddenStationIds.filter((id) => id !== stationId),
+            brokenUndoToast:
+              prev.brokenUndoToast?.stationId === stationId ? null : prev.brokenUndoToast,
+          }));
+          try {
+            const res = await fetch('/api/stations/feedback', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'report_broken',
+                stationId,
+                broken: false,
+              }),
+            });
+            if (res.ok) {
+              const data = (await res.json()) as { summary?: StationFeedbackSummary };
+              if (data.summary) {
+                const confirmed = data.summary;
+                set((prev) => ({
+                  stationFeedback: { ...prev.stationFeedback, [stationId]: confirmed },
+                }));
+              }
+            }
+          } catch {
+            // Local restore already applied.
+          }
+        },
+
+        dismissStreamErrorPrompt: () => {
+          set({ streamErrorPrompt: null });
+        },
+
+        dismissBrokenUndoToast: () => {
+          set({ brokenUndoToast: null });
+        },
+
+        dismissFeedbackErrorToast: () => {
+          set({ feedbackErrorToast: null });
+        },
       };
     },
     {
@@ -2857,6 +3193,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
       storage: createJSONStorage(() => getSafeStorage()),
       partialize: (state) => ({
         likedSongs: state.likedSongs,
+        locallyHiddenStationIds: state.locallyHiddenStationIds,
         recentlyPlayed: state.recentlyPlayed.slice(0, MAX_RECENTLY_PLAYED_ENTRIES),
         pinnedStationIds: state.pinnedStationIds,
         favoriteStations: state.favoriteStations,

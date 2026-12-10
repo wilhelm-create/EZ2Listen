@@ -24,6 +24,7 @@ import { useState } from 'react';
 import { formatOfflineDuration, type SoundscapeId } from '@ez2listen/core';
 import { usePlayerStore } from '../../store/use-player-store';
 import { SpectrumVisualizer } from './SpectrumVisualizer';
+import { StationFeedbackBar } from '../StationFeedbackBar';
 
 const SLEEP_OPTIONS = [0, 15, 30, 45, 60] as const;
 
@@ -81,6 +82,9 @@ export function PlayerBar() {
   const seekOfflineTrack = usePlayerStore((s) => s.seekOfflineTrack);
   const toggleOfflineShuffle = usePlayerStore((s) => s.toggleOfflineShuffle);
   const cycleOfflineRepeatMode = usePlayerStore((s) => s.cycleOfflineRepeatMode);
+  const stationFeedback = usePlayerStore((s) => s.stationFeedback);
+  const voteStation = usePlayerStore((s) => s.voteStation);
+  const reportStationBroken = usePlayerStore((s) => s.reportStationBroken);
 
   const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const [overlayMenuOpen, setOverlayMenuOpen] = useState(false);
@@ -166,6 +170,21 @@ export function PlayerBar() {
             )}
           </div>
           <p className="truncate text-xs text-slate-500 dark:text-slate-400">{trackSubtitle}</p>
+          {activeStation && !isOfflineActive ? (
+            <div className="mt-1">
+              <StationFeedbackBar
+                station={activeStation}
+                summary={stationFeedback[activeStation.id]}
+                onVote={(id, vote, reason) => {
+                  void voteStation(id, vote, reason);
+                }}
+                onReportBroken={(s, reason) => {
+                  void reportStationBroken(s, reason);
+                }}
+                compact
+              />
+            </div>
+          ) : null}
         </div>
 
         <button

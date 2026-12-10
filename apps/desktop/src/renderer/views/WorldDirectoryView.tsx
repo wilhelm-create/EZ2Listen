@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Disc3, Pin, Play, Radio, Search, Sparkles, Waves } from 'lucide-react';
-import { PROVIDER_METADATA, type ProviderId } from '@ez2listen/core';
+import { PROVIDER_METADATA, sortStationsByCommunityRating, type ProviderId } from '@ez2listen/core';
 import { usePlayerStore } from '../store/use-player-store';
+import { StationFeedbackBar } from '../components/StationFeedbackBar';
 
 type DirectoryCategory =
   | 'all'
@@ -47,20 +48,35 @@ export function WorldDirectoryView() {
   const playStation = usePlayerStore((s) => s.playStation);
   const pinStation = usePlayerStore((s) => s.pinStation);
   const unpinStation = usePlayerStore((s) => s.unpinStation);
+  const stationFeedback = usePlayerStore((s) => s.stationFeedback);
+  const locallyHiddenStationIds = usePlayerStore((s) => s.locallyHiddenStationIds);
+  const voteStation = usePlayerStore((s) => s.voteStation);
+  const reportStationBroken = usePlayerStore((s) => s.reportStationBroken);
 
   const [category, setCategory] = useState<DirectoryCategory>('all');
   const [query, setQuery] = useState('');
+  const [sortByRating, setSortByRating] = useState(false);
+
+  const hiddenSet = useMemo(() => new Set(locallyHiddenStationIds), [locallyHiddenStationIds]);
 
   const catalog = useMemo(() => {
     const map = new Map<string, (typeof stations)[number]>();
-    for (const s of stations) map.set(s.id, s);
-    for (const s of customStations) map.set(s.id, s);
+    for (const s of stations) {
+      if (!hiddenSet.has(s.id) && !stationFeedback[s.id]?.permanentlyHidden) {
+        map.set(s.id, s);
+      }
+    }
+    for (const s of customStations) {
+      if (!hiddenSet.has(s.id) && !stationFeedback[s.id]?.permanentlyHidden) {
+        map.set(s.id, s);
+      }
+    }
     return Array.from(map.values());
-  }, [stations, customStations]);
+  }, [stations, customStations, hiddenSet, stationFeedback]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return catalog.filter((station) => {
+    const base = catalog.filter((station) => {
       if (category === 'flac') {
         const isFlac =
           FLAC_PROVIDERS.includes(station.providerId) ||
@@ -90,7 +106,8 @@ export function WorldDirectoryView() {
         station.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [catalog, category, query]);
+    return sortByRating ? sortStationsByCommunityRating(base, stationFeedback) : base;
+  }, [catalog, category, query, sortByRating, stationFeedback]);
 
   const pinnedIds = useMemo(
     () => new Set(pinnedStations.map((p) => p.station.id)),
@@ -147,6 +164,18 @@ export function WorldDirectoryView() {
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setSortByRating((v) => !v)}
+          aria-pressed={sortByRating}
+          className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+            sortByRating
+              ? 'bg-[#3b6df6] text-white shadow-sm'
+              : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/90'
+          }`}
+        >
+          👍 {sortByRating ? 'Top Rated' : 'Default'}
+        </button>
       </div>
 
       {loadingStations ? (
@@ -199,6 +228,16 @@ export function WorldDirectoryView() {
                   <p className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
                     {station.description || station.tags.slice(0, 4).join(' · ')}
                   </p>
+                  <StationFeedbackBar
+                    station={station}
+                    summary={stationFeedback[station.id]}
+                    onVote={(id, vote, reason) => {
+                      void voteStation(id, vote, reason);
+                    }}
+                    onReportBroken={(s, reason) => {
+                      void reportStationBroken(s, reason);
+                    }}
+                  />
                 </div>
 
                 <div className="mt-4 flex items-center justify-between gap-2">

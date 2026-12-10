@@ -805,4 +805,22 @@ export interface SiteDictionary {
     playingBadge: string;
     localMusicBadge: string;
   };
+  feedback: {
+    likeAria: string;
+    dislikeAria: string;
+    brokenCheckboxLabel: string;
+    brokenAria: string;
+    reportedBrokenToast: string;
+    undo: string;
+    streamErrorPrompt: string;
+    markBrokenAction: string;
+    dismiss: string;
+    warningReportsTemplate: string;
+    sortTopRated: string;
+    sortDefault: string;
+    reasonNoAudio: string;
+    reasonBuffering: string;
+    reasonHasAds: string;
+    dailyCapReached: string;
+  };
 }

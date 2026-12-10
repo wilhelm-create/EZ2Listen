@@ -6,9 +6,13 @@ import {
   isSafeExternalUrl,
   parseM3uPlaylist,
   parseOpmlPlaylist,
+  sortStationsByCommunityRating,
   type ArtistDiscoveryMatch,
+  type BrokenReportReason,
   type NowPlayingTrack,
   type Station,
+  type StationFeedbackSummary,
+  type StationVote,
 } from '@ez2listen/core';
 import {
   ArrowLeft,
@@ -57,6 +61,7 @@ import { getCategoryDisplayText, getStationDisplayName } from '../lib/i18n/displ
 import { formatTemplate, getLocalizedCountryName } from '../lib/i18n/locales';
 import type { SiteDictionary } from '../lib/i18n/types';
 import { CountryPickerModal } from './CountryPickerModal';
+import { StationFeedbackBar } from './StationFeedbackBar';
 
 export type ArtistSearchMatch = ArtistDiscoveryMatch & { directStationCount: number };
 
@@ -90,6 +95,10 @@ export interface StationBrowserProps {
   customStations?: Station[];
   onAddCustomStations?: (stations: readonly Station[]) => void;
   onRemoveCustomStation?: (id: string) => void;
+  stationFeedback?: Record<string, StationFeedbackSummary>;
+  locallyHiddenStationIds?: string[];
+  onVoteStation?: (stationId: string, vote: StationVote, reason?: BrokenReportReason | null) => void;
+  onReportBroken?: (station: Station, reason?: BrokenReportReason | null) => void;
 }
 
 const CATEGORY_ICONS: Record<PrimaryCategoryId, React.ComponentType<{ className?: string }>> = {
@@ -735,7 +744,7 @@ function CustomStreamImportModal({
   );
 }
 
-export function StationBrowser({
+export const StationBrowser = React.memo(function StationBrowser({
   stations,
   loading,
   remoteStations = [],
@@ -765,19 +774,31 @@ export function StationBrowser({
   customStations = [],
   onAddCustomStations,
   onRemoveCustomStation,
+  stationFeedback,
+  locallyHiddenStationIds,
+  onVoteStation,
+  onReportBroken,
 }: StationBrowserProps): React.ReactElement {
   const { locale, dict } = useI18n();
+  const [sortByRating, setSortByRating] = useState(false);
   const pinnedSet = useMemo(() => new Set(pinnedStationIds), [pinnedStationIds]);
+  const locallyHiddenSet = useMemo(
+    () => new Set(locallyHiddenStationIds ?? []),
+    [locallyHiddenStationIds],
+  );
   const localCountryName = localCountryCode
     ? getLocalizedCountryName(localCountryCode, locale, getCountryName(localCountryCode))
     : dict.browser.localRadioFallback;
   const localCountryFlag = localCountryCode ? countryCodeToFlag(localCountryCode) : '';
 
   const availableStations = useMemo(() => {
+    const isHidden = (s: Station): boolean =>
+      locallyHiddenSet.has(s.id) || Boolean(stationFeedback?.[s.id]?.permanentlyHidden);
+
     if (isOffline) {
-      return stations.filter((s) => s.providerId === 'soundscape');
+      return stations.filter((s) => s.providerId === 'soundscape' && !isHidden(s));
     }
-    if (customStations.length === 0) return stations;
+    if (customStations.length === 0) return stations.filter((s) => !isHidden(s));
     const seen = new Set(stations.map((s) => s.id));
     const merged = [...stations];
     for (const cs of customStations) {
@@ -786,8 +807,8 @@ export function StationBrowser({
         merged.push(cs);
       }
     }
-    return merged;
-  }, [stations, customStations, isOffline]);
+    return merged.filter((s) => !isHidden(s));
+  }, [stations, customStations, isOffline, locallyHiddenSet, stationFeedback]);
 
   const resolvedFavoriteStations = useMemo(() => {
     if (pinnedStationIds.length === 0) return [];
@@ -847,23 +868,33 @@ export function StationBrowser({
     selectedCategoryDef && (selectedPrimaryEntry || isSelectedMoreGenre),
   );
 
+  const searchHaystacks = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const station of availableStations) {
+      map.set(
+        station.id,
+        [
+          station.name,
+          station.brandName ?? '',
+          station.description ?? '',
+          station.providerId,
+          ...station.tags,
+        ]
+          .join(' ')
+          .toLowerCase(),
+      );
+    }
+    return map;
+  }, [availableStations]);
+
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    const matched = availableStations.filter((station) => {
-      const haystack = [
-        station.name,
-        station.brandName ?? '',
-        station.description ?? '',
-        station.providerId,
-        ...station.tags,
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(q);
-    });
+    const matched = availableStations.filter((station) =>
+      (searchHaystacks.get(station.id) ?? '').includes(q),
+    );
     return dedupeAndSortStations(matched, isOffline ? [] : remoteStations, pinnedSet, searchQuery);
-  }, [availableStations, remoteStations, searchQuery, pinnedSet, isOffline]);
+  }, [availableStations, searchHaystacks, remoteStations, searchQuery, pinnedSet, isOffline]);
 
   const artistCategory = useMemo(() => {
     const tag = artistMatch?.mappedTag?.trim().toLowerCase();
@@ -907,8 +938,13 @@ export function StationBrowser({
   const isLocalCategory = selectedCategoryId === LOCAL_RADIO_CATEGORY_ID;
 
   const displayedStations = useMemo(() => {
-    if (isSearchMode) return searchMatches;
-    if (selectedCategoryId) {
+    const isHidden = (s: Station): boolean =>
+      locallyHiddenSet.has(s.id) || Boolean(stationFeedback?.[s.id]?.permanentlyHidden);
+
+    let list: Station[] = [];
+    if (isSearchMode) {
+      list = searchMatches;
+    } else if (selectedCategoryId) {
       if (selectedCategoryId === LOCAL_RADIO_CATEGORY_ID) {
         if (localCountryStations && localCountryStations.length > 0) {
           const seen = new Set<string>();
@@ -920,34 +956,44 @@ export function StationBrowser({
               unique.push(station);
             }
           }
-          return unique.sort((a, b) => {
+          list = unique.sort((a, b) => {
             const aPinned = pinnedSet.has(a.id) ? 1 : 0;
             const bPinned = pinnedSet.has(b.id) ? 1 : 0;
             return bPinned - aPinned;
           });
+        } else {
+          list = getStationsForCategory(availableStations, LOCAL_RADIO_CATEGORY_ID, pinnedSet, {
+            countryCode: localCountryCode,
+            preserveOrder: true,
+          });
         }
-        return getStationsForCategory(availableStations, LOCAL_RADIO_CATEGORY_ID, pinnedSet, {
-          countryCode: localCountryCode,
-          preserveOrder: true,
-        });
+      } else {
+        const localCat = getStationsForCategory(availableStations, selectedCategoryId, pinnedSet);
+        const shouldMergeRemote = isMoreGenreCategory(selectedCategoryId) && !isOffline;
+        list = shouldMergeRemote
+          ? dedupeAndSortStations(localCat, remoteStations, pinnedSet)
+          : localCat;
       }
-      const localCat = getStationsForCategory(availableStations, selectedCategoryId, pinnedSet);
-      const shouldMergeRemote = isMoreGenreCategory(selectedCategoryId) && !isOffline;
-      return shouldMergeRemote
-        ? dedupeAndSortStations(localCat, remoteStations, pinnedSet)
-        : localCat;
     }
-    return [];
+
+    const visible = list.filter((s) => !isHidden(s));
+    if (sortByRating && stationFeedback) {
+      return sortStationsByCommunityRating(visible, stationFeedback);
+    }
+    return visible;
   }, [
     isSearchMode,
     searchMatches,
     selectedCategoryId,
     localCountryStations,
-    localCountryCode,
-    availableStations,
-    remoteStations,
-    pinnedSet,
     isOffline,
+    pinnedSet,
+    availableStations,
+    localCountryCode,
+    remoteStations,
+    locallyHiddenSet,
+    stationFeedback,
+    sortByRating,
   ]);
 
   const handleStationClick = (station: Station): void => {
@@ -1359,6 +1405,22 @@ export function StationBrowser({
             />
           ) : null}
 
+          {displayedStations.length > 0 && (onVoteStation || onReportBroken) ? (
+            <button
+              type="button"
+              onClick={() => setSortByRating((prev) => !prev)}
+              aria-pressed={sortByRating}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                sortByRating
+                  ? 'bg-[#3b6df6] text-white shadow-sm'
+                  : 'apple-glass-pill text-slate-700 hover:text-slate-950 dark:text-slate-200 dark:hover:text-white'
+              }`}
+            >
+              <span>👍</span>
+              <span>{sortByRating ? dict.feedback.sortTopRated : dict.feedback.sortDefault}</span>
+            </button>
+          ) : null}
+
           {displayedStations.length > 0 ? (
             <button
               type="button"
@@ -1670,25 +1732,35 @@ export function StationBrowser({
                   isActive ? 'ring-2 ring-[#3b6df6]/50 dark:ring-sky-400/50' : ''
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => handleStationClick(station)}
-                  className="flex min-w-0 flex-1 items-center gap-3.5 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
-                >
-                  <StationArtworkTile
-                    station={station}
-                    isActive={isActive}
-                    isPlaying={isPlaying}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {displayName}
-                    </h3>
-                    <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                      {formatStationSubtitle(station, dict)}
-                    </p>
+                <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => handleStationClick(station)}
+                    className="flex w-full min-w-0 items-center gap-3.5 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6]"
+                  >
+                    <StationArtworkTile
+                      station={station}
+                      isActive={isActive}
+                      isPlaying={isPlaying}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        {displayName}
+                      </h3>
+                      <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                        {formatStationSubtitle(station, dict)}
+                      </p>
+                    </div>
+                  </button>
+                  <div className="pl-14">
+                    <StationFeedbackBar
+                      station={station}
+                      summary={stationFeedback?.[station.id]}
+                      onVote={onVoteStation}
+                      onReportBroken={onReportBroken}
+                    />
                   </div>
-                </button>
+                </div>
 
                 <button
                   type="button"
@@ -1714,4 +1786,4 @@ export function StationBrowser({
       )}
     </section>
   );
-}
+});

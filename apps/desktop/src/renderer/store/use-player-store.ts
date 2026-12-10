@@ -6,11 +6,14 @@ import {
   MAX_SOUNDSCAPE_MIX_LAYERS,
   SOUNDSCAPE_CONFIGS,
   buildCanonicalTrackKey,
+  canStationBeReportedBroken,
+  createEmptyFeedbackSummary,
   historyEntryToNowPlayingTrack,
   isMeaningfulHistoryTrack,
   recordHistoryTrackEntry,
   type AdDetectionResult,
   type AppSettings,
+  type BrokenReportReason,
   type CustomStreamInput,
   type DownloadedOfflinePack,
   type DownloadedOfflineTrack,
@@ -22,11 +25,14 @@ import {
   type NowPlayingTrack,
   type OfflineDownloadProgress,
   type PinnedStation,
+  type ProviderId,
   type RecordingResult,
   type SoundscapeId,
   type SoundscapeMixLayer,
   type Station,
+  type StationFeedbackSummary,
   type StationFolder,
+  type StationVote,
   type StreamTelemetry,
 } from '@ez2listen/core';
 import type {
@@ -94,6 +100,13 @@ export interface PlayerStoreState {
   updateInfo: UpdateCheckResult | null;
   checkingUpdates: boolean;
   updateBannerDismissed: boolean;
+
+  // Community Feedback
+  locallyHiddenStationIds: string[];
+  stationFeedback: Record<string, StationFeedbackSummary>;
+  brokenUndoToast: { stationId: string; stationName: string; expiresAtMs: number } | null;
+  streamErrorPrompt: { stationId: string; stationName: string; providerId: ProviderId } | null;
+  feedbackErrorToast: string | null;
 
   // Offline Travel Packs
   downloadedPacks: DownloadedOfflinePack[];
@@ -164,11 +177,74 @@ export interface PlayerStoreState {
   seekOfflineTrack: (seconds: number) => void;
   toggleOfflineShuffle: () => void;
   cycleOfflineRepeatMode: () => void;
+  fetchStationFeedback: (stationIds: readonly string[]) => Promise<void>;
+  voteStation: (
+    stationId: string,
+    vote: StationVote,
+    reason?: BrokenReportReason | null,
+  ) => Promise<void>;
+  reportStationBroken: (
+    station: Station,
+    reason?: BrokenReportReason | null,
+  ) => Promise<void>;
+  undoReportStationBroken: (stationId: string) => Promise<void>;
+  dismissStreamErrorPrompt: () => void;
+  dismissBrokenUndoToast: () => void;
+  dismissFeedbackErrorToast: () => void;
 }
 
 const STATION_OFFSETS_STORAGE_KEY = 'ez2listen.desktop.stationVolumeOffsets.v1';
 const RECENTLY_PLAYED_STORAGE_KEY = 'ez2listen.desktop.recentlyPlayed.v1';
+const CLIENT_ID_STORAGE_KEY = 'ez2listen.desktop.clientId.v1';
+const HIDDEN_STATIONS_STORAGE_KEY = 'ez2listen.desktop.hiddenStations.v1';
 const MAX_STATION_VOLUME_OFFSETS = 200;
+
+function getFeedbackApiBase(): string {
+  const envUrl = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_EZ2LISTEN_API_URL;
+  return (envUrl || 'https://ez2listen.com').replace(/\/+$/, '');
+}
+
+function getDesktopClientId(): string {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return 'desktop_ephemeral_1';
+  }
+  try {
+    const existing = window.localStorage.getItem(CLIENT_ID_STORAGE_KEY);
+    if (existing && /^desktop_[A-Za-z0-9_-]{8,48}$/.test(existing)) {
+      return existing;
+    }
+    const rand =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 20)
+        : Math.random().toString(36).slice(2, 14) + Date.now().toString(36);
+    const created = `desktop_${rand}`;
+    window.localStorage.setItem(CLIENT_ID_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return 'desktop_ephemeral_1';
+  }
+}
+
+function readPersistedHiddenStations(): string[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_STATIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePersistedHiddenStations(ids: readonly string[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(HIDDEN_STATIONS_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
 
 function readPersistedRecentlyPlayed(): HistoryTrackEntry[] {
   if (typeof window === 'undefined' || !window.localStorage) return [];
@@ -408,6 +484,12 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   checkingUpdates: false,
   updateBannerDismissed: false,
 
+  locallyHiddenStationIds: readPersistedHiddenStations(),
+  stationFeedback: {},
+  brokenUndoToast: null,
+  streamErrorPrompt: null,
+  feedbackErrorToast: null,
+
   downloadedPacks: [],
   offlineStorageBytes: 0,
   offlineStorageDir: '',
@@ -474,11 +556,12 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
           });
         }
       } else {
-        set({
+        set((prev) => ({
           isPlaying: engState.isPlaying,
           isBuffering: engState.isBuffering,
           previewingUrl: engState.previewPlayingUrl,
-        });
+          streamErrorPrompt: engState.isPlaying ? null : prev.streamErrorPrompt,
+        }));
       }
       setMediaSessionPlaybackState(engState.isPlaying ? 'playing' : 'paused');
     });
@@ -603,9 +686,27 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
             }
           }),
           bridge.onTelemetryUpdate((telemetry) => {
-            set({
-              telemetry,
-              isRecording: telemetry.isRecording,
+            set((state) => {
+              let nextPrompt = state.streamErrorPrompt;
+              if (telemetry.status === 'playing') {
+                nextPrompt = null;
+              } else if (
+                telemetry.status === 'error' &&
+                state.activeStation &&
+                canStationBeReportedBroken(state.activeStation) &&
+                !state.locallyHiddenStationIds.includes(state.activeStation.id)
+              ) {
+                nextPrompt = {
+                  stationId: state.activeStation.id,
+                  stationName: state.activeStation.name,
+                  providerId: state.activeStation.providerId,
+                };
+              }
+              return {
+                telemetry,
+                isRecording: telemetry.isRecording,
+                streamErrorPrompt: nextPrompt,
+              };
             });
           }),
           bridge.onAdShieldEvent((event: AdDetectionResult) => {
@@ -703,10 +804,12 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
       const stations = await bridge.getStations({
         strictAdFreeOnly: get().settings.strictAdFreeOnly,
       });
+      const resolved = stations.length > 0 ? stations : buildFallbackSoundscapeStations();
       set({
-        stations: stations.length > 0 ? stations : buildFallbackSoundscapeStations(),
+        stations: resolved,
         loadingStations: false,
       });
+      void get().fetchStationFeedback(resolved.map((s) => s.id));
     } catch {
       set({ loadingStations: false });
     }
@@ -1538,4 +1641,198 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
             ? 'off'
             : 'all',
     })),
+
+  fetchStationFeedback: async (stationIds) => {
+    const uniqueIds = Array.from(new Set(stationIds.filter(Boolean))).slice(0, 120);
+    if (uniqueIds.length === 0) return;
+    try {
+      const res = await fetch(
+        `${getFeedbackApiBase()}/api/stations/feedback?ids=${encodeURIComponent(uniqueIds.join(','))}`,
+        {
+          headers: { 'X-EZ2Listen-Client-Id': getDesktopClientId() },
+        },
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        summaries?: Record<string, StationFeedbackSummary>;
+        hiddenIds?: string[];
+      };
+      const summaries = data.summaries ?? {};
+      const hiddenSet = new Set(data.hiddenIds ?? []);
+      set((prev) => ({
+        stationFeedback: { ...prev.stationFeedback, ...summaries },
+        stations:
+          hiddenSet.size > 0
+            ? prev.stations.filter((s) => !hiddenSet.has(s.id))
+            : prev.stations,
+      }));
+    } catch {
+      // Offline or unreachable; keep local state.
+    }
+  },
+
+  voteStation: async (stationId, vote, reason = null) => {
+    if (!stationId) return;
+    const prevSummary =
+      get().stationFeedback[stationId] ?? createEmptyFeedbackSummary(stationId);
+    const nextSummary: StationFeedbackSummary = { ...prevSummary };
+    if (vote === 'like') {
+      if (prevSummary.userVote === 'like') {
+        nextSummary.likes = Math.max(0, prevSummary.likes - 1);
+        nextSummary.userVote = null;
+      } else {
+        nextSummary.likes += 1;
+        if (prevSummary.userVote === 'dislike') {
+          nextSummary.dislikes = Math.max(0, prevSummary.dislikes - 1);
+        }
+        nextSummary.userVote = 'like';
+      }
+    } else if (prevSummary.userVote === 'dislike' && !reason) {
+      nextSummary.dislikes = Math.max(0, prevSummary.dislikes - 1);
+      nextSummary.userVote = null;
+    } else {
+      if (prevSummary.userVote !== 'dislike') nextSummary.dislikes += 1;
+      if (prevSummary.userVote === 'like') {
+        nextSummary.likes = Math.max(0, prevSummary.likes - 1);
+      }
+      nextSummary.userVote = 'dislike';
+      if (reason) nextSummary.userReason = reason;
+    }
+
+    set((prev) => ({
+      stationFeedback: { ...prev.stationFeedback, [stationId]: nextSummary },
+    }));
+
+    try {
+      const res = await fetch(`${getFeedbackApiBase()}/api/stations/feedback`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-EZ2Listen-Client-Id': getDesktopClientId(),
+        },
+        body: JSON.stringify({ action: 'vote', stationId, vote, reason }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { summary?: StationFeedbackSummary };
+        if (data.summary) {
+          const confirmed = data.summary;
+          set((prev) => ({
+            stationFeedback: { ...prev.stationFeedback, [stationId]: confirmed },
+          }));
+        }
+      }
+    } catch {
+      // Keep optimistic update when offline.
+    }
+  },
+
+  reportStationBroken: async (station, reason = null) => {
+    if (!canStationBeReportedBroken(station)) return;
+    const stationId = station.id;
+    const prevSummary =
+      get().stationFeedback[stationId] ?? createEmptyFeedbackSummary(stationId);
+    const optimistic: StationFeedbackSummary = {
+      ...prevSummary,
+      brokenReports: prevSummary.userReportedBroken
+        ? prevSummary.brokenReports
+        : prevSummary.brokenReports + 1,
+      userReportedBroken: true,
+      userReason: reason ?? prevSummary.userReason ?? null,
+    };
+
+    const nextHidden = get().locallyHiddenStationIds.includes(stationId)
+      ? get().locallyHiddenStationIds
+      : [...get().locallyHiddenStationIds, stationId];
+    writePersistedHiddenStations(nextHidden);
+
+    set((prev) => ({
+      locallyHiddenStationIds: nextHidden,
+      stationFeedback: { ...prev.stationFeedback, [stationId]: optimistic },
+      brokenUndoToast: {
+        stationId,
+        stationName: station.name,
+        expiresAtMs: Date.now() + 5000,
+      },
+      streamErrorPrompt:
+        prev.streamErrorPrompt?.stationId === stationId ? null : prev.streamErrorPrompt,
+    }));
+
+    try {
+      const res = await fetch(`${getFeedbackApiBase()}/api/stations/feedback`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-EZ2Listen-Client-Id': getDesktopClientId(),
+        },
+        body: JSON.stringify({
+          action: 'report_broken',
+          stationId,
+          providerId: station.providerId,
+          broken: true,
+          reason,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          accepted: boolean;
+          reason?: string;
+          summary?: StationFeedbackSummary;
+        };
+        if (!data.accepted && data.reason === 'daily_cap') {
+          const restored = get().locallyHiddenStationIds.filter((id) => id !== stationId);
+          writePersistedHiddenStations(restored);
+          set((prev) => ({
+            locallyHiddenStationIds: restored,
+            stationFeedback: { ...prev.stationFeedback, [stationId]: prevSummary },
+            brokenUndoToast: null,
+            feedbackErrorToast: 'daily_cap',
+          }));
+          return;
+        }
+        if (data.summary) {
+          const confirmed = data.summary;
+          set((prev) => ({
+            stationFeedback: { ...prev.stationFeedback, [stationId]: confirmed },
+          }));
+        }
+      }
+    } catch {
+      // Keep local hide when offline.
+    }
+  },
+
+  undoReportStationBroken: async (stationId) => {
+    const restored = get().locallyHiddenStationIds.filter((id) => id !== stationId);
+    writePersistedHiddenStations(restored);
+    set((prev) => ({
+      locallyHiddenStationIds: restored,
+      brokenUndoToast:
+        prev.brokenUndoToast?.stationId === stationId ? null : prev.brokenUndoToast,
+    }));
+    try {
+      const res = await fetch(`${getFeedbackApiBase()}/api/stations/feedback`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-EZ2Listen-Client-Id': getDesktopClientId(),
+        },
+        body: JSON.stringify({ action: 'report_broken', stationId, broken: false }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { summary?: StationFeedbackSummary };
+        if (data.summary) {
+          const confirmed = data.summary;
+          set((prev) => ({
+            stationFeedback: { ...prev.stationFeedback, [stationId]: confirmed },
+          }));
+        }
+      }
+    } catch {
+      // Local restore already applied.
+    }
+  },
+
+  dismissStreamErrorPrompt: () => set({ streamErrorPrompt: null }),
+  dismissBrokenUndoToast: () => set({ brokenUndoToast: null }),
+  dismissFeedbackErrorToast: () => set({ feedbackErrorToast: null }),
 }));

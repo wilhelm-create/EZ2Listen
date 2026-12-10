@@ -11,6 +11,7 @@ import {
 } from '@ez2listen/core';
 import { detectCountryFromHeaders } from './countries';
 import { filterOnlineStations } from './station-health';
+import { getStationFeedbackStore } from './station-feedback-store';
 
 export interface HomePageData {
   initialStations: Station[];
@@ -90,9 +91,25 @@ export async function loadHomePageData(): Promise<HomePageData> {
       : Promise.resolve<Station[]>([]),
   ]);
 
+  let hiddenIds = new Set<string>();
+  try {
+    hiddenIds = await getStationFeedbackStore().store.getPermanentlyHiddenStationIds();
+  } catch {
+    // Ignore feedback store lookup errors during SSR.
+  }
+
+  const visibleInitial =
+    hiddenIds.size > 0
+      ? initialStations.filter((s) => !hiddenIds.has(s.id))
+      : initialStations;
+  const visibleLocal =
+    hiddenIds.size > 0
+      ? onlineLocalStations.filter((s) => !hiddenIds.has(s.id))
+      : onlineLocalStations;
+
   return {
-    initialStations,
-    initialLocalStations: onlineLocalStations.slice(0, 16),
+    initialStations: visibleInitial,
+    initialLocalStations: visibleLocal.slice(0, 16),
     initialDetectedCountryCode: geo.countryCode,
   };
 }

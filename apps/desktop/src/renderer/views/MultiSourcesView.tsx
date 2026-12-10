@@ -5,9 +5,11 @@ import {
   exportStationsToM3u,
   parseM3uPlaylist,
   parseOpmlPlaylist,
+  sortStationsByCommunityRating,
   type ProviderId,
 } from '@ez2listen/core';
 import { usePlayerStore } from '../store/use-player-store';
+import { StationFeedbackBar } from '../components/StationFeedbackBar';
 
 type SourceTab =
   | 'all'
@@ -54,8 +56,13 @@ export function MultiSourcesView() {
   const unpinStation = usePlayerStore((s) => s.unpinStation);
   const addCustomStation = usePlayerStore((s) => s.addCustomStation);
   const showToast = usePlayerStore((s) => s.showToast);
+  const stationFeedback = usePlayerStore((s) => s.stationFeedback);
+  const locallyHiddenStationIds = usePlayerStore((s) => s.locallyHiddenStationIds);
+  const voteStation = usePlayerStore((s) => s.voteStation);
+  const reportStationBroken = usePlayerStore((s) => s.reportStationBroken);
 
   const [tab, setTab] = useState<SourceTab>('all');
+  const [sortByRating, setSortByRating] = useState(false);
   const [customName, setCustomName] = useState('');
   const [customUrl, setCustomUrl] = useState('');
   const [customTags, setCustomTags] = useState('');
@@ -68,15 +75,25 @@ export function MultiSourcesView() {
     [pinnedStations]
   );
 
+  const hiddenSet = useMemo(() => new Set(locallyHiddenStationIds), [locallyHiddenStationIds]);
+
   const combinedStations = useMemo(() => {
     const map = new Map<string, (typeof stations)[number]>();
-    for (const s of stations) map.set(s.id, s);
-    for (const s of customStations) map.set(s.id, s);
+    for (const s of stations) {
+      if (!hiddenSet.has(s.id) && !stationFeedback[s.id]?.permanentlyHidden) {
+        map.set(s.id, s);
+      }
+    }
+    for (const s of customStations) {
+      if (!hiddenSet.has(s.id) && !stationFeedback[s.id]?.permanentlyHidden) {
+        map.set(s.id, s);
+      }
+    }
     return Array.from(map.values());
-  }, [stations, customStations]);
+  }, [stations, customStations, hiddenSet, stationFeedback]);
 
   const filtered = useMemo(() => {
-    return combinedStations.filter((station) => {
+    const base = combinedStations.filter((station) => {
       if (tab === 'all') return true;
       if (tab === 'flac') {
         return (
@@ -101,7 +118,8 @@ export function MultiSourcesView() {
       if (tab === 'custom') return station.providerId === 'custom';
       return true;
     });
-  }, [combinedStations, tab]);
+    return sortByRating ? sortStationsByCommunityRating(base, stationFeedback) : base;
+  }, [combinedStations, tab, sortByRating, stationFeedback]);
 
   const handleAddCustom = async (e: FormEvent) => {
     e.preventDefault();
@@ -189,9 +207,23 @@ export function MultiSourcesView() {
           <ShieldCheck className="h-3 w-3" />
           Verified Zero-Ad &amp; Lobby-Safe Sources
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Multi-Source Radio &amp; Soundscapes
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+            Multi-Source Radio &amp; Soundscapes
+          </h1>
+          <button
+            type="button"
+            onClick={() => setSortByRating((v) => !v)}
+            aria-pressed={sortByRating}
+            className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+              sortByRating
+                ? 'bg-[#3b6df6] text-white'
+                : 'apple-glass-pill text-slate-600 hover:text-slate-900 dark:text-slate-300'
+            }`}
+          >
+            👍 {sortByRating ? 'Top Rated' : 'Default'}
+          </button>
+        </div>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           Radio Paradise, Lossless FLAC Showcase &amp; Rondo Classic FLAC, France Musique,
           Concertzender, World Public Radio, FluxFM 320k, SomaFM, FIP, Radio Swiss, KEXP, WQXR,
@@ -327,6 +359,16 @@ export function MultiSourcesView() {
                   <p className="mt-1 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
                     {station.description || meta?.description}
                   </p>
+                  <StationFeedbackBar
+                    station={station}
+                    summary={stationFeedback[station.id]}
+                    onVote={(id, vote, reason) => {
+                      void voteStation(id, vote, reason);
+                    }}
+                    onReportBroken={(s, reason) => {
+                      void reportStationBroken(s, reason);
+                    }}
+                  />
                 </div>
 
                 <div className="mt-4 flex items-center justify-between gap-2">

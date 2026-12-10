@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type {
   ArtistDiscoveryMatch,
   EqBandGain,
@@ -86,6 +87,7 @@ import {
 } from '../lib/countries';
 import { sanitizeStayName } from '../lib/stay-params';
 import { StationBrowser } from './StationBrowser';
+import { StationFeedbackBar } from './StationFeedbackBar';
 import { LikedSongsDrawer } from './LikedSongsDrawer';
 import { RecentlyPlayedDrawer } from './RecentlyPlayedDrawer';
 import { TravelPacksDrawer } from './TravelPacksDrawer';
@@ -177,6 +179,96 @@ function presetToCategory(preset: ExtendedWelcomePreset | null | undefined): Cat
   }
 }
 
+function SleepTimerCountdownBadge({
+  sleepEndsAtMs,
+}: {
+  sleepEndsAtMs: number | null;
+}): React.ReactElement | null {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!sleepEndsAtMs) return;
+    setNowMs(Date.now());
+    const tick = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, [sleepEndsAtMs]);
+
+  const sleepCountdown = useMemo(
+    () => formatRemainingSleep(sleepEndsAtMs, nowMs),
+    [sleepEndsAtMs, nowMs],
+  );
+
+  if (!sleepCountdown) return null;
+  return (
+    <span
+      aria-live="polite"
+      className="rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300"
+    >
+      {sleepCountdown}
+    </span>
+  );
+}
+
+function OfflineProgressBar({
+  seekAria,
+  onSeek,
+}: {
+  seekAria: string;
+  onSeek: (sec: number) => void;
+}): React.ReactElement {
+  const { offlineCurrentTimeSec, offlineDurationSec } = useWebPlayerStore(
+    useShallow((s) => ({
+      offlineCurrentTimeSec: s.offlineCurrentTimeSec,
+      offlineDurationSec: s.offlineDurationSec,
+    })),
+  );
+
+  return (
+    <div className="flex items-center gap-2.5 px-1">
+      <span className="w-10 text-right font-mono text-[11px] text-slate-500 dark:text-slate-400">
+        {formatOfflineDuration(offlineCurrentTimeSec)}
+      </span>
+      <input
+        type="range"
+        min={0}
+        max={Math.max(1, Math.floor(offlineDurationSec))}
+        step={1}
+        value={Math.min(
+          Math.floor(offlineCurrentTimeSec),
+          Math.max(1, Math.floor(offlineDurationSec)),
+        )}
+        onChange={(event) => onSeek(Number(event.target.value))}
+        aria-label={seekAria}
+        className="h-1.5 flex-1 cursor-pointer accent-[#3b6df6]"
+      />
+      <span className="w-10 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+        {formatOfflineDuration(offlineDurationSec)}
+      </span>
+    </div>
+  );
+}
+
+function PomodoroCountdownText(): React.ReactElement {
+  const remainingSeconds = useWebPlayerStore((s) => s.pomodoro.remainingSeconds);
+  return <>{formatPomodoroCountdown(remainingSeconds)}</>;
+}
+
+function ConnectedTravelPacksDrawer(
+  props: Omit<React.ComponentProps<typeof TravelPacksDrawer>, 'downloadProgressByPackId'>,
+): React.ReactElement {
+  const downloadProgressByPackId = useWebPlayerStore((s) => s.downloadProgressByPackId);
+  return <TravelPacksDrawer {...props} downloadProgressByPackId={downloadProgressByPackId} />;
+}
+
+function ConnectedPomodoroPanel(
+  props: Omit<React.ComponentProps<typeof PomodoroPanel>, 'pomodoro'>,
+): React.ReactElement {
+  const pomodoro = useWebPlayerStore((s) => s.pomodoro);
+  return <PomodoroPanel {...props} pomodoro={pomodoro} />;
+}
+
 export function WebPlayerShell({
   initialStations,
   initialStayName = null,
@@ -226,11 +318,8 @@ export function WebPlayerShell({
     previewingKey,
     preferredCountryCode,
     downloadedPacks,
-    downloadProgressByPackId,
     activeOfflinePackId,
     activeOfflineTrackIndex,
-    offlineCurrentTimeSec,
-    offlineDurationSec,
     offlineShuffle,
     offlineRepeatMode,
     offlineStorageBytes,
@@ -244,7 +333,9 @@ export function WebPlayerShell({
     sleepSessionCompleted,
     listeningPassport,
     passportCompetition,
-    pomodoro,
+    pomodoroIsActive,
+    pomodoroIsRunning,
+    pomodoroPhase,
     pomodoroAutoFocusAmbience,
     pomodoroChimeEnabled,
     wakeAlarm,
@@ -330,7 +421,180 @@ export function WebPlayerShell({
     setTeleportMood,
     setTeleportTunerSoundEnabled,
     teleportStation,
-  } = useWebPlayerStore();
+    stationFeedback,
+    locallyHiddenStationIds,
+    brokenUndoToast,
+    streamErrorPrompt,
+    feedbackErrorToast,
+    fetchStationFeedback,
+    voteStation,
+    reportStationBroken,
+    undoReportStationBroken,
+    dismissStreamErrorPrompt,
+    dismissBrokenUndoToast,
+    dismissFeedbackErrorToast,
+  } = useWebPlayerStore(
+    useShallow((s) => ({
+      stations: s.stations,
+      hiddenOfflineIds: s.hiddenOfflineIds,
+      loadingStations: s.loadingStations,
+      activeStation: s.activeStation,
+      nowPlaying: s.nowPlaying,
+      isPlaying: s.isPlaying,
+      isBuffering: s.isBuffering,
+      dspActive: s.dspActive,
+      blockedAdsCount: s.blockedAdsCount,
+      likedSongs: s.likedSongs,
+      recentlyPlayed: s.recentlyPlayed,
+      pinnedStationIds: s.pinnedStationIds,
+      favoriteStations: s.favoriteStations,
+      volume: s.volume,
+      muted: s.muted,
+      stationVolumeOffsets: s.stationVolumeOffsets,
+      crossfadeMs: s.crossfadeMs,
+      activeEqPresetId: s.activeEqPresetId,
+      eqBands: s.eqBands,
+      headphoneCrossfeed: s.headphoneCrossfeed,
+      tubeWarmth: s.tubeWarmth,
+      sleepTimerMinutes: s.sleepTimerMinutes,
+      sleepEndsAtMs: s.sleepEndsAtMs,
+      previewingKey: s.previewingKey,
+      preferredCountryCode: s.preferredCountryCode,
+      downloadedPacks: s.downloadedPacks,
+      activeOfflinePackId: s.activeOfflinePackId,
+      activeOfflineTrackIndex: s.activeOfflineTrackIndex,
+      offlineShuffle: s.offlineShuffle,
+      offlineRepeatMode: s.offlineRepeatMode,
+      offlineStorageBytes: s.offlineStorageBytes,
+      activeMixLayers: s.activeMixLayers,
+      activeMixName: s.activeMixName,
+      customStations: s.customStations,
+      overlayLayers: s.overlayLayers,
+      overlayVolume: s.overlayVolume,
+      lobbySafeLocked: s.lobbySafeLocked,
+      ambassadorCode: s.ambassadorCode,
+      sleepSessionCompleted: s.sleepSessionCompleted,
+      listeningPassport: s.listeningPassport,
+      passportCompetition: s.passportCompetition,
+      pomodoroIsActive: s.pomodoro.isActive,
+      pomodoroIsRunning: s.pomodoro.isRunning,
+      pomodoroPhase: s.pomodoro.phase,
+      pomodoroAutoFocusAmbience: s.pomodoroAutoFocusAmbience,
+      pomodoroChimeEnabled: s.pomodoroChimeEnabled,
+      wakeAlarm: s.wakeAlarm,
+      alarmRinging: s.alarmRinging,
+      alarmSnoozedUntilMs: s.alarmSnoozedUntilMs,
+      alarmFallbackActive: s.alarmFallbackActive,
+      circadianEnabled: s.circadianEnabled,
+      circadianSlots: s.circadianSlots,
+      circadianPausedSlotId: s.circadianPausedSlotId,
+      weatherAmbienceEnabled: s.weatherAmbienceEnabled,
+      weatherAmbienceInfo: s.weatherAmbienceInfo,
+      weatherAmbienceLoading: s.weatherAmbienceLoading,
+      teleportMood: s.teleportMood,
+      teleportTunerSoundEnabled: s.teleportTunerSoundEnabled,
+      loadStations: s.loadStations,
+      playStation: s.playStation,
+      playAdjacentStation: s.playAdjacentStation,
+      togglePlayPause: s.togglePlayPause,
+      toggleLikeSong: s.toggleLikeSong,
+      clearRecentlyPlayed: s.clearRecentlyPlayed,
+      togglePinStation: s.togglePinStation,
+      setVolume: s.setVolume,
+      toggleMute: s.toggleMute,
+      setStationVolumeOffset: s.setStationVolumeOffset,
+      resetStationVolumeOffset: s.resetStationVolumeOffset,
+      setCrossfadeMs: s.setCrossfadeMs,
+      setPreferredCountryCode: s.setPreferredCountryCode,
+      setEqPreset: s.setEqPreset,
+      setEqBandGain: s.setEqBandGain,
+      setHeadphoneCrossfeed: s.setHeadphoneCrossfeed,
+      setTubeWarmth: s.setTubeWarmth,
+      setSleepTimer: s.setSleepTimer,
+      playPreviewTrack: s.playPreviewTrack,
+      stopPreviewTrack: s.stopPreviewTrack,
+      refreshNowPlaying: s.refreshNowPlaying,
+      initOfflinePacks: s.initOfflinePacks,
+      downloadOfflinePack: s.downloadOfflinePack,
+      cancelOfflineDownload: s.cancelOfflineDownload,
+      deleteOfflinePack: s.deleteOfflinePack,
+      playOfflinePackTrack: s.playOfflinePackTrack,
+      playAdjacentOfflineTrack: s.playAdjacentOfflineTrack,
+      seekOfflineTrack: s.seekOfflineTrack,
+      toggleOfflineShuffle: s.toggleOfflineShuffle,
+      cycleOfflineRepeatMode: s.cycleOfflineRepeatMode,
+      setLobbySafeLocked: s.setLobbySafeLocked,
+      setAmbassadorCode: s.setAmbassadorCode,
+      setHostRefCode: s.setHostRefCode,
+      setLastStayName: s.setLastStayName,
+      dismissSleepSessionCompleted: s.dismissSleepSessionCompleted,
+      playSoundscapeMix: s.playSoundscapeMix,
+      updateMixLayerVolumes: s.updateMixLayerVolumes,
+      stopSoundscapeMix: s.stopSoundscapeMix,
+      addCustomStations: s.addCustomStations,
+      removeCustomStation: s.removeCustomStation,
+      setOverlayLayers: s.setOverlayLayers,
+      toggleOverlayLayer: s.toggleOverlayLayer,
+      clearOverlay: s.clearOverlay,
+      setOverlayVolume: s.setOverlayVolume,
+      recordPassportListeningMinute: s.recordPassportListeningMinute,
+      resetListeningPassport: s.resetListeningPassport,
+      setPassportCompetition: s.setPassportCompetition,
+      startPomodoro: s.startPomodoro,
+      pausePomodoro: s.pausePomodoro,
+      resumePomodoro: s.resumePomodoro,
+      resetPomodoro: s.resetPomodoro,
+      skipPomodoroPhase: s.skipPomodoroPhase,
+      setPomodoroPreset: s.setPomodoroPreset,
+      tickPomodoro: s.tickPomodoro,
+      setPomodoroAutoFocusAmbience: s.setPomodoroAutoFocusAmbience,
+      setPomodoroChimeEnabled: s.setPomodoroChimeEnabled,
+      updateWakeAlarm: s.updateWakeAlarm,
+      checkWakeAlarmTick: s.checkWakeAlarmTick,
+      triggerWakeAlarmNow: s.triggerWakeAlarmNow,
+      snoozeWakeAlarm: s.snoozeWakeAlarm,
+      dismissWakeAlarm: s.dismissWakeAlarm,
+      setCircadianEnabled: s.setCircadianEnabled,
+      updateCircadianSlot: s.updateCircadianSlot,
+      resetCircadianDefaults: s.resetCircadianDefaults,
+      checkCircadianScheduleTick: s.checkCircadianScheduleTick,
+      applyCircadianSlotNow: s.applyCircadianSlotNow,
+      toggleWeatherAmbienceSync: s.toggleWeatherAmbienceSync,
+      refreshWeatherAmbience: s.refreshWeatherAmbience,
+      setTeleportMood: s.setTeleportMood,
+      setTeleportTunerSoundEnabled: s.setTeleportTunerSoundEnabled,
+      teleportStation: s.teleportStation,
+      stationFeedback: s.stationFeedback,
+      locallyHiddenStationIds: s.locallyHiddenStationIds,
+      brokenUndoToast: s.brokenUndoToast,
+      streamErrorPrompt: s.streamErrorPrompt,
+      feedbackErrorToast: s.feedbackErrorToast,
+      fetchStationFeedback: s.fetchStationFeedback,
+      voteStation: s.voteStation,
+      reportStationBroken: s.reportStationBroken,
+      undoReportStationBroken: s.undoReportStationBroken,
+      dismissStreamErrorPrompt: s.dismissStreamErrorPrompt,
+      dismissBrokenUndoToast: s.dismissBrokenUndoToast,
+      dismissFeedbackErrorToast: s.dismissFeedbackErrorToast,
+    })),
+  );
+
+  useEffect(() => {
+    if (!brokenUndoToast) return;
+    const delay = Math.max(500, brokenUndoToast.expiresAtMs - Date.now());
+    const timer = window.setTimeout(() => {
+      dismissBrokenUndoToast();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [brokenUndoToast, dismissBrokenUndoToast]);
+
+  useEffect(() => {
+    if (!feedbackErrorToast) return;
+    const timer = window.setTimeout(() => {
+      dismissFeedbackErrorToast();
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [feedbackErrorToast, dismissFeedbackErrorToast]);
 
   const [activePreset, setActivePreset] = useState<ExtendedWelcomePreset | null>(initialPreset);
   const isLobbySafeLocked = lobbySafeLocked || activePreset === 'lobby-safe';
@@ -413,7 +677,7 @@ export function WebPlayerShell({
     exportBackupJson,
     importBackupJson,
   } = useGoogleDriveSync();
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [circadianNowMs, setCircadianNowMs] = useState(() => Date.now());
   const [remoteStations, setRemoteStations] = useState<Station[]>([]);
   const [artistMatch, setArtistMatch] = useState<ArtistSearchMatch | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
@@ -640,8 +904,11 @@ export function WebPlayerShell({
   }, []);
 
   useEffect(() => {
+    if (initialStations && initialStations.length > 0 && !isLobbySafeLocked) {
+      return;
+    }
     void loadStations(isLobbySafeLocked ? { preset: 'lobby-safe' } : undefined);
-  }, [loadStations, isLobbySafeLocked]);
+  }, [loadStations, isLobbySafeLocked, initialStations]);
 
   useEffect(() => {
     void initOfflinePacks();
@@ -752,6 +1019,16 @@ export function WebPlayerShell({
     return localCountryStations.filter((s) => !hiddenSet.has(s.id));
   }, [localCountryStations, hiddenOfflineIds, isLobbySafeLocked]);
 
+  useEffect(() => {
+    const ids = new Set<string>();
+    for (const s of stations) ids.add(s.id);
+    for (const s of remoteStations) ids.add(s.id);
+    for (const s of visibleLocalStations) ids.add(s.id);
+    if (activeStation) ids.add(activeStation.id);
+    if (ids.size === 0) return;
+    void fetchStationFeedback(Array.from(ids));
+  }, [stations, remoteStations, visibleLocalStations, activeStation, fetchStationFeedback]);
+
   // Live genre tag & search discovery via /api/stations (disabled in lobby-safe lock)
   useEffect(() => {
     if (isOffline || isLobbySafeLocked) {
@@ -837,13 +1114,7 @@ export function WebPlayerShell({
     };
   }, [selectedCategoryId, searchQuery, isOffline, isLobbySafeLocked]);
 
-  useEffect(() => {
-    if (!activeStation || !isPlaying) return;
-    const intervalId = window.setInterval(() => {
-      void refreshNowPlaying();
-    }, 15000);
-    return () => window.clearInterval(intervalId);
-  }, [activeStation, isPlaying, refreshNowPlaying]);
+  // Note: now-playing polling is managed centrally by useWebPlayerStore (NOW_PLAYING_POLL_MS)
 
   // Privacy-first local Listening Passport 60-second active playback ticker
   useEffect(() => {
@@ -919,12 +1190,12 @@ export function WebPlayerShell({
 
   // Integrated Focus Pomodoro 1-second countdown ticker
   useEffect(() => {
-    if (!pomodoro.isActive || !pomodoro.isRunning) return;
+    if (!pomodoroIsActive || !pomodoroIsRunning) return;
     const intervalId = window.setInterval(() => {
       tickPomodoro(1);
     }, 1000);
     return () => window.clearInterval(intervalId);
-  }, [pomodoro.isActive, pomodoro.isRunning, tickPomodoro]);
+  }, [pomodoroIsActive, pomodoroIsRunning, tickPomodoro]);
 
   // Sunrise Wake-Up Radio Alarm 1-second schedule & snooze ticker
   useEffect(() => {
@@ -972,22 +1243,17 @@ export function WebPlayerShell({
   ]);
 
   useEffect(() => {
-    if (!sleepEndsAtMs) return;
-    setNowMs(Date.now());
+    if (!circadianEnabled) return;
+    setCircadianNowMs(Date.now());
     const tick = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
+      setCircadianNowMs(Date.now());
+    }, 60_000);
     return () => window.clearInterval(tick);
-  }, [sleepEndsAtMs]);
-
-  const sleepCountdown = useMemo(
-    () => formatRemainingSleep(sleepEndsAtMs, nowMs),
-    [sleepEndsAtMs, nowMs],
-  );
+  }, [circadianEnabled]);
 
   const activeCircadianSlot = useMemo(
-    () => (circadianEnabled ? getActiveCircadianSlot(new Date(nowMs), circadianSlots) : null),
-    [circadianEnabled, circadianSlots, nowMs],
+    () => (circadianEnabled ? getActiveCircadianSlot(new Date(circadianNowMs), circadianSlots) : null),
+    [circadianEnabled, circadianSlots, circadianNowMs],
   );
   const activeCircadianSlotLabel = activeCircadianSlot
     ? dict.circadian.slots[activeCircadianSlot.id].label
@@ -1104,14 +1370,7 @@ export function WebPlayerShell({
                   );
                 })}
               </select>
-              {sleepCountdown ? (
-                <span
-                  aria-live="polite"
-                  className="rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300"
-                >
-                  {sleepCountdown}
-                </span>
-              ) : null}
+              <SleepTimerCountdownBadge sleepEndsAtMs={sleepEndsAtMs} />
             </div>
 
             <LanguageSwitcher pagePath="" />
@@ -1153,21 +1412,21 @@ export function WebPlayerShell({
               type="button"
               onClick={() => setPomodoroPanelOpen(true)}
               aria-label={
-                pomodoro.isActive ? dict.pomodoro.activePillAria : dict.pomodoro.triggerAria
+                pomodoroIsActive ? dict.pomodoro.activePillAria : dict.pomodoro.triggerAria
               }
-              title={pomodoro.isActive ? dict.pomodoro.activePillAria : dict.pomodoro.triggerAria}
+              title={pomodoroIsActive ? dict.pomodoro.activePillAria : dict.pomodoro.triggerAria}
               data-testid="open-pomodoro-button"
               className={`apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                pomodoro.isActive
+                pomodoroIsActive
                   ? 'border-[#3b6df6]/40 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
                   : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
               }`}
             >
               <Timer className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
               <span className="hidden sm:inline">{dict.pomodoro.triggerLabel}</span>
-              {pomodoro.isActive ? (
+              {pomodoroIsActive ? (
                 <span className="rounded-full bg-[#3b6df6] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white dark:bg-sky-500 dark:text-slate-950">
-                  {formatPomodoroCountdown(pomodoro.remainingSeconds)}
+                  <PomodoroCountdownText />
                 </span>
               ) : null}
             </button>
@@ -1676,6 +1935,14 @@ export function WebPlayerShell({
           customStations={isLobbySafeLocked ? [] : customStations}
           onAddCustomStations={isLobbySafeLocked ? undefined : addCustomStations}
           onRemoveCustomStation={isLobbySafeLocked ? undefined : removeCustomStation}
+          stationFeedback={stationFeedback}
+          locallyHiddenStationIds={locallyHiddenStationIds}
+          onVoteStation={(id, vote, reason) => {
+            void voteStation(id, vote, reason);
+          }}
+          onReportBroken={(station, reason) => {
+            void reportStationBroken(station, reason);
+          }}
         />
 
         {!isLobbySafeLocked && !isOffline ? (
@@ -1867,30 +2134,113 @@ export function WebPlayerShell({
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 px-1">
-              <span className="w-10 text-right font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                {formatOfflineDuration(offlineCurrentTimeSec)}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={Math.max(1, Math.floor(offlineDurationSec))}
-                step={1}
-                value={Math.min(
-                  Math.floor(offlineCurrentTimeSec),
-                  Math.max(1, Math.floor(offlineDurationSec)),
-                )}
-                onChange={(event) => seekOfflineTrack(Number(event.target.value))}
-                aria-label={offlineCopy.seekAria}
-                className="h-1.5 flex-1 cursor-pointer accent-[#3b6df6]"
-              />
-              <span className="w-10 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                {formatOfflineDuration(offlineDurationSec)}
-              </span>
-            </div>
+            <OfflineProgressBar seekAria={offlineCopy.seekAria} onSeek={seekOfflineTrack} />
           </div>
         ) : (
-          <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-3xl flex-col gap-2 rounded-3xl px-4 py-2.5">
+          <div className="pointer-events-auto mx-auto flex max-w-3xl flex-col gap-2">
+            {streamErrorPrompt ? (
+              <div
+                role="status"
+                className="apple-glass flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-950 shadow-md dark:border-amber-400/30 dark:bg-slate-900/95 dark:text-amber-200"
+              >
+                <span className="font-medium">
+                  {formatTemplate(dict.feedback.streamErrorPrompt, {
+                    station: streamErrorPrompt.stationName,
+                  })}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target =
+                        stations.find((s) => s.id === streamErrorPrompt.stationId) ??
+                        activeStation;
+                      if (target) {
+                        void reportStationBroken(target, 'no_audio');
+                      } else {
+                        dismissStreamErrorPrompt();
+                      }
+                    }}
+                    className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500"
+                  >
+                    {dict.feedback.markBrokenAction}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissStreamErrorPrompt}
+                    className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-900/5 dark:text-slate-300 dark:hover:bg-white/10"
+                  >
+                    {dict.feedback.dismiss}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {brokenUndoToast ? (
+              <div
+                role="status"
+                className="apple-glass flex items-center justify-between gap-2 rounded-2xl border border-slate-300/60 bg-white/95 px-3.5 py-2 text-xs text-slate-800 shadow-md dark:border-slate-700/60 dark:bg-slate-900/95 dark:text-slate-100"
+              >
+                <span>
+                  {formatTemplate(dict.feedback.reportedBrokenToast, {
+                    station: brokenUndoToast.stationName,
+                  })}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void undoReportStationBroken(brokenUndoToast.stationId);
+                    }}
+                    className="rounded-lg bg-[#3b6df6] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#2b5ce6]"
+                  >
+                    {dict.feedback.undo}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissBrokenUndoToast}
+                    aria-label={dict.feedback.dismiss}
+                    className="rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {feedbackErrorToast === 'daily_cap' ? (
+              <div
+                role="status"
+                className="apple-glass flex items-center justify-between gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-800 shadow-md dark:bg-slate-900/95 dark:text-rose-200"
+              >
+                <span>{dict.feedback.dailyCapReached}</span>
+                <button
+                  type="button"
+                  onClick={dismissFeedbackErrorToast}
+                  aria-label={dict.feedback.dismiss}
+                  className="rounded-lg p-1 text-rose-500 hover:text-rose-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : null}
+
+          <div className="apple-glass-dock flex flex-col gap-2 rounded-3xl px-4 py-2.5">
+            {activeStation ? (
+              <div className="flex items-center justify-between border-b border-slate-900/5 pb-1.5 dark:border-white/5">
+                <StationFeedbackBar
+                  station={activeStation}
+                  summary={stationFeedback[activeStation.id]}
+                  onVote={(id, vote, reason) => {
+                    void voteStation(id, vote, reason);
+                  }}
+                  onReportBroken={(station, reason) => {
+                    void reportStationBroken(station, reason);
+                  }}
+                  compact
+                />
+              </div>
+            ) : null}
             <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 items-center gap-3">
               <div
@@ -2003,7 +2353,7 @@ export function WebPlayerShell({
                 <Share2 className="h-4 w-4" />
               </button>
 
-              {pomodoro.isActive ? (
+              {pomodoroIsActive ? (
                 <button
                   type="button"
                   onClick={() => setPomodoroPanelOpen(true)}
@@ -2014,14 +2364,14 @@ export function WebPlayerShell({
                 >
                   <Timer className="h-3.5 w-3.5 shrink-0" />
                   <span className="hidden sm:inline">
-                    {pomodoro.phase === 'focus'
+                    {pomodoroPhase === 'focus'
                       ? dict.pomodoro.phaseFocus
-                      : pomodoro.phase === 'short_break'
+                      : pomodoroPhase === 'short_break'
                         ? dict.pomodoro.phaseShortBreak
                         : dict.pomodoro.phaseLongBreak}
                   </span>
                   <span className="font-mono text-xs font-bold">
-                    {formatPomodoroCountdown(pomodoro.remainingSeconds)}
+                    <PomodoroCountdownText />
                   </span>
                 </button>
               ) : null}
@@ -2191,6 +2541,7 @@ export function WebPlayerShell({
               </div>
             ) : null}
           </div>
+          </div>
         )}
       </footer>
 
@@ -2325,12 +2676,17 @@ export function WebPlayerShell({
                   <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
                     {dict.player.crossfadeLabel}
                   </span>
-                  <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={dict.player.crossfadeLabel}>
+                  <div
+                    className="grid w-full grid-cols-2 gap-1.5 sm:w-auto sm:grid-cols-4"
+                    role="group"
+                    aria-label={dict.player.crossfadeLabel}
+                  >
                     {(
                       [
                         { ms: 0, label: dict.player.crossfadeOff },
-                        { ms: 1000, label: '1s' },
                         { ms: 1500, label: '1.5s' },
+                        { ms: 3000, label: '3s' },
+                        { ms: 5000, label: '5s' },
                       ] as const
                     ).map((option) => {
                       const selected = crossfadeMs === option.ms;
@@ -2456,12 +2812,11 @@ export function WebPlayerShell({
         onClearRecentlyPlayed={clearRecentlyPlayed}
       />
 
-      <TravelPacksDrawer
+      <ConnectedTravelPacksDrawer
         open={travelDrawerOpen}
         onClose={() => setTravelDrawerOpen(false)}
         isOffline={isOffline}
         downloadedPacks={downloadedPacks}
-        downloadProgressByPackId={downloadProgressByPackId}
         activeOfflinePackId={activeOfflinePackId}
         activeOfflineTrackIndex={activeOfflineTrackIndex}
         isPlaying={isPlaying}
@@ -2622,10 +2977,9 @@ export function WebPlayerShell({
         onResetDefaults={resetCircadianDefaults}
       />
 
-      <PomodoroPanel
+      <ConnectedPomodoroPanel
         open={pomodoroPanelOpen}
         onClose={() => setPomodoroPanelOpen(false)}
-        pomodoro={pomodoro}
         autoFocusAmbience={pomodoroAutoFocusAmbience}
         chimeEnabled={pomodoroChimeEnabled}
         lobbySafeLocked={isLobbySafeLocked}

@@ -166,7 +166,8 @@ export function computePassportXp(
   const countryXp = qualifiedCountries * 25;
   const streakXp = Math.max(0, Math.floor(summary.currentStreakDays)) * 15;
   const zeroMbXp = Math.floor(Math.max(0, summary.estimatedMbSaved) / 5);
-  return minutesXp + countryXp + streakXp + zeroMbXp;
+  const communityXp = Math.max(0, Math.floor(stats.communityXp ?? 0));
+  return minutesXp + countryXp + streakXp + zeroMbXp + communityXp;
 }
 
 export function computePassportLevel(xpInput: number): PassportLevelInfo {
