@@ -59,6 +59,16 @@ const LOCALIZED_KEYWORDS: Record<Locale, string[]> = {
     'bruit rose',
     'application radio Windows 11',
   ],
+  it: [
+    'EZ2Listen',
+    'radio mondiale senza pubblicità',
+    'radio FLAC lossless',
+    'paesaggi sonori offline per dormire',
+    'rumore marrone',
+    'rumore rosa',
+    'audio offline modalità aereo',
+    'app radio Windows 11',
+  ],
 };
 
 export function buildLocalizedMetadata(locale: Locale, pagePath: SitePagePath): Metadata {

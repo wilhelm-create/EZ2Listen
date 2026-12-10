@@ -99,6 +99,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Scannez pour l’audio gratuit sommeil et voyage',
     localBadgePrefix: 'Local',
   },
+  it: {
+    proBadge: '100% senza diritti · Esente SIAE/SCF',
+    proPopoverTitle: 'Perché i paesaggi sonori procedurali sono esenti da licenza',
+    proPopoverBody:
+      'Tutti gli 8 paesaggi sonori sono sintetizzati matematicamente in tempo reale nel browser tramite la Web Audio API. Nessuna registrazione protetta da copyright e nessuna trasmissione di terze parti.',
+    proPopoverClose: 'Chiudi informazioni sulla licenza',
+    receptionLabel: 'Chiosco Reception & Hall',
+    qrToggleLabel: 'QR Ospiti',
+    qrCaption: 'Scansiona per audio gratuito per il sonno e il viaggio',
+    localBadgePrefix: 'Locale',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
