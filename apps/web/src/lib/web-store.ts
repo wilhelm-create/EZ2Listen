@@ -24,6 +24,7 @@ import {
   parseSoundscapeMix,
   recordHistoryTrackEntry,
   recordListeningMinute,
+  roundCoarseCoordinates,
   sanitizeCircadianSlots,
   sanitizePomodoroConfig,
   sanitizeWakeAlarmConfig,
@@ -51,6 +52,8 @@ import {
   type SoundscapeMixLayer,
   type Station,
   type WakeAlarmConfig,
+  type WeatherAmbienceRecommendation,
+  type WeatherConditionCategory,
 } from '@ez2listen/core';
 import {
   getWebAudioEngine,
@@ -160,7 +163,7 @@ import {
   MAX_TOMBSTONES,
   type CloudSyncProfile,
 } from './cloud-sync-schema';
-import { normalizeCountryCode } from './countries';
+import { normalizeCountryCode, resolveFallbackWeatherCoordinates } from './countries';
 import { sanitizeStayName, type WelcomePreset } from './stay-params';
 
 export type ExtendedWelcomePreset = WelcomePreset | 'lobby-safe';
@@ -283,6 +286,11 @@ export interface WebPlayerState {
   lastStayName: string | null;
   sleepSessionCompleted: SleepSessionCompleted | null;
   listeningPassport: ListeningPassportStats;
+  passportCompetition: {
+    optedIn: boolean;
+    nickname: string;
+    countryCode: string | null;
+  };
   pomodoro: PomodoroState;
   pomodoroAutoFocusAmbience: boolean;
   pomodoroChimeEnabled: boolean;
@@ -298,6 +306,9 @@ export interface WebPlayerState {
   circadianSlots: CircadianSlotConfig[];
   circadianPausedSlotId: CircadianSlotId | null;
   circadianLastAppliedSlotId: CircadianSlotId | null;
+  weatherAmbienceEnabled: boolean;
+  weatherAmbienceInfo: WeatherAmbienceRecommendation | null;
+  weatherAmbienceLoading: boolean;
 
   setStations: (stations: Station[]) => void;
   markStationOffline: (stationId: string) => void;
@@ -358,6 +369,7 @@ export interface WebPlayerState {
   setOverlayVolume: (volume: number) => void;
   recordPassportListeningMinute: (isZeroMbSoundscape?: boolean) => void;
   resetListeningPassport: () => void;
+  setPassportCompetition: (patch: Partial<{ optedIn: boolean; nickname: string; countryCode: string | null }>) => void;
   startPomodoro: (configOrPreset?: Partial<PomodoroConfig> | PomodoroPresetId) => void;
   pausePomodoro: () => void;
   resumePomodoro: () => void;
@@ -387,6 +399,10 @@ export interface WebPlayerState {
   resetCircadianDefaults: () => void;
   checkCircadianScheduleTick: (nowDate?: Date) => Promise<void>;
   applyCircadianSlotNow: (slotId: CircadianSlotId, nowDate?: Date) => Promise<void>;
+  toggleWeatherAmbienceSync: (fallbackCountryCode?: string | null) => Promise<void>;
+  refreshWeatherAmbience: (
+    fallbackCountryCode?: string | null,
+  ) => Promise<WeatherAmbienceRecommendation | null>;
 }
 
 const STORAGE_KEY = 'ez2listen-web-v1';
@@ -426,7 +442,105 @@ let sleepClearHandle: ReturnType<typeof setTimeout> | null = null;
 let engineSubscribed = false;
 let circadianInternalApplyDepth = 0;
 let circadianClockOffsetMs: number | null = null;
+let weatherRefreshInFlight: Promise<WeatherAmbienceRecommendation | null> | null = null;
 const offlineDownloadAbortControllers = new Map<string, AbortController>();
+
+const GEOLOCATION_COARSE_TIMEOUT_MS = 2500;
+const VALID_WEATHER_CATEGORIES: ReadonlySet<WeatherConditionCategory> = new Set([
+  'rain',
+  'thunderstorm',
+  'snow',
+  'clear-night',
+  'windy-overcast',
+  'sunny-day',
+]);
+
+function requestCoarseGeolocationCoordinates(): Promise<{ lat: number; lon: number } | null> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.geolocation ||
+    typeof navigator.geolocation.getCurrentPosition !== 'function'
+  ) {
+    return Promise.resolve(null);
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (coords: { lat: number; lon: number } | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(coords);
+    };
+
+    const timer = setTimeout(() => {
+      finish(null);
+    }, GEOLOCATION_COARSE_TIMEOUT_MS);
+
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const rawLat = pos?.coords?.latitude;
+          const rawLon = pos?.coords?.longitude;
+          if (typeof rawLat === 'number' && typeof rawLon === 'number') {
+            finish(roundCoarseCoordinates(rawLat, rawLon));
+          } else {
+            finish(null);
+          }
+        },
+        () => {
+          finish(null);
+        },
+        {
+          enableHighAccuracy: false,
+          timeout: GEOLOCATION_COARSE_TIMEOUT_MS,
+          maximumAge: 15 * 60 * 1000,
+        },
+      );
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+function parseWeatherApiRecommendation(raw: unknown): WeatherAmbienceRecommendation | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const category = obj.category;
+  const weatherCode = obj.weatherCode;
+  const temperatureC = obj.temperatureC;
+  const isDay = obj.isDay;
+  const label = obj.label;
+  const layersRaw = obj.layers;
+
+  if (
+    typeof category !== 'string' ||
+    !VALID_WEATHER_CATEGORIES.has(category as WeatherConditionCategory) ||
+    typeof weatherCode !== 'number' ||
+    !Number.isFinite(weatherCode) ||
+    typeof temperatureC !== 'number' ||
+    !Number.isFinite(temperatureC) ||
+    typeof isDay !== 'boolean' ||
+    typeof label !== 'string' ||
+    !Array.isArray(layersRaw)
+  ) {
+    return null;
+  }
+
+  const normalizedLayers = parseSoundscapeMix(
+    serializeSoundscapeMix(layersRaw as SoundscapeMixLayer[]),
+  );
+  if (normalizedLayers.length === 0) return null;
+
+  return {
+    category: category as WeatherConditionCategory,
+    weatherCode,
+    temperatureC,
+    isDay,
+    label,
+    layers: normalizedLayers,
+  };
+}
 
 function pickShuffledTrackIndex(length: number, currentIndex: number): number {
   if (length <= 1) return 0;
@@ -690,6 +804,11 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         lastStayName: null,
         sleepSessionCompleted: null,
         listeningPassport: createEmptyPassportStats(),
+        passportCompetition: {
+          optedIn: false,
+          nickname: '',
+          countryCode: null,
+        },
         pomodoro: createInitialPomodoroState('classic-25-5'),
         pomodoroAutoFocusAmbience: true,
         pomodoroChimeEnabled: true,
@@ -705,6 +824,9 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         circadianSlots: sanitizeCircadianSlots(DEFAULT_CIRCADIAN_SLOTS),
         circadianPausedSlotId: null,
         circadianLastAppliedSlotId: null,
+        weatherAmbienceEnabled: false,
+        weatherAmbienceInfo: null,
+        weatherAmbienceLoading: false,
 
         setStations: (stations: Station[]) => {
           set({ stations });
@@ -1779,7 +1901,12 @@ export const useWebPlayerStore = create<WebPlayerState>()(
 
         clearOverlay: (): void => {
           getWebAudioEngine().stopOverlay?.();
-          set({ overlayLayers: [] });
+          set({
+            overlayLayers: [],
+            weatherAmbienceEnabled: false,
+            weatherAmbienceInfo: null,
+            weatherAmbienceLoading: false,
+          });
         },
 
         setOverlayVolume: (volume: number): void => {
@@ -1832,6 +1959,17 @@ export const useWebPlayerStore = create<WebPlayerState>()(
 
         resetListeningPassport: (): void => {
           set({ listeningPassport: createEmptyPassportStats() });
+        },
+
+        setPassportCompetition: (
+          patch: Partial<{ optedIn: boolean; nickname: string; countryCode: string | null }>,
+        ): void => {
+          set((prev) => ({
+            passportCompetition: {
+              ...prev.passportCompetition,
+              ...patch,
+            },
+          }));
         },
 
         startPomodoro: (configOrPreset?: Partial<PomodoroConfig> | PomodoroPresetId): void => {
@@ -2514,6 +2652,88 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             circadianInternalApplyDepth = Math.max(0, circadianInternalApplyDepth - 1);
           }
         },
+
+        toggleWeatherAmbienceSync: async (fallbackCountryCode?: string | null): Promise<void> => {
+          const currentlyEnabled = get().weatherAmbienceEnabled;
+          if (currentlyEnabled) {
+            weatherRefreshInFlight = null;
+            getWebAudioEngine().stopOverlay?.();
+            set({
+              weatherAmbienceEnabled: false,
+              weatherAmbienceInfo: null,
+              weatherAmbienceLoading: false,
+              overlayLayers: [],
+              profileUpdatedAtIso: new Date().toISOString(),
+            });
+            return;
+          }
+
+          set({
+            weatherAmbienceEnabled: true,
+            profileUpdatedAtIso: new Date().toISOString(),
+          });
+          await get().refreshWeatherAmbience(fallbackCountryCode);
+        },
+
+        refreshWeatherAmbience: async (
+          fallbackCountryCode?: string | null,
+        ): Promise<WeatherAmbienceRecommendation | null> => {
+          if (!get().weatherAmbienceEnabled) {
+            return null;
+          }
+          if (weatherRefreshInFlight) {
+            return weatherRefreshInFlight;
+          }
+
+          const run = (async (): Promise<WeatherAmbienceRecommendation | null> => {
+            set({ weatherAmbienceLoading: true });
+            try {
+              const geoCoords = await requestCoarseGeolocationCoordinates();
+              const coarse =
+                geoCoords ??
+                roundCoarseCoordinates(
+                  resolveFallbackWeatherCoordinates(
+                    get().preferredCountryCode,
+                    fallbackCountryCode,
+                  ).lat,
+                  resolveFallbackWeatherCoordinates(
+                    get().preferredCountryCode,
+                    fallbackCountryCode,
+                  ).lon,
+                );
+
+              const response = await fetch(
+                `/api/weather?lat=${encodeURIComponent(String(coarse.lat))}&lon=${encodeURIComponent(String(coarse.lon))}`,
+              );
+              if (!response.ok) {
+                set({ weatherAmbienceLoading: false });
+                return null;
+              }
+
+              const json = (await response.json()) as unknown;
+              const recommendation = parseWeatherApiRecommendation(json);
+              if (!recommendation || !get().weatherAmbienceEnabled) {
+                set({ weatherAmbienceLoading: false });
+                return null;
+              }
+
+              await get().setOverlayLayers(recommendation.layers);
+              set({
+                weatherAmbienceInfo: recommendation,
+                weatherAmbienceLoading: false,
+              });
+              return recommendation;
+            } catch {
+              set({ weatherAmbienceLoading: false });
+              return null;
+            } finally {
+              weatherRefreshInFlight = null;
+            }
+          })();
+
+          weatherRefreshInFlight = run;
+          return run;
+        },
       };
     },
     {
@@ -2551,11 +2771,13 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         activeMixLayers: state.activeMixLayers,
         activeMixName: state.activeMixName,
         listeningPassport: state.listeningPassport,
+        passportCompetition: state.passportCompetition,
         pomodoroAutoFocusAmbience: state.pomodoroAutoFocusAmbience,
         pomodoroChimeEnabled: state.pomodoroChimeEnabled,
         wakeAlarm: state.wakeAlarm,
         circadianEnabled: state.circadianEnabled,
         circadianSlots: state.circadianSlots,
+        weatherAmbienceEnabled: state.weatherAmbienceEnabled,
       }),
       merge: (persistedState, currentState) => {
         const merged = {
@@ -2573,6 +2795,12 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           circadianSlots: sanitizeCircadianSlots(merged.circadianSlots),
           circadianPausedSlotId: null,
           circadianLastAppliedSlotId: null,
+          weatherAmbienceEnabled:
+            typeof merged.weatherAmbienceEnabled === 'boolean'
+              ? merged.weatherAmbienceEnabled
+              : false,
+          weatherAmbienceInfo: null,
+          weatherAmbienceLoading: false,
         };
       },
     },

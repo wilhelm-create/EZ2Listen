@@ -1,4 +1,10 @@
-import type { CircadianSlotId, EmbedPreset, SoundscapeId, VisualizerModeId } from '@ez2listen/core';
+import type {
+  CircadianSlotId,
+  EmbedPreset,
+  SoundscapeId,
+  VisualizerModeId,
+  WeatherConditionCategory,
+} from '@ez2listen/core';
 import type { MoreGenreGroup, MoreGenreId, PrimaryCategoryId } from '../categories';
 import type { CountryRegion } from '../countries';
 
@@ -523,6 +529,91 @@ export interface SiteDictionary {
     resetConfirmPrompt: string;
     confirmReset: string;
     cancelReset: string;
+    competition: {
+      tabOverview: string;
+      tabExplore: string;
+      tabDuel: string;
+      tabLeaderboard: string;
+      levelLabel: string;
+      xpProgressTemplate: string;
+      maxLevelLabel: string;
+      badgesHeading: string;
+      badgeUnlocked: string;
+      badgeLocked: string;
+      levels: Record<
+        | 'listener'
+        | 'frequent_flyer'
+        | 'globe_trotter'
+        | 'signal_hunter'
+        | 'world_ambassador'
+        | 'radio_legend',
+        string
+      >;
+      badges: Record<
+        | 'first_hour'
+        | 'marathon_10h'
+        | 'country_hopper_3'
+        | 'euro_tour_10'
+        | 'global_nomad_25'
+        | 'streak_3'
+        | 'streak_7'
+        | 'zero_mb_hero',
+        { title: string; hint: string }
+      >;
+      exploreHeading: string;
+      exploreSubtitle: string;
+      regionAll: string;
+      regionEurope: string;
+      regionAmericas: string;
+      regionAsiaPacific: string;
+      regionMiddleEastAfrica: string;
+      unvisitedOnly: string;
+      stampedLabel: string;
+      stampProgressTemplate: string;
+      newCountryLabel: string;
+      representativeChannelsHeading: string;
+      loadingChannels: string;
+      noChannelsFound: string;
+      listenNow: string;
+      duelHeading: string;
+      duelSubtitle: string;
+      challengeFriendBtn: string;
+      nicknameLabel: string;
+      nicknamePlaceholder: string;
+      copyChallengeLink: string;
+      challengeCopied: string;
+      shareChallengeBtn: string;
+      incomingChallengeTitle: string;
+      verifiedBadge: string;
+      youLabel: string;
+      challengerLabel: string;
+      verdictWin: string;
+      verdictLoss: string;
+      verdictTie: string;
+      metricMinutes: string;
+      metricCountries: string;
+      metricStreak: string;
+      metricXp: string;
+      sendScoreBack: string;
+      dismissDuel: string;
+      leaderboardOptInTitle: string;
+      leaderboardOptInBody: string;
+      countryOptionalLabel: string;
+      joinCompetitionBtn: string;
+      joiningLabel: string;
+      boardWeekly: string;
+      boardExplorers: string;
+      boardStreaks: string;
+      boardXp: string;
+      yourRankTemplate: string;
+      participantsTemplate: string;
+      emptyLeaderboard: string;
+      memoryPersistenceNote: string;
+      leaveLeaderboardBtn: string;
+      confirmLeaveBtn: string;
+      cancelLeaveBtn: string;
+      nicknameError: string;
+    };
   };
   pomodoro: {
     triggerLabel: string;
@@ -677,5 +768,13 @@ export interface SiteDictionary {
         moodHint: string;
       }
     >;
+  };
+  weather: {
+    syncLabel: string;
+    syncToggleAria: string;
+    syncActiveAria: string;
+    syncingStatus: string;
+    privacyHint: string;
+    categories: Record<WeatherConditionCategory, string>;
   };
 }

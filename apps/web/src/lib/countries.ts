@@ -451,3 +451,138 @@ export function detectCountryFromBrowserSignals(): string | null {
 
   return null;
 }
+
+const COUNTRY_CAPITAL_COORDINATES: Readonly<Record<string, { lat: number; lon: number }>> = {
+  // Europe
+  RO: { lat: 44.4, lon: 26.1 },
+  MD: { lat: 47.0, lon: 28.9 },
+  DE: { lat: 52.5, lon: 13.4 },
+  FR: { lat: 48.9, lon: 2.4 },
+  GB: { lat: 51.5, lon: -0.1 },
+  IT: { lat: 41.9, lon: 12.5 },
+  ES: { lat: 40.4, lon: -3.7 },
+  NL: { lat: 52.4, lon: 4.9 },
+  BE: { lat: 50.8, lon: 4.4 },
+  CH: { lat: 46.9, lon: 7.4 },
+  AT: { lat: 48.2, lon: 16.4 },
+  PL: { lat: 52.2, lon: 21.0 },
+  CZ: { lat: 50.1, lon: 14.4 },
+  HU: { lat: 47.5, lon: 19.0 },
+  BG: { lat: 42.7, lon: 23.3 },
+  GR: { lat: 38.0, lon: 23.7 },
+  PT: { lat: 38.7, lon: -9.1 },
+  SE: { lat: 59.3, lon: 18.1 },
+  NO: { lat: 59.9, lon: 10.8 },
+  DK: { lat: 55.7, lon: 12.6 },
+  FI: { lat: 60.2, lon: 24.9 },
+  IE: { lat: 53.3, lon: -6.3 },
+  UA: { lat: 50.5, lon: 30.5 },
+  RS: { lat: 44.8, lon: 20.5 },
+  HR: { lat: 45.8, lon: 16.0 },
+  SK: { lat: 48.1, lon: 17.1 },
+  SI: { lat: 46.1, lon: 14.5 },
+  LT: { lat: 54.7, lon: 25.3 },
+  LV: { lat: 56.9, lon: 24.1 },
+  EE: { lat: 59.4, lon: 24.8 },
+  IS: { lat: 64.1, lon: -21.9 },
+  LU: { lat: 49.6, lon: 6.1 },
+  CY: { lat: 35.2, lon: 33.4 },
+  MT: { lat: 35.9, lon: 14.5 },
+  AL: { lat: 41.3, lon: 19.8 },
+  BA: { lat: 43.9, lon: 18.4 },
+  MK: { lat: 42.0, lon: 21.4 },
+  ME: { lat: 42.4, lon: 19.3 },
+  GE: { lat: 41.7, lon: 44.8 },
+  AM: { lat: 40.2, lon: 44.5 },
+
+  // Americas
+  US: { lat: 38.9, lon: -77.0 },
+  CA: { lat: 45.4, lon: -75.7 },
+  MX: { lat: 19.4, lon: -99.1 },
+  BR: { lat: -15.8, lon: -47.9 },
+  AR: { lat: -34.6, lon: -58.4 },
+  CL: { lat: -33.4, lon: -70.7 },
+  CO: { lat: 4.7, lon: -74.1 },
+  PE: { lat: -12.0, lon: -77.0 },
+  UY: { lat: -34.9, lon: -56.2 },
+  EC: { lat: -0.2, lon: -78.5 },
+  VE: { lat: 10.5, lon: -66.9 },
+  CR: { lat: 9.9, lon: -84.1 },
+  PA: { lat: 9.0, lon: -79.5 },
+  DO: { lat: 18.5, lon: -69.9 },
+  PR: { lat: 18.5, lon: -66.1 },
+  JM: { lat: 18.0, lon: -76.8 },
+  CU: { lat: 23.1, lon: -82.4 },
+  BO: { lat: -16.5, lon: -68.1 },
+  PY: { lat: -25.3, lon: -57.6 },
+  GT: { lat: 14.6, lon: -90.5 },
+
+  // Asia & Pacific
+  JP: { lat: 35.7, lon: 139.7 },
+  KR: { lat: 37.6, lon: 127.0 },
+  AU: { lat: -35.3, lon: 149.1 },
+  NZ: { lat: -41.3, lon: 174.8 },
+  IN: { lat: 28.6, lon: 77.2 },
+  SG: { lat: 1.3, lon: 103.8 },
+  TH: { lat: 13.8, lon: 100.5 },
+  ID: { lat: -6.2, lon: 106.8 },
+  PH: { lat: 14.6, lon: 121.0 },
+  VN: { lat: 21.0, lon: 105.8 },
+  MY: { lat: 3.1, lon: 101.7 },
+  TW: { lat: 25.0, lon: 121.6 },
+  HK: { lat: 22.3, lon: 114.2 },
+  PK: { lat: 33.7, lon: 73.0 },
+  LK: { lat: 6.9, lon: 79.9 },
+  NP: { lat: 27.7, lon: 85.3 },
+  BD: { lat: 23.8, lon: 90.4 },
+  CN: { lat: 39.9, lon: 116.4 },
+
+  // Middle East & Africa
+  TR: { lat: 39.9, lon: 32.9 },
+  IL: { lat: 31.8, lon: 35.2 },
+  AE: { lat: 24.5, lon: 54.4 },
+  SA: { lat: 24.7, lon: 46.7 },
+  QA: { lat: 25.3, lon: 51.5 },
+  KW: { lat: 29.4, lon: 48.0 },
+  OM: { lat: 23.6, lon: 58.4 },
+  JO: { lat: 32.0, lon: 35.9 },
+  LB: { lat: 33.9, lon: 35.5 },
+  EG: { lat: 30.0, lon: 31.2 },
+  MA: { lat: 34.0, lon: -6.8 },
+  TN: { lat: 36.8, lon: 10.2 },
+  DZ: { lat: 36.8, lon: 3.1 },
+  ZA: { lat: -25.7, lon: 28.2 },
+  NG: { lat: 9.1, lon: 7.5 },
+  KE: { lat: -1.3, lon: 36.8 },
+  GH: { lat: 5.6, lon: -0.2 },
+  ET: { lat: 9.0, lon: 38.7 },
+  SN: { lat: 14.7, lon: -17.4 },
+  TZ: { lat: -6.2, lon: 35.7 },
+};
+
+const DEFAULT_FALLBACK_COORDINATES = { lat: 38.9, lon: -77.0 } as const;
+
+export function getCountryCapitalCoordinates(
+  code: string | null | undefined,
+): { lat: number; lon: number } | null {
+  const normalized = normalizeCountryCode(code);
+  if (!normalized) return null;
+  const coords = COUNTRY_CAPITAL_COORDINATES[normalized];
+  return coords ? { lat: coords.lat, lon: coords.lon } : null;
+}
+
+export function resolveFallbackWeatherCoordinates(
+  preferredCountryCode?: string | null,
+  detectedCountryCode?: string | null,
+): { lat: number; lon: number } {
+  const fromPreferred = getCountryCapitalCoordinates(preferredCountryCode);
+  if (fromPreferred) return fromPreferred;
+
+  const fromDetected = getCountryCapitalCoordinates(detectedCountryCode);
+  if (fromDetected) return fromDetected;
+
+  const fromBrowser = getCountryCapitalCoordinates(detectCountryFromBrowserSignals());
+  if (fromBrowser) return fromBrowser;
+
+  return { ...DEFAULT_FALLBACK_COORDINATES };
+}

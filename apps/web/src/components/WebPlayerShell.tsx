@@ -1,20 +1,29 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { ArtistDiscoveryMatch, EqBandGain, SoundscapeId, Station } from '@ez2listen/core';
+import type {
+  ArtistDiscoveryMatch,
+  EqBandGain,
+  PassportChallengeSnapshot,
+  SoundscapeId,
+  Station,
+} from '@ez2listen/core';
 import {
   BUILTIN_EQ_PRESETS,
   SOUNDSCAPE_CONFIGS,
+  decodePassportChallenge,
   formatOfflineDuration,
   formatPomodoroCountdown,
   getActiveCircadianSlot,
   getSoundscapeStations,
+  getWeatherCategoryEmoji,
   parseMixRecipeParams,
   parsePomodoroParam,
 } from '@ez2listen/core';
 import {
   AlarmClock,
   Clock,
+  CloudSun,
   Compass,
   Flame,
   Gift,
@@ -227,6 +236,7 @@ export function WebPlayerShell({
     ambassadorCode,
     sleepSessionCompleted,
     listeningPassport,
+    passportCompetition,
     pomodoro,
     pomodoroAutoFocusAmbience,
     pomodoroChimeEnabled,
@@ -237,6 +247,9 @@ export function WebPlayerShell({
     circadianEnabled,
     circadianSlots,
     circadianPausedSlotId,
+    weatherAmbienceEnabled,
+    weatherAmbienceInfo,
+    weatherAmbienceLoading,
     loadStations,
     playStation,
     playAdjacentStation,
@@ -283,6 +296,7 @@ export function WebPlayerShell({
     setOverlayVolume,
     recordPassportListeningMinute,
     resetListeningPassport,
+    setPassportCompetition,
     startPomodoro,
     pausePomodoro,
     resumePomodoro,
@@ -302,6 +316,8 @@ export function WebPlayerShell({
     resetCircadianDefaults,
     checkCircadianScheduleTick,
     applyCircadianSlotNow,
+    toggleWeatherAmbienceSync,
+    refreshWeatherAmbience,
   } = useWebPlayerStore();
 
   const [activePreset, setActivePreset] = useState<ExtendedWelcomePreset | null>(initialPreset);
@@ -323,6 +339,8 @@ export function WebPlayerShell({
   const [installModalOpen, setInstallModalOpen] = useState(initialInstallOpen);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [passportModalOpen, setPassportModalOpen] = useState(false);
+  const [incomingChallenge, setIncomingChallenge] = useState<PassportChallengeSnapshot | null>(null);
+  const [incomingChallengeVerified, setIncomingChallengeVerified] = useState(false);
   const [pomodoroPanelOpen, setPomodoroPanelOpen] = useState(
     () => parsePomodoroParam(initialPomodoroParam) !== null,
   );
@@ -811,6 +829,22 @@ export function WebPlayerShell({
         activeMixLayers.length > 0 ||
         Boolean(activeStation?.streams.some((s) => s.protocol === 'procedural'));
       recordPassportListeningMinute(isZeroMb);
+      if (passportCompetition.optedIn) {
+        const stationId =
+          activeStation?.id ?? (activeOfflinePackId ? `offline:${activeOfflinePackId}` : 'soundscape:procedural');
+        const countryCode = activeStation?.countryCode ?? null;
+        void fetch('/api/passport/heartbeat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            stationId,
+            countryCode,
+            isZeroMbSoundscape: isZeroMb,
+          }),
+        }).catch(() => {
+          // Offline / transient network errors are ignored safely
+        });
+      }
     }, 60_000);
     return () => window.clearInterval(intervalId);
   }, [
@@ -819,7 +853,43 @@ export function WebPlayerShell({
     activeOfflinePackId,
     activeMixLayers.length,
     recordPassportListeningMinute,
+    passportCompetition.optedIn,
   ]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const rawChallenge = params.get('passport_challenge');
+    if (!rawChallenge) return;
+
+    const decoded = decodePassportChallenge(rawChallenge);
+    if (!decoded) return;
+
+    setIncomingChallenge(decoded.snapshot);
+    setIncomingChallengeVerified(false);
+    setPassportModalOpen(true);
+
+    if (decoded.signature) {
+      void fetch(`/api/passport/challenge?token=${encodeURIComponent(rawChallenge)}`)
+        .then(async (res) => {
+          if (!res.ok) return null;
+          return (await res.json()) as { verified?: boolean };
+        })
+        .then((data) => {
+          if (data?.verified) {
+            setIncomingChallengeVerified(true);
+          }
+        })
+        .catch(() => {
+          // Ignore verification network errors
+        });
+    }
+
+    params.delete('passport_challenge');
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', nextUrl);
+  }, []);
 
   // Integrated Focus Pomodoro 1-second countdown ticker
   useEffect(() => {
@@ -855,6 +925,25 @@ export function WebPlayerShell({
     }, 30_000);
     return () => window.clearInterval(intervalId);
   }, [circadianEnabled, isPlaying, circadianSlots, checkCircadianScheduleTick]);
+
+  // Opt-In Live Weather Ambience Sync 15-minute refresh ticker
+  useEffect(() => {
+    if (!weatherAmbienceEnabled || isOffline || isLobbySafeLocked) return;
+    const current = useWebPlayerStore.getState();
+    if (!current.weatherAmbienceInfo && !current.weatherAmbienceLoading) {
+      void refreshWeatherAmbience(activeCountryCode);
+    }
+    const intervalId = window.setInterval(() => {
+      void refreshWeatherAmbience(activeCountryCode);
+    }, 15 * 60_000);
+    return () => window.clearInterval(intervalId);
+  }, [
+    weatherAmbienceEnabled,
+    isOffline,
+    isLobbySafeLocked,
+    activeCountryCode,
+    refreshWeatherAmbience,
+  ]);
 
   useEffect(() => {
     if (!sleepEndsAtMs) return;
@@ -1856,7 +1945,63 @@ export function WebPlayerShell({
                 data-testid="ambience-overlay-bar"
                 className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/8 pt-2 dark:border-white/10"
               >
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex max-w-full flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="weather-sync-toggle"
+                    aria-pressed={weatherAmbienceEnabled}
+                    aria-label={
+                      weatherAmbienceEnabled && weatherAmbienceInfo
+                        ? formatTemplate(dict.weather.syncActiveAria, {
+                            condition: dict.weather.categories[weatherAmbienceInfo.category],
+                            temp: Math.round(weatherAmbienceInfo.temperatureC),
+                          })
+                        : dict.weather.syncToggleAria
+                    }
+                    title={dict.weather.privacyHint}
+                    onClick={() => {
+                      void toggleWeatherAmbienceSync(activeCountryCode);
+                    }}
+                    className={`apple-glass-pill inline-flex min-h-[44px] max-w-full flex-wrap items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                      weatherAmbienceEnabled
+                        ? 'border-[#3b6df6]/40 bg-[#3b6df6]/14 text-[#3b6df6] shadow-xs hover:bg-[#3b6df6]/22 dark:border-sky-400/45 dark:bg-sky-400/18 dark:text-sky-200'
+                        : 'text-slate-700 hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white'
+                    }`}
+                  >
+                    {weatherAmbienceEnabled && weatherAmbienceInfo ? (
+                      <>
+                        <span aria-hidden="true" className="text-sm leading-none">
+                          {getWeatherCategoryEmoji(weatherAmbienceInfo.category)}
+                        </span>
+                        <span className="font-mono font-bold">
+                          {Math.round(weatherAmbienceInfo.temperatureC)}°C
+                        </span>
+                        {weatherAmbienceInfo.layers[0] ? (
+                          <span
+                            data-testid="weather-soundscape-badge"
+                            className="max-w-[130px] truncate rounded-full bg-[#3b6df6] px-2 py-0.5 text-[10px] font-bold text-white sm:max-w-[180px] dark:bg-sky-500 dark:text-slate-950"
+                          >
+                            {dict.categories.soundscapes[weatherAmbienceInfo.layers[0].id]?.name ??
+                              weatherAmbienceInfo.layers[0].id}
+                          </span>
+                        ) : null}
+                      </>
+                    ) : (
+                      <>
+                        <CloudSun
+                          className={`h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400 ${
+                            weatherAmbienceLoading ? 'animate-pulse' : ''
+                          }`}
+                        />
+                        <span>
+                          {weatherAmbienceLoading
+                            ? dict.weather.syncingStatus
+                            : dict.weather.syncLabel}
+                        </span>
+                      </>
+                    )}
+                  </button>
+
                   <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                     Ambience:
                   </span>
@@ -2276,6 +2421,20 @@ export function WebPlayerShell({
         onClose={() => setPassportModalOpen(false)}
         stats={listeningPassport}
         onResetStats={resetListeningPassport}
+        onPlayStation={(station) => {
+          void playStation(station);
+          setPassportModalOpen(false);
+        }}
+        incomingChallenge={incomingChallenge}
+        incomingChallengeVerified={incomingChallengeVerified}
+        onClearIncomingChallenge={() => {
+          setIncomingChallenge(null);
+          setIncomingChallengeVerified(false);
+        }}
+        competitionOptIn={passportCompetition.optedIn}
+        competitionNickname={passportCompetition.nickname}
+        competitionCountryCode={passportCompetition.countryCode}
+        onCompetitionStateChange={(patch) => setPassportCompetition(patch)}
       />
 
       <AlarmRingingBanner
