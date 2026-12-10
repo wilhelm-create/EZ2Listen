@@ -85,9 +85,9 @@ vi.mock('next/script', () => ({
 }));
 
 import PomodoroFocusRadioPage, {
-  buildPomodoroFocusJsonLd,
   generateMetadata,
 } from '../src/app/pomodoro-focus-radio/page';
+import { buildPomodoroFocusJsonLd } from '../src/lib/seo/json-ld';
 import sitemap from '../src/app/sitemap';
 import { GET as getLlmsTxt } from '../src/app/llms.txt/route';
 import { GET as getLlmsFullTxt } from '../src/app/llms-full.txt/route';

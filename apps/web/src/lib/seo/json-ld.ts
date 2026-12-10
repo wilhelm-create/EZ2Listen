@@ -243,3 +243,125 @@ export function buildPageJsonLd(options: {
     '@graph': graph,
   };
 }
+
+export const POMODORO_FOCUS_CANONICAL_URL = `${SITE_BASE_URL}/pomodoro-focus-radio`;
+
+export const POMODORO_FOCUS_HOW_TO_STEPS: readonly {
+  name: string;
+  text: string;
+  url: string;
+}[] = [
+  {
+    name: 'Select a Pomodoro Interval Preset',
+    text: 'Open the Focus Pomodoro Timer or launch a deep-link preset such as Classic 25/5, Deep Work 50/10, Sprint 15/3, or a custom 1–180 minute focus interval.',
+    url: `${POMODORO_FOCUS_CANONICAL_URL}#presets`,
+  },
+  {
+    name: 'Pair Zero-Ad Radio with 40Hz Binaural Ambience',
+    text: 'Choose a commercial-free world stream (such as Radio Paradise FLAC, SomaFM Drone Zone, or France Musique) while Smart Audio Automation layers 40Hz Binaural Focus + Soft Rain underneath.',
+    url: `${SITE_BASE_URL}/?pomodoro=25-5&overlay=binaural-40hz:60,soft-rain:40`,
+  },
+  {
+    name: 'Transition Effortlessly with Tibetan Singing Bowl Chimes',
+    text: 'When the focus block completes, a gentle 2.5-second offline Web Audio singing bowl harmonic bell chimes, radio volume restores, and the focus overlay eases down for your break.',
+    url: `${POMODORO_FOCUS_CANONICAL_URL}#science`,
+  },
+  {
+    name: 'Recharge on Every 4th Cycle Long Break',
+    text: 'Complete four consecutive focus cycles to automatically unlock an extended 15–20 minute restorative long break with zero harsh alarms or commercial interruptions.',
+    url: `${POMODORO_FOCUS_CANONICAL_URL}#faq`,
+  },
+];
+
+export const POMODORO_FOCUS_FAQ_ITEMS: readonly AeoFaqItem[] = [
+  {
+    question: 'Why does commercial-free radio improve Pomodoro deep work?',
+    answer:
+      'Sudden spoken commercials and jarring ad jingles trigger involuntary auditory attention capture, breaking cognitive flow mid-sprint. EZ2Listen curates 133+ verified zero-ad and public-service streams alongside 0-MB procedural soundscapes so your 25-minute or 50-minute focus block is never interrupted.',
+  },
+  {
+    question: 'How does the 40Hz Binaural + Soft Rain focus automation work?',
+    answer:
+      'During each Focus phase, EZ2Listen can automatically blend a real-time Web Audio 40Hz gamma binaural beat and soft rain mask beneath your chosen radio stream while subtly ducking stream volume. When a Short Break or Long Break begins, the overlay eases down and radio volume restores smoothly.',
+  },
+  {
+    question: 'Do the Pomodoro timer and Tibetan singing bowl chimes work offline?',
+    answer:
+      'Yes. Both the Focus Pomodoro state machine and the 2.5-second Tibetan singing bowl harmonic bell are synthesized locally in your browser using the Web Audio API, consuming 0 MB of bandwidth and working 100% offline in Airplane Mode.',
+  },
+  {
+    question: 'Can I bookmark or share a direct Pomodoro Focus Radio link?',
+    answer:
+      'Yes. Append ?pomodoro=25-5, ?pomodoro=50-10, ?pomodoro=15-3, or any custom ?pomodoro=45-10 duration to ez2listen.com—optionally combined with ?station= and ?overlay=binaural-40hz:60,soft-rain:40—to launch your exact focus workspace in one tap.',
+  },
+];
+
+export function buildPomodoroFocusJsonLd(): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebApplication',
+        '@id': `${POMODORO_FOCUS_CANONICAL_URL}#webapp`,
+        name: 'EZ2Listen Pomodoro Focus Radio Timer',
+        url: POMODORO_FOCUS_CANONICAL_URL,
+        applicationCategory: 'MultimediaApplication',
+        operatingSystem: 'Web, iOS, Android, macOS, Windows 11',
+        isAccessibleForFree: true,
+        inLanguage: 'en',
+        description:
+          'Integrated Pomodoro Focus Audio Timer pairing zero-ad world radio, automatic 40Hz binaural + soft rain ambience overlays, and 100% offline Web Audio Tibetan singing bowl phase chimes.',
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+      },
+      {
+        '@type': 'HowTo',
+        '@id': `${POMODORO_FOCUS_CANONICAL_URL}#howto`,
+        name: 'How to Run a 25/5 Pomodoro Focus Radio + 40Hz Binaural Session',
+        description:
+          'Set up a distraction-free 25/5 or 50/10 deep-work audio workflow combining zero-ad radio, 40Hz binaural focus overlays, and gentle singing bowl break transitions.',
+        totalTime: 'PT30M',
+        step: POMODORO_FOCUS_HOW_TO_STEPS.map((item, idx) => ({
+          '@type': 'HowToStep',
+          position: idx + 1,
+          name: item.name,
+          text: item.text,
+          url: item.url,
+        })),
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${POMODORO_FOCUS_CANONICAL_URL}#faq`,
+        mainEntity: POMODORO_FOCUS_FAQ_ITEMS.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer,
+          },
+        })),
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${POMODORO_FOCUS_CANONICAL_URL}#breadcrumb`,
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'EZ2Listen Web Player',
+            item: SITE_BASE_URL,
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Pomodoro Focus Radio Timer',
+            item: POMODORO_FOCUS_CANONICAL_URL,
+          },
+        ],
+      },
+    ],
+  };
+}
