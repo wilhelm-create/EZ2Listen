@@ -211,6 +211,7 @@ function openNodeHttpStream(
           headers,
         },
         (res) => {
+          req.removeListener('timeout', onReqTimeout);
           const status = res.statusCode ?? 0;
           const location = res.headers.location;
           if (
@@ -257,7 +258,13 @@ function openNodeHttpStream(
         },
       );
 
+      const onReqTimeout = (): void => {
+        req.destroy(new Error('Upstream request timeout'));
+      };
+      req.setTimeout(15_000, onReqTimeout);
+
       const onAbortBeforeResponse = (): void => {
+        req.removeListener('timeout', onReqTimeout);
         req.destroy(new Error('Upstream request aborted'));
       };
       signal.addEventListener('abort', onAbortBeforeResponse, { once: true });
@@ -268,6 +275,7 @@ function openNodeHttpStream(
 
       req.once('error', (err) => {
         signal.removeEventListener('abort', onAbortBeforeResponse);
+        req.removeListener('timeout', onReqTimeout);
         reject(err);
       });
 
@@ -438,6 +446,7 @@ export class StreamProxyServer extends EventEmitter {
     this.abortActiveUpstream();
     this.ringBuffer.clear();
     this.adShield.resetStreamState();
+    this.adShield.setStationAdPolicy(station.adFreeTier);
 
     const endpoint = station.streams[endpointIndex] ?? station.streams[0];
     if (!endpoint) {
@@ -669,10 +678,17 @@ export class StreamProxyServer extends EventEmitter {
     this.abortActiveUpstream();
     const controller = new AbortController();
     this.activeAbortController = controller;
+    let clientClosed = false;
+    let activeUpstreamDestroy: (() => void) | null = null;
 
     const cleanupConnection = (): void => {
+      clientClosed = true;
       if (!controller.signal.aborted) {
         controller.abort();
+      }
+      if (activeUpstreamDestroy) {
+        activeUpstreamDestroy();
+        activeUpstreamDestroy = null;
       }
       if (!res.writableEnded && !res.destroyed) {
         res.end();
@@ -680,141 +696,258 @@ export class StreamProxyServer extends EventEmitter {
     };
     this.activeCleanupFns.add(cleanupConnection);
 
-    req.once('close', () => {
+    const onClientClose = (): void => {
+      clientClosed = true;
       if (!controller.signal.aborted) {
         controller.abort();
       }
-    });
+    };
+    req.once('close', onClientClose);
     res.once('close', () => {
-      if (!controller.signal.aborted) {
-        controller.abort();
-      }
+      onClientClose();
       this.activeCleanupFns.delete(cleanupConnection);
     });
 
-    try {
-      const { response: upstreamRes, finalUrl, destroy } = await openNodeHttpStream(
-        endpoint.url,
-        {
-          'Icy-MetaData': '1',
-          'User-Agent': 'EZ2Listen/1.0 (Windows NT 10.0; Win64; x64)',
-          Accept: '*/*',
-        },
-        controller.signal,
-      );
+    const UPSTREAM_RETRY_BACKOFF_MS = [500, 1500, 3000] as const;
 
-      this.activeCleanupFns.add(destroy);
-
-      // Layer 3 URL check on final redirected URL
-      this.adShield.evaluateUrl(finalUrl);
-
-      const rawMetaint = upstreamRes.headers['icy-metaint'];
-      const metaintStr = Array.isArray(rawMetaint) ? rawMetaint[0] : rawMetaint;
-      const metaint = metaintStr ? Number.parseInt(metaintStr, 10) : 0;
-      const validMetaint = Number.isInteger(metaint) && metaint > 0 ? metaint : 0;
-
-      const rawBitrate = upstreamRes.headers['icy-br'];
-      const bitrateStr = Array.isArray(rawBitrate) ? rawBitrate[0] : rawBitrate;
-      const parsedBitrate = bitrateStr ? Number.parseInt(bitrateStr, 10) : undefined;
-      const bitrateKbps =
-        parsedBitrate !== undefined && Number.isFinite(parsedBitrate) && parsedBitrate > 0
-          ? parsedBitrate
-          : endpoint.bitrateKbps;
-
-      const rawContentType = upstreamRes.headers['content-type'];
-      const contentType =
-        (Array.isArray(rawContentType) ? rawContentType[0] : rawContentType) || 'audio/mpeg';
-      this.activeContentType = contentType;
-      const codec = inferCodecFromContentType(contentType, endpoint.codec);
-
-      this.telemetry = {
-        ...this.telemetry,
-        status: 'playing',
-        bitrateKbps,
-        codec,
-        isLiveEdge: true,
-        errorMessage: undefined,
-      };
-      this.emitTelemetry();
-
-      res.writeHead(200, {
-        ...CORS_HEADERS,
-        'Content-Type': contentType,
-        'Cache-Control': 'no-store, no-cache',
-        'X-EZ2Listen-Station': encodeURIComponent(station.id),
-      });
-
-      if (req.method === 'HEAD') {
-        destroy();
-        res.end();
-        return;
-      }
-
-      const handleAudioChunk = (chunk: Buffer): void => {
-        if (controller.signal.aborted || res.destroyed || res.writableEnded) {
+    const waitBackoff = (ms: number): Promise<boolean> =>
+      new Promise((resolve) => {
+        if (controller.signal.aborted || clientClosed) {
+          resolve(false);
           return;
         }
-        this.ringBuffer.pushChunk(chunk);
-        this.adShield.evaluateChunkSignature(chunk, bitrateKbps);
-        res.write(chunk);
-      };
+        const timer = setTimeout(() => {
+          controller.signal.removeEventListener('abort', onAbort);
+          resolve(!clientClosed && !controller.signal.aborted);
+        }, ms);
+        const onAbort = (): void => {
+          clearTimeout(timer);
+          resolve(false);
+        };
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+      });
 
-      if (validMetaint > 0) {
-        const demuxer = new IcyDemuxer({ metaint: validMetaint });
-        this.activeCleanupFns.add(() => {
-          if (!demuxer.destroyed) {
-            demuxer.destroy();
+    try {
+      let retryIndex = 0;
+
+      while (!clientClosed && !controller.signal.aborted && !res.writableEnded && !res.destroyed) {
+        const attemptStartedAt = Date.now();
+        let connection: { response: http.IncomingMessage; finalUrl: string; destroy: () => void };
+
+        try {
+          connection = await openNodeHttpStream(
+            endpoint.url,
+            {
+              'Icy-MetaData': '1',
+              'User-Agent': 'EZ2Listen/1.0 (Windows NT 10.0; Win64; x64)',
+              Accept: '*/*',
+            },
+            controller.signal,
+          );
+        } catch (err: unknown) {
+          if (clientClosed || controller.signal.aborted || res.writableEnded || res.destroyed) {
+            break;
           }
-        });
-
-        demuxer.on('metadata', (event: IcyMetadataEvent) => {
-          this.handleIcyMetadata(station, event.rawTitle);
-        });
-
-        demuxer.on('data', (chunk: Buffer) => {
-          handleAudioChunk(chunk);
-        });
-
-        demuxer.on('end', () => {
-          if (!res.writableEnded && !res.destroyed) {
-            res.end();
+          if (!res.headersSent) {
+            throw err;
           }
-        });
+          if (retryIndex >= UPSTREAM_RETRY_BACKOFF_MS.length) {
+            break;
+          }
+          const delayMs = UPSTREAM_RETRY_BACKOFF_MS[retryIndex]!;
+          retryIndex += 1;
+          const shouldContinue = await waitBackoff(delayMs);
+          if (!shouldContinue) {
+            break;
+          }
+          continue;
+        }
 
-        demuxer.on('error', () => {
+        const { response: upstreamRes, finalUrl, destroy } = connection;
+        activeUpstreamDestroy = destroy;
+
+        const onIdleTimeout = (): void => {
+          upstreamRes.destroy(new Error('Upstream stream idle timeout'));
+        };
+        upstreamRes.setTimeout(15_000, onIdleTimeout);
+
+        // Layer 3 URL check on final redirected URL
+        this.adShield.evaluateUrl(finalUrl, station.adFreeTier);
+
+        const rawMetaint = upstreamRes.headers['icy-metaint'];
+        const metaintStr = Array.isArray(rawMetaint) ? rawMetaint[0] : rawMetaint;
+        const metaint = metaintStr ? Number.parseInt(metaintStr, 10) : 0;
+        const validMetaint = Number.isInteger(metaint) && metaint > 0 ? metaint : 0;
+
+        const rawBitrate = upstreamRes.headers['icy-br'];
+        const bitrateStr = Array.isArray(rawBitrate) ? rawBitrate[0] : rawBitrate;
+        const parsedBitrate = bitrateStr ? Number.parseInt(bitrateStr, 10) : undefined;
+        const bitrateKbps =
+          parsedBitrate !== undefined && Number.isFinite(parsedBitrate) && parsedBitrate > 0
+            ? parsedBitrate
+            : endpoint.bitrateKbps;
+
+        const rawContentType = upstreamRes.headers['content-type'];
+        const contentType =
+          (Array.isArray(rawContentType) ? rawContentType[0] : rawContentType) || 'audio/mpeg';
+        this.activeContentType = contentType;
+        const codec = inferCodecFromContentType(contentType, endpoint.codec);
+
+        this.telemetry = {
+          ...this.telemetry,
+          status: 'playing',
+          bitrateKbps,
+          codec,
+          isLiveEdge: true,
+          errorMessage: undefined,
+        };
+        this.emitTelemetry();
+
+        if (!res.headersSent) {
+          res.writeHead(200, {
+            ...CORS_HEADERS,
+            'Content-Type': contentType,
+            'Cache-Control': 'no-store, no-cache',
+            'X-EZ2Listen-Station': encodeURIComponent(station.id),
+          });
+        }
+
+        if (req.method === 'HEAD') {
+          upstreamRes.removeListener('timeout', onIdleTimeout);
           destroy();
-          if (!res.writableEnded && !res.destroyed) {
-            res.end();
+          activeUpstreamDestroy = null;
+          res.end();
+          return;
+        }
+
+        const handleAudioChunk = (chunk: Buffer): void => {
+          if (controller.signal.aborted || clientClosed || res.destroyed || res.writableEnded) {
+            return;
+          }
+          this.ringBuffer.pushChunk(chunk);
+          res.write(chunk);
+        };
+
+        const isCleanHttpEnd = (): boolean => {
+          const hasContentLength = upstreamRes.headers['content-length'] !== undefined;
+          const transferEncoding = upstreamRes.headers['transfer-encoding'];
+          const transferStr = Array.isArray(transferEncoding)
+            ? transferEncoding.join(',')
+            : (transferEncoding ?? '');
+          const isChunked = transferStr.toLowerCase().includes('chunked');
+          return (hasContentLength || isChunked) && upstreamRes.complete;
+        };
+
+        const outcome = await new Promise<'clean_end' | 'unexpected_drop'>((resolveOutcome) => {
+          let settled = false;
+          let demuxer: IcyDemuxer | null = null;
+
+          const finishAttempt = (result: 'clean_end' | 'unexpected_drop'): void => {
+            if (settled) {
+              return;
+            }
+            settled = true;
+            controller.signal.removeEventListener('abort', onAbortSignal);
+            upstreamRes.removeListener('timeout', onIdleTimeout);
+            if (demuxer && !demuxer.destroyed) {
+              demuxer.destroy();
+            }
+            activeUpstreamDestroy = null;
+            resolveOutcome(result);
+          };
+
+          const onAbortSignal = (): void => {
+            destroy();
+            finishAttempt('clean_end');
+          };
+          controller.signal.addEventListener('abort', onAbortSignal, { once: true });
+
+          if (validMetaint > 0) {
+            demuxer = new IcyDemuxer({ metaint: validMetaint });
+
+            demuxer.on('metadata', (event: IcyMetadataEvent) => {
+              this.handleIcyMetadata(station, event.rawTitle);
+            });
+
+            demuxer.on('data', (chunk: Buffer) => {
+              handleAudioChunk(chunk);
+            });
+
+            demuxer.on('end', () => {
+              finishAttempt(isCleanHttpEnd() ? 'clean_end' : 'unexpected_drop');
+            });
+
+            demuxer.on('error', () => {
+              destroy();
+              finishAttempt('unexpected_drop');
+            });
+
+            upstreamRes.on('error', () => {
+              destroy();
+              finishAttempt('unexpected_drop');
+            });
+
+            upstreamRes.on('aborted', () => {
+              destroy();
+              finishAttempt('unexpected_drop');
+            });
+
+            upstreamRes.pipe(demuxer);
+          } else {
+            upstreamRes.on('data', (chunk: Buffer) => {
+              handleAudioChunk(chunk);
+            });
+            upstreamRes.on('end', () => {
+              finishAttempt(isCleanHttpEnd() ? 'clean_end' : 'unexpected_drop');
+            });
+            upstreamRes.on('error', () => {
+              destroy();
+              finishAttempt('unexpected_drop');
+            });
+            upstreamRes.on('aborted', () => {
+              destroy();
+              finishAttempt('unexpected_drop');
+            });
           }
         });
 
-        upstreamRes.on('error', () => {
-          if (!demuxer.destroyed) {
-            demuxer.destroy();
-          }
-          if (!res.writableEnded && !res.destroyed) {
-            res.end();
-          }
-        });
+        if (
+          outcome === 'clean_end' ||
+          clientClosed ||
+          controller.signal.aborted ||
+          res.writableEnded ||
+          res.destroyed
+        ) {
+          break;
+        }
 
-        upstreamRes.pipe(demuxer);
-      } else {
-        upstreamRes.on('data', (chunk: Buffer) => {
-          handleAudioChunk(chunk);
-        });
-        upstreamRes.on('end', () => {
-          if (!res.writableEnded && !res.destroyed) {
-            res.end();
-          }
-        });
-        upstreamRes.on('error', () => {
-          if (!res.writableEnded && !res.destroyed) {
-            res.end();
-          }
-        });
+        if (Date.now() - attemptStartedAt >= 30_000) {
+          retryIndex = 0;
+        }
+
+        if (retryIndex >= UPSTREAM_RETRY_BACKOFF_MS.length) {
+          break;
+        }
+
+        this.telemetry = {
+          ...this.telemetry,
+          status: 'connecting',
+        };
+        this.emitTelemetry();
+
+        const delayMs = UPSTREAM_RETRY_BACKOFF_MS[retryIndex]!;
+        retryIndex += 1;
+        const shouldContinue = await waitBackoff(delayMs);
+        if (!shouldContinue) {
+          break;
+        }
+      }
+
+      if (!res.writableEnded && !res.destroyed) {
+        res.end();
       }
     } catch (err: unknown) {
-      if (controller.signal.aborted) {
+      if (controller.signal.aborted || clientClosed) {
         if (!res.writableEnded && !res.destroyed) {
           res.end();
         }
@@ -829,11 +962,13 @@ export class StreamProxyServer extends EventEmitter {
       };
       this.emitTelemetry();
       this.writeCorsJson(res, 502, { error: message });
+    } finally {
+      this.activeCleanupFns.delete(cleanupConnection);
     }
   }
 
   private handleIcyMetadata(station: Station, rawTitle: string): void {
-    const adResult = this.adShield.evaluateMetadata(rawTitle, station.name);
+    const adResult = this.adShield.evaluateMetadata(rawTitle, station.name, station.adFreeTier);
     const { artist, title } = parseRawStreamTitle(rawTitle);
 
     const track: NowPlayingTrack = {
@@ -868,7 +1003,23 @@ export class StreamProxyServer extends EventEmitter {
     }
 
     const controller = new AbortController();
-    req.once('close', () => controller.abort());
+    let clientAborted = false;
+    const onClientClose = (): void => {
+      clientAborted = true;
+      controller.abort();
+    };
+    req.once('close', onClientClose);
+    const timeoutSignal = AbortSignal.timeout(10_000);
+    const onTimeout = (): void => {
+      controller.abort(timeoutSignal.reason ?? new Error('HLS playlist request timed out'));
+    };
+    const fetchSignal =
+      typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([controller.signal, timeoutSignal])
+        : controller.signal;
+    if (typeof AbortSignal.any !== 'function') {
+      timeoutSignal.addEventListener('abort', onTimeout, { once: true });
+    }
 
     try {
       const upstream = await this.fetchImpl(targetUrl, {
@@ -877,7 +1028,7 @@ export class StreamProxyServer extends EventEmitter {
           'User-Agent': 'EZ2Listen/1.0',
           Accept: 'application/vnd.apple.mpegurl, application/x-mpegURL, */*',
         },
-        signal: controller.signal,
+        signal: fetchSignal,
       });
 
       if (!upstream.ok) {
@@ -887,7 +1038,11 @@ export class StreamProxyServer extends EventEmitter {
 
       const rawPlaylist = await upstream.text();
       const baseUrl = upstream.url || targetUrl;
-      const evaluated = this.adShield.evaluateHlsPlaylist(rawPlaylist, baseUrl);
+      const evaluated = this.adShield.evaluateHlsPlaylist(
+        rawPlaylist,
+        baseUrl,
+        this.activeStation?.adFreeTier,
+      );
       const rewritten = rewritePlaylistUrlsToProxy(evaluated.cleanedPlaylist, this.port);
 
       if (this.telemetry.status === 'connecting') {
@@ -907,12 +1062,15 @@ export class StreamProxyServer extends EventEmitter {
       });
       res.end(req.method === 'HEAD' ? undefined : rewritten);
     } catch (err: unknown) {
-      if (controller.signal.aborted) {
+      if (clientAborted) {
         if (!res.writableEnded) res.end();
         return;
       }
       const message = err instanceof Error ? err.message : 'Failed to fetch HLS playlist';
       this.writeCorsJson(res, 502, { error: message });
+    } finally {
+      req.removeListener('close', onClientClose);
+      timeoutSignal.removeEventListener('abort', onTimeout);
     }
   }
 
@@ -928,13 +1086,29 @@ export class StreamProxyServer extends EventEmitter {
     }
 
     const controller = new AbortController();
-    req.once('close', () => controller.abort());
+    let clientAborted = false;
+    const onClientClose = (): void => {
+      clientAborted = true;
+      controller.abort();
+    };
+    req.once('close', onClientClose);
+    const timeoutSignal = AbortSignal.timeout(10_000);
+    const onTimeout = (): void => {
+      controller.abort(timeoutSignal.reason ?? new Error('HLS segment request timed out'));
+    };
+    const fetchSignal =
+      typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([controller.signal, timeoutSignal])
+        : controller.signal;
+    if (typeof AbortSignal.any !== 'function') {
+      timeoutSignal.addEventListener('abort', onTimeout, { once: true });
+    }
 
     try {
       const upstream = await this.fetchImpl(targetUrl, {
         method: 'GET',
         headers: { 'User-Agent': 'EZ2Listen/1.0' },
-        signal: controller.signal,
+        signal: fetchSignal,
       });
 
       if (!upstream.ok) {
@@ -955,12 +1129,15 @@ export class StreamProxyServer extends EventEmitter {
       });
       res.end(req.method === 'HEAD' ? undefined : segmentBuffer);
     } catch (err: unknown) {
-      if (controller.signal.aborted) {
+      if (clientAborted) {
         if (!res.writableEnded) res.end();
         return;
       }
       const message = err instanceof Error ? err.message : 'Failed to fetch HLS segment';
       this.writeCorsJson(res, 502, { error: message });
+    } finally {
+      req.removeListener('close', onClientClose);
+      timeoutSignal.removeEventListener('abort', onTimeout);
     }
   }
 

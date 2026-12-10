@@ -52,6 +52,19 @@ function readReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function areMetricsEqual(a: AudioReactiveMetrics | null, b: AudioReactiveMetrics): boolean {
+  if (!a) return false;
+  return (
+    a.isLiveFft === b.isLiveFft &&
+    a.bass === b.bass &&
+    a.mid === b.mid &&
+    a.treble === b.treble &&
+    a.energy === b.energy &&
+    a.beat === b.beat &&
+    a.peakFlux === b.peakFlux
+  );
+}
+
 export function MusicVisualizerCanvas({
   isPlaying,
   mode,
@@ -65,6 +78,7 @@ export function MusicVisualizerCanvas({
 }: MusicVisualizerCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<MusicVisualizerEngine | null>(null);
+  const syncPlaybackRef = useRef<(() => void) | null>(null);
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => readReducedMotion());
 
   const palette = useMemo<VisualizerPalette>(
@@ -145,7 +159,7 @@ export function MusicVisualizerCanvas({
         1,
         Math.round(rect.height || canvas.clientHeight || window.innerHeight || 720),
       );
-      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      const dpr = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1));
 
       const backingWidth = Math.round(cssWidth * dpr);
       const backingHeight = Math.round(cssHeight * dpr);
@@ -172,11 +186,26 @@ export function MusicVisualizerCanvas({
     window.addEventListener('resize', syncCanvasSize);
 
     let rafId = 0;
+    let disposed = false;
     let lastTimestamp = 0;
     let lastMetricsEmit = 0;
     let lastActiveMixScene: VisualizerSceneId | null = null;
+    let lastMetrics: AudioReactiveMetrics | null = null;
 
-    const renderFrame = (timestamp: number) => {
+    const isDocumentHidden = (): boolean =>
+      typeof document !== 'undefined' && Boolean(document.hidden);
+
+    const shouldRunLoop = (): boolean =>
+      frameConfigRef.current.isPlaying && !isDocumentHidden();
+
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const drawFrame = (timestamp: number) => {
       const dtSec =
         lastTimestamp > 0
           ? Math.min(0.1, Math.max(0.001, (timestamp - lastTimestamp) / 1000))
@@ -184,7 +213,7 @@ export function MusicVisualizerCanvas({
       lastTimestamp = timestamp;
 
       const cfg = frameConfigRef.current;
-      const bins = audioEngine.getFrequencyData();
+      const bins = cfg.isPlaying ? audioEngine.getFrequencyData() : null;
 
       if (typeof ctx.setTransform === 'function') {
         ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
@@ -208,22 +237,76 @@ export function MusicVisualizerCanvas({
         }
       }
 
-      if (cfg.onMetrics && timestamp - lastMetricsEmit >= 180) {
+      if (
+        cfg.onMetrics &&
+        timestamp - lastMetricsEmit >= 180 &&
+        !areMetricsEqual(lastMetrics, metrics)
+      ) {
         lastMetricsEmit = timestamp;
+        lastMetrics = metrics;
         cfg.onMetrics(metrics);
       }
-
-      rafId = window.requestAnimationFrame(renderFrame);
     };
 
-    rafId = window.requestAnimationFrame(renderFrame);
+    const renderFrame = (timestamp: number) => {
+      rafId = 0;
+      if (disposed || isDocumentHidden()) {
+        return;
+      }
+
+      drawFrame(timestamp);
+
+      if (!disposed && shouldRunLoop()) {
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
+    };
+
+    const scheduleSingleOrLoop = () => {
+      if (disposed || isDocumentHidden()) {
+        stopLoop();
+        return;
+      }
+      if (shouldRunLoop()) {
+        if (rafId === 0) {
+          lastTimestamp = 0;
+          rafId = window.requestAnimationFrame(renderFrame);
+        }
+      } else {
+        stopLoop();
+        lastTimestamp = 0;
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
+    };
+
+    syncPlaybackRef.current = scheduleSingleOrLoop;
+
+    const handleVisibilityChange = () => {
+      if (isDocumentHidden()) {
+        stopLoop();
+      } else if (frameConfigRef.current.isPlaying) {
+        if (rafId === 0 && !disposed) {
+          lastTimestamp = 0;
+          rafId = window.requestAnimationFrame(renderFrame);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    scheduleSingleOrLoop();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      disposed = true;
+      syncPlaybackRef.current = null;
+      stopLoop();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('resize', syncCanvasSize);
       resizeObserver?.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    syncPlaybackRef.current?.();
+  }, [isPlaying]);
 
   return (
     <canvas

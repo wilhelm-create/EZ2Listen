@@ -67,8 +67,22 @@ export class DesktopAudioEngine {
 
   private activeStation: Station | null = null;
   private activeSourceUrl: string | null = null;
+  private activePlayOptions?: {
+    localProxyUrl?: string;
+    hlsProxyBaseUrl?: string;
+    endpoint?: StreamEndpoint;
+  };
   private activeMixLayers: SoundscapeMixLayer[] = [];
   private isProceduralActive = false;
+  private isOfflinePack = false;
+  private userPaused = false;
+  private wasPlayingBeforePreview = false;
+  private reconnectAttempt = 0;
+  private currentStreamIndex = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private stallWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private hlsNetworkRetries = 0;
+  private hlsMediaRetries = 0;
   private smartLoudnessEnabled = true;
   private headphoneCrossfeedEnabled = false;
   private tubeWarmthEnabled = false;
@@ -141,6 +155,11 @@ export class DesktopAudioEngine {
       el.crossOrigin = 'anonymous';
       el.preload = 'none';
       el.addEventListener('playing', () => {
+        this.clearRecoveryTimers();
+        this.reconnectAttempt = 0;
+        this.hlsNetworkRetries = 0;
+        this.hlsMediaRetries = 0;
+        this.userPaused = false;
         this.state.isPlaying = true;
         this.state.isBuffering = false;
         this.emitState();
@@ -148,6 +167,14 @@ export class DesktopAudioEngine {
       el.addEventListener('waiting', () => {
         this.state.isBuffering = true;
         this.emitState();
+        this.startStallWatchdog();
+      });
+      el.addEventListener('stalled', () => {
+        if (!this.isOfflinePack && !this.isProceduralActive && !this.userPaused && this.activeStation) {
+          this.state.isBuffering = true;
+          this.emitState();
+          this.startStallWatchdog();
+        }
       });
       el.addEventListener('pause', () => {
         if (!this.isProceduralActive && !this.state.adBridgeActive) {
@@ -157,8 +184,12 @@ export class DesktopAudioEngine {
         }
       });
       el.addEventListener('error', () => {
+        this.clearStallWatchdog();
         this.state.isBuffering = false;
         this.emitState();
+        if (!this.isOfflinePack && !this.isProceduralActive && !this.userPaused && this.activeStation) {
+          this.scheduleStreamRecovery('error');
+        }
       });
       el.addEventListener('loadedmetadata', () => {
         const duration = Number.isFinite(el.duration) ? el.duration : 0;
@@ -181,11 +212,18 @@ export class DesktopAudioEngine {
         this.emitState();
       });
       el.addEventListener('ended', () => {
+        this.clearStallWatchdog();
         this.state.isPlaying = false;
         this.state.isBuffering = false;
         this.emitState();
-        for (const listener of this.endedListeners) {
-          listener();
+        if (this.isOfflinePack) {
+          for (const listener of this.endedListeners) {
+            listener();
+          }
+          return;
+        }
+        if (!this.isProceduralActive && !this.userPaused && this.activeStation) {
+          this.scheduleStreamRecovery('ended');
         }
       });
       this.audioEl = el;
@@ -339,6 +377,210 @@ export class DesktopAudioEngine {
     }
   }
 
+  private clearStallWatchdog(): void {
+    if (this.stallWatchdogTimer !== null) {
+      clearTimeout(this.stallWatchdogTimer);
+      this.stallWatchdogTimer = null;
+    }
+  }
+
+  private clearRecoveryTimers(): void {
+    this.clearStallWatchdog();
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private startStallWatchdog(): void {
+    this.clearStallWatchdog();
+    if (this.isOfflinePack || this.isProceduralActive || this.userPaused || !this.activeStation) {
+      return;
+    }
+    this.stallWatchdogTimer = setTimeout(() => {
+      this.stallWatchdogTimer = null;
+      if (!this.userPaused && !this.isProceduralActive && !this.isOfflinePack && this.activeStation) {
+        this.scheduleStreamRecovery('stall-watchdog');
+      }
+    }, 8_000);
+  }
+
+  private scheduleStreamRecovery(reason = 'stream-drop'): void {
+    if (
+      this.userPaused ||
+      this.isProceduralActive ||
+      this.isOfflinePack ||
+      !this.activeStation ||
+      this.reconnectTimer !== null
+    ) {
+      return;
+    }
+
+    const streams = this.activeStation.streams;
+    const maxAttempts = streams.length > 1 ? Math.max(6, streams.length * 2) : 5;
+    if (this.reconnectAttempt >= maxAttempts) {
+      this.state.isBuffering = false;
+      this.state.isPlaying = false;
+      this.emitState();
+      return;
+    }
+
+    const delayMs = Math.min(15_000, 1000 * Math.pow(2, this.reconnectAttempt));
+    this.reconnectAttempt += 1;
+
+    if (
+      streams.length > 1 &&
+      (this.reconnectAttempt >= 2 || reason === 'error' || reason === 'ended')
+    ) {
+      this.currentStreamIndex = (this.currentStreamIndex + 1) % streams.length;
+    }
+
+    this.state.isBuffering = true;
+    this.emitState();
+
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.performStreamReconnect();
+    }, delayMs);
+  }
+
+  private extractProxyOrigin(url: string | undefined): string | null {
+    if (!url) return null;
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore invalid URL
+    }
+    return null;
+  }
+
+  private async performStreamReconnect(): Promise<void> {
+    if (this.userPaused || this.isProceduralActive || this.isOfflinePack || !this.activeStation) {
+      return;
+    }
+
+    const station = this.activeStation;
+    const endpoint =
+      station.streams[this.currentStreamIndex] ??
+      this.activePlayOptions?.endpoint ??
+      station.streams[0];
+    if (!endpoint) {
+      return;
+    }
+
+    const initialEndpoint = this.activePlayOptions?.endpoint ?? station.streams[0];
+    const isSameAsInitial = initialEndpoint?.url === endpoint.url;
+
+    let playbackUrl: string;
+    if (isSameAsInitial) {
+      playbackUrl =
+        endpoint.protocol === 'hls'
+          ? this.activePlayOptions?.hlsProxyBaseUrl ||
+            this.activePlayOptions?.localProxyUrl ||
+            endpoint.url
+          : this.activePlayOptions?.localProxyUrl || endpoint.url;
+    } else if (endpoint.protocol === 'hls') {
+      const proxyOrigin =
+        this.extractProxyOrigin(this.activePlayOptions?.hlsProxyBaseUrl) ??
+        this.extractProxyOrigin(this.activePlayOptions?.localProxyUrl);
+      playbackUrl = proxyOrigin
+        ? `${proxyOrigin}/hls-proxy?url=${encodeURIComponent(endpoint.url)}`
+        : endpoint.url;
+    } else {
+      let proxiedUrl: string | undefined;
+      const bridge =
+        typeof window !== 'undefined'
+          ? (
+              window as Window & {
+                ez2listen?: {
+                  startStream?: (s: Station, idx: number) => Promise<{ localProxyUrl?: string }>;
+                };
+              }
+            ).ez2listen
+          : undefined;
+      if (bridge?.startStream) {
+        try {
+          const telemetry = await bridge.startStream(station, this.currentStreamIndex);
+          proxiedUrl = telemetry.localProxyUrl;
+        } catch {
+          // Fall back to direct endpoint URL
+        }
+      }
+      playbackUrl = proxiedUrl || endpoint.url;
+    }
+
+    this.hlsNetworkRetries = 0;
+    this.hlsMediaRetries = 0;
+    await this.startNetworkStream(endpoint, playbackUrl);
+  }
+
+  private async startNetworkStream(endpoint: StreamEndpoint, playbackUrl: string): Promise<void> {
+    const el = this.audioEl;
+    if (!el) return;
+
+    this.activeSourceUrl = playbackUrl;
+    this.state.isBuffering = true;
+    this.emitState();
+
+    this.destroyHls();
+
+    const isLocalProxy =
+      playbackUrl.startsWith('http://127.0.0.1:') || playbackUrl.startsWith('http://localhost:');
+    el.crossOrigin = isLocalProxy ? 'anonymous' : null;
+
+    if (endpoint.protocol === 'hls' && Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
+      });
+      this.hls = hls;
+      hls.loadSource(playbackUrl);
+      hls.attachMedia(el);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        void el.play().catch(() => {});
+      });
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (!data.fatal) {
+          return;
+        }
+        if (this.userPaused) {
+          this.state.isBuffering = false;
+          this.emitState();
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && this.hlsNetworkRetries < 3) {
+          this.hlsNetworkRetries += 1;
+          this.state.isBuffering = true;
+          this.emitState();
+          hls.startLoad();
+          return;
+        }
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && this.hlsMediaRetries < 2) {
+          this.hlsMediaRetries += 1;
+          this.state.isBuffering = true;
+          this.emitState();
+          hls.recoverMediaError();
+          return;
+        }
+        this.state.isBuffering = false;
+        this.emitState();
+        this.scheduleStreamRecovery(`hls-${String(data.type).toLowerCase()}`);
+      });
+    } else {
+      el.src = playbackUrl;
+      el.load();
+      await el.play().catch(() => {
+        this.state.isBuffering = false;
+        this.emitState();
+      });
+    }
+  }
+
   private getStationGainLinear(): number {
     return Math.pow(10, this.stationGainDb / 20);
   }
@@ -366,7 +608,14 @@ export class DesktopAudioEngine {
     }
   ): Promise<void> {
     const hadActivePlayback = this.state.isPlaying || this.activeStation !== null;
-    this.stopPreview();
+    this.wasPlayingBeforePreview = false;
+    this.stopPreview(false);
+    this.clearRecoveryTimers();
+    this.userPaused = false;
+    this.isOfflinePack = false;
+    this.reconnectAttempt = 0;
+    this.hlsNetworkRetries = 0;
+    this.hlsMediaRetries = 0;
     this.restoreFromBridge();
     this.pendingSeekSeconds = null;
     this.state.currentTimeSec = 0;
@@ -374,10 +623,16 @@ export class DesktopAudioEngine {
 
     const ctx = this.ensureAudioGraph();
     this.activeStation = station;
+    this.activePlayOptions = options;
     this.activeMixLayers = [];
 
     const primaryEndpoint = options?.endpoint ?? station.streams[0];
     if (!primaryEndpoint) return;
+
+    const matchedIndex = station.streams.findIndex(
+      (s) => s === primaryEndpoint || s.url === primaryEndpoint.url,
+    );
+    this.currentStreamIndex = matchedIndex >= 0 ? matchedIndex : 0;
 
     // Procedural Soundscape (0 MB network, 100% Web Audio)
     if (primaryEndpoint.protocol === 'procedural' || station.providerId === 'soundscape') {
@@ -405,59 +660,28 @@ export class DesktopAudioEngine {
     this.isProceduralActive = false;
     this.applyStreamGainRamp(hadActivePlayback);
 
-    const el = this.audioEl;
-    if (!el) return;
-
     const playbackUrl =
       primaryEndpoint.protocol === 'hls'
         ? options?.hlsProxyBaseUrl || options?.localProxyUrl || primaryEndpoint.url
         : options?.localProxyUrl || primaryEndpoint.url;
 
-    this.activeSourceUrl = playbackUrl;
-    this.state.isBuffering = true;
-    this.emitState();
-
-    this.destroyHls();
-
-    const isLocalProxy =
-      playbackUrl.startsWith('http://127.0.0.1:') || playbackUrl.startsWith('http://localhost:');
-    el.crossOrigin = isLocalProxy ? 'anonymous' : null;
-
-    if (primaryEndpoint.protocol === 'hls' && Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-      });
-      this.hls = hls;
-      hls.loadSource(playbackUrl);
-      hls.attachMedia(el);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        void el.play().catch(() => {});
-      });
-      hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (data.fatal) {
-          this.state.isBuffering = false;
-          this.emitState();
-        }
-      });
-    } else {
-      el.src = playbackUrl;
-      el.load();
-      await el.play().catch(() => {
-        this.state.isBuffering = false;
-        this.emitState();
-      });
-    }
+    await this.startNetworkStream(primaryEndpoint, playbackUrl);
   }
 
   async playOfflineMedia(url: string, startAtSeconds = 0): Promise<void> {
-    this.stopPreview();
+    this.wasPlayingBeforePreview = false;
+    this.stopPreview(false);
+    this.clearRecoveryTimers();
+    this.userPaused = false;
+    this.isOfflinePack = true;
+    this.reconnectAttempt = 0;
     this.restoreFromBridge();
     this.destroyHls();
     this.soundscape.stop();
     this.isProceduralActive = false;
     this.activeMixLayers = [];
     this.activeStation = null;
+    this.activePlayOptions = undefined;
 
     this.ensureAudioGraph();
     const el = this.audioEl;
@@ -510,6 +734,8 @@ export class DesktopAudioEngine {
   }
 
   pause(): void {
+    this.userPaused = true;
+    this.clearRecoveryTimers();
     if (this.isProceduralActive) {
       this.soundscape.stop();
     }
@@ -523,6 +749,7 @@ export class DesktopAudioEngine {
   }
 
   async resume(): Promise<void> {
+    this.userPaused = false;
     const ctx = this.ensureAudioGraph();
     if (this.isProceduralActive && ctx && this.streamGain) {
       if (this.activeMixLayers.length > 0) {
@@ -541,9 +768,33 @@ export class DesktopAudioEngine {
     }
 
     if (this.audioEl && this.activeSourceUrl) {
-      await this.audioEl.play().catch(() => {});
-      this.state.isPlaying = true;
-      this.emitState();
+      const isLiveRadio = !this.isOfflinePack && this.activeStation !== null;
+      if (isLiveRadio && this.audioEl.readyState < 2) {
+        this.state.isBuffering = true;
+        this.emitState();
+        this.scheduleStreamRecovery('resume-stale');
+        return;
+      }
+
+      try {
+        await this.audioEl.play();
+        if (isLiveRadio && this.audioEl.readyState < 2) {
+          this.state.isBuffering = true;
+          this.emitState();
+          this.scheduleStreamRecovery('resume-unready');
+          return;
+        }
+        this.state.isPlaying = true;
+        this.state.isBuffering = false;
+        this.emitState();
+      } catch {
+        this.state.isPlaying = false;
+        this.state.isBuffering = false;
+        this.emitState();
+        if (isLiveRadio) {
+          this.scheduleStreamRecovery('resume-play-failed');
+        }
+      }
     }
   }
 
@@ -563,7 +814,12 @@ export class DesktopAudioEngine {
       return;
     }
 
-    this.stopPreview();
+    this.wasPlayingBeforePreview = false;
+    this.stopPreview(false);
+    this.clearRecoveryTimers();
+    this.userPaused = false;
+    this.isOfflinePack = false;
+    this.reconnectAttempt = 0;
     this.restoreFromBridge();
     this.destroyHls();
     if (this.audioEl) {
@@ -628,6 +884,14 @@ export class DesktopAudioEngine {
   }
 
   stop(): void {
+    this.wasPlayingBeforePreview = false;
+    this.stopPreview(false);
+    this.userPaused = true;
+    this.clearRecoveryTimers();
+    this.isOfflinePack = false;
+    this.reconnectAttempt = 0;
+    this.hlsNetworkRetries = 0;
+    this.hlsMediaRetries = 0;
     this.destroyHls();
     this.soundscape.stop();
     this.bridgeSoundscape.stop();
@@ -890,12 +1154,14 @@ export class DesktopAudioEngine {
 
   async playPreview(url: string): Promise<void> {
     if (typeof document === 'undefined') return;
-    this.stopPreview();
+    const wasAlreadyPlaying = this.state.isPlaying || this.wasPlayingBeforePreview;
+    this.stopPreview(false);
 
     // Pause live stream while previewing a liked track
     if (this.state.isPlaying) {
       this.pause();
     }
+    this.wasPlayingBeforePreview = wasAlreadyPlaying;
 
     const preview = document.createElement('audio');
     preview.src = url;
@@ -920,7 +1186,8 @@ export class DesktopAudioEngine {
     });
   }
 
-  stopPreview(): void {
+  stopPreview(resumeMain = true): void {
+    const hadPreview = this.previewEl !== null || this.state.previewPlayingUrl !== null;
     if (this.previewEl) {
       this.previewEl.pause();
       this.previewEl.removeAttribute('src');
@@ -930,6 +1197,13 @@ export class DesktopAudioEngine {
     if (this.state.previewPlayingUrl !== null) {
       this.state.previewPlayingUrl = null;
       this.emitState();
+    }
+    const shouldResume = resumeMain && hadPreview && this.wasPlayingBeforePreview;
+    if (resumeMain || !hadPreview) {
+      this.wasPlayingBeforePreview = false;
+    }
+    if (shouldResume) {
+      void this.resume();
     }
   }
 

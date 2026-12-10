@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { CountryMusicGuide, Station } from '@ez2listen/core';
 import { Globe, Loader2, Music2, Plane, Play, Radio, Search, Users } from 'lucide-react';
 import {
@@ -32,7 +32,7 @@ export interface WorldLocalRadioSectionProps {
   onSelectCountry?: (countryCode: string) => void;
 }
 
-export function WorldLocalRadioSection({
+export const WorldLocalRadioSection = React.memo(function WorldLocalRadioSection({
   initialCountryCode,
   activeStationId,
   isPlaying,
@@ -48,6 +48,31 @@ export function WorldLocalRadioSection({
   );
   const [loading, setLoading] = useState<boolean>(false);
   const [cache, setCache] = useState<Record<string, RecommendationsApiResponse>>({});
+  const cacheRef = useRef<Record<string, RecommendationsApiResponse>>({});
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [isVisible, setIsVisible] = useState<boolean>(
+    () => typeof IntersectionObserver === 'undefined',
+  );
+
+  useEffect(() => {
+    if (isVisible) return;
+    const node = sectionRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setIsVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setIsVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '250px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isVisible]);
 
   const sortedCountries = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
@@ -63,7 +88,7 @@ export function WorldLocalRadioSection({
   }, [searchTerm, sortMode]);
 
   useEffect(() => {
-    if (!selectedCountry || cache[selectedCountry]) return;
+    if (!isVisible || !selectedCountry || cacheRef.current[selectedCountry]) return;
     let cancelled = false;
     setLoading(true);
     fetch(`/api/passport/recommendations?country=${encodeURIComponent(selectedCountry)}`)
@@ -73,6 +98,7 @@ export function WorldLocalRadioSection({
       })
       .then((data) => {
         if (cancelled || !data) return;
+        cacheRef.current = { ...cacheRef.current, [selectedCountry]: data };
         setCache((prev) => ({ ...prev, [selectedCountry]: data }));
       })
       .catch(() => {
@@ -85,7 +111,7 @@ export function WorldLocalRadioSection({
     return () => {
       cancelled = true;
     };
-  }, [selectedCountry, cache]);
+  }, [isVisible, selectedCountry]);
 
   const activeData = cache[selectedCountry];
   const activeCountryName = activeData?.countryName ?? getCountryName(selectedCountry);
@@ -98,6 +124,7 @@ export function WorldLocalRadioSection({
 
   return (
     <section
+      ref={sectionRef}
       data-testid="world-local-radio-section"
       aria-label={w.heading}
       className="apple-glass mt-6 rounded-3xl p-4 sm:p-6"
@@ -343,4 +370,4 @@ export function WorldLocalRadioSection({
       </div>
     </section>
   );
-}
+});

@@ -99,6 +99,15 @@ export function isLikelyJingle(rawStreamTitle: string, stationName?: string): bo
   return false;
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const AD_KEYWORD_PATTERNS = AD_KEYWORDS.map((keyword) => ({
+  keyword,
+  regex: new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(keyword)}(?![\\p{L}\\p{N}])`, 'iu'),
+}));
+
 export function detectAdBreak(rawStreamTitle: string, stationName?: string): AdDetectionResult {
   const trimmed = rawStreamTitle.trim();
   if (!trimmed) {
@@ -131,8 +140,8 @@ export function detectAdBreak(rawStreamTitle: string, stationName?: string): AdD
     };
   }
 
-  for (const keyword of AD_KEYWORDS) {
-    if (lower.includes(keyword)) {
+  for (const { keyword, regex } of AD_KEYWORD_PATTERNS) {
+    if (regex.test(trimmed)) {
       return {
         isAd: true,
         confidence: 0.92,

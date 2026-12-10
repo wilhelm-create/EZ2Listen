@@ -102,7 +102,7 @@ afterEach(() => {
 });
 
 describe('MusicVisualizerCanvas', () => {
-  it('renders canvas, caps DPR at 2, reads live FFT bins, and invokes MusicVisualizerEngine.render', () => {
+  it('renders canvas, caps DPR at 1.5, reads live FFT bins, and invokes MusicVisualizerEngine.render', () => {
     const mockCtx = createMockCanvas2dContext();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx);
 
@@ -162,9 +162,9 @@ describe('MusicVisualizerCanvas', () => {
     expect(canvas).toBeTruthy();
     expect(canvas.getAttribute('data-visualizer-mode')).toBe('kaleidoscope');
 
-    // DPR is capped at 2 (default fallback 1280x720 -> 2560x1440)
-    expect(canvas.width).toBe(2560);
-    expect(canvas.height).toBe(1440);
+    // DPR is capped at 1.5 (default fallback 1280x720 -> 1920x1080)
+    expect(canvas.width).toBe(1920);
+    expect(canvas.height).toBe(1080);
 
     // Run one animation frame
     expect(rafCallbacks.length).toBeGreaterThan(0);
@@ -245,6 +245,94 @@ describe('MusicVisualizerCanvas', () => {
     });
     expect(onActiveMixSceneChange).toHaveBeenCalledTimes(3);
     expect(onActiveMixSceneChange).toHaveBeenLastCalledWith('fireflies');
+  });
+
+  it('pauses rAF when !isPlaying or document.hidden, resumes on visibilitychange, and guards onMetrics', () => {
+    const mockCtx = createMockCanvas2dContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx);
+    vi.spyOn(getDesktopAudioEngine(), 'getFrequencyData').mockReturnValue(new Uint8Array(64));
+
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => hidden,
+    });
+
+    const onMetrics = vi.fn();
+    const renderSpy = vi.spyOn(MusicVisualizerEngine.prototype, 'render').mockReturnValue({
+      bass: 0.2,
+      mid: 0.1,
+      treble: 0.1,
+      energy: 0.15,
+      beat: 0,
+      peakFlux: 0.05,
+      isLiveFft: true,
+    });
+
+    try {
+      const { rerender } = render(
+        createElement(MusicVisualizerCanvas, {
+          isPlaying: true,
+          mode: 'kaleidoscope',
+          onMetrics,
+        }),
+      );
+
+      expect(rafSpy).toHaveBeenCalledTimes(1);
+
+      // Frame 1 at 200ms emits metrics once
+      act(() => {
+        rafCallbacks[0]?.(200);
+      });
+      expect(onMetrics).toHaveBeenCalledTimes(1);
+      expect(rafSpy).toHaveBeenCalledTimes(2);
+
+      // Frame 2 at 400ms with identical metrics does NOT emit again
+      act(() => {
+        rafCallbacks[1]?.(400);
+      });
+      expect(onMetrics).toHaveBeenCalledTimes(1);
+      expect(rafSpy).toHaveBeenCalledTimes(3);
+
+      // Tab hidden pauses loop via cancelAnimationFrame
+      hidden = true;
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(cafSpy).toHaveBeenCalled();
+
+      // Tab visible again while playing resumes loop
+      hidden = false;
+      const callsBeforeResume = rafSpy.mock.calls.length;
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      expect(rafSpy.mock.calls.length).toBe(callsBeforeResume + 1);
+
+      // Pausing playback renders one idle frame and does not reschedule rAF
+      rerender(
+        createElement(MusicVisualizerCanvas, {
+          isPlaying: false,
+          mode: 'kaleidoscope',
+          onMetrics,
+        }),
+      );
+      const callsOnPause = rafSpy.mock.calls.length;
+      act(() => {
+        rafCallbacks[rafCallbacks.length - 1]?.(600);
+      });
+      expect(renderSpy).toHaveBeenCalled();
+      expect(rafSpy.mock.calls.length).toBe(callsOnPause);
+    } finally {
+      delete (document as unknown as { hidden?: boolean }).hidden;
+    }
   });
 });
 

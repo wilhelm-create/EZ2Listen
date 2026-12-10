@@ -214,6 +214,7 @@ export const PersistedDesktopStateSchema = z.object({
 });
 
 const MAX_RECENT_STATIONS = 50;
+const PERSIST_DEBOUNCE_MS = 250;
 
 function cloneState<T>(value: T): T {
   return structuredClone(value);
@@ -238,6 +239,9 @@ export function createDefaultDesktopState(): PersistedDesktopState {
 export class AtomicStore {
   private readonly filePath: string;
   private state: PersistedDesktopState;
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private isDirty = false;
+  private writeChain: Promise<void> = Promise.resolve();
 
   constructor(filePath: string) {
     this.filePath = filePath;
@@ -439,8 +443,52 @@ export class AtomicStore {
     }
   }
 
-  private persist(): void {
+  public flushSync(): void {
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    if (!this.isDirty) {
+      return;
+    }
+    this.isDirty = false;
     this.writeStateToDisk(this.state);
+  }
+
+  public dispose(): void {
+    this.flushSync();
+  }
+
+  private persist(): void {
+    if (process.env.VITEST) {
+      this.isDirty = false;
+      this.writeStateToDisk(this.state);
+      return;
+    }
+
+    this.isDirty = true;
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer);
+    }
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      if (!this.isDirty) {
+        return;
+      }
+      this.isDirty = false;
+      const payload = JSON.stringify(this.state, null, 2);
+      this.writeChain = this.writeChain
+        .then(() => this.writeJsonToDiskAsync(payload))
+        .catch(() => {
+          // Non-fatal background persist failure; next mutation or flushSync will retry
+        });
+    }, PERSIST_DEBOUNCE_MS);
+  }
+
+  private async writeJsonToDiskAsync(payload: string): Promise<void> {
+    const dir = path.dirname(this.filePath);
+    await fs.promises.mkdir(dir, { recursive: true });
+    await writeFileAtomic(this.filePath, payload, { encoding: 'utf8' });
   }
 
   private writeStateToDisk(state: PersistedDesktopState): void {

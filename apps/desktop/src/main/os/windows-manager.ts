@@ -59,6 +59,7 @@ export class WindowsManager {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        backgroundThrottling: false,
       },
     };
 
@@ -117,6 +118,7 @@ export class WindowsManager {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        backgroundThrottling: false,
       },
     };
 

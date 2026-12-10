@@ -9,9 +9,13 @@ import {
   SoundscapeGenerator,
   VALID_SOUNDSCAPE_IDS,
   buildTubeWarmthCurve,
+  clampCrossfadeMs,
+  clampStationGainDb,
   computeCrossfeedGains,
   computeSunriseFadeGain,
+  gainDbToLinearMultiplier,
   getSoundscapeStations,
+  interpolateCrossfadeStep,
   parseSoundscapeMix,
   serializeSoundscapeMix,
   type EqBandGain,
@@ -76,6 +80,8 @@ const DEFAULT_SLEEP_FADE_MS = 10_000;
 const FADE_TICK_MS = 40;
 const ANALYSER_FFT_SIZE = 1024;
 const DEFAULT_BIN_COUNT = ANALYSER_FFT_SIZE / 2;
+const STALL_WATCHDOG_MS = 8_000;
+const RECONNECT_BACKOFF_MS = [500, 1500, 3000, 5000, 8000] as const;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -193,6 +199,18 @@ export class WebAudioEngine {
   private activePlayEndpoint: StreamEndpoint | null = null;
   private nonCorsStreamOrigins: Set<string> = new Set();
   private playRequestSeq = 0;
+  private userPaused = false;
+  private reconnectAttempt = 0;
+  private currentStreamIndex = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private stallWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private hlsNetworkRetries = 0;
+  private hlsMediaRetries = 0;
+  private currentPlayEstablished = false;
+  private lifecycleListenersAttached = false;
+  private visibilityChangeHandler: (() => void) | null = null;
+  private onlineHandler: (() => void) | null = null;
+  private audioCtxStateChangeHandler: (() => void) | null = null;
 
   private offlineAudioEl: HTMLAudioElement | null = null;
   private offlineObjectUrl: string | null = null;
@@ -291,6 +309,197 @@ export class WebAudioEngine {
     currentTimeSec: 0,
     durationSec: 0,
   };
+
+  constructor() {
+    this.ensureLifecycleListeners();
+  }
+
+  private clearRecoveryTimers(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.stallWatchdogTimer !== null) {
+      clearTimeout(this.stallWatchdogTimer);
+      this.stallWatchdogTimer = null;
+    }
+  }
+
+  private resumeAudioContextIfActive(): void {
+    if (!this.audioCtx || this.userPaused || !this.state.isPlaying) return;
+    const ctxState = this.audioCtx.state as string;
+    if (
+      (ctxState === 'suspended' || ctxState === 'interrupted') &&
+      typeof this.audioCtx.resume === 'function'
+    ) {
+      void this.audioCtx.resume().catch(() => {});
+    }
+  }
+
+  private ensureLifecycleListeners(): void {
+    if (this.lifecycleListenersAttached || typeof window === 'undefined') {
+      return;
+    }
+    this.lifecycleListenersAttached = true;
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      this.visibilityChangeHandler = () => {
+        if (document.visibilityState === 'visible') {
+          this.resumeAudioContextIfActive();
+        }
+      };
+      document.addEventListener('visibilitychange', this.visibilityChangeHandler);
+    }
+
+    if (typeof window.addEventListener === 'function') {
+      this.onlineHandler = () => {
+        if (
+          !this.userPaused &&
+          this.activeStation &&
+          this.currentMode !== 'offline' &&
+          this.currentMode !== 'procedural' &&
+          (this.state.status === 'error' || this.state.isBuffering)
+        ) {
+          this.clearRecoveryTimers();
+          this.reconnectAttempt = 0;
+          this.scheduleStreamRecovery('online', 0);
+        }
+      };
+      window.addEventListener('online', this.onlineHandler);
+    }
+  }
+
+  private armStallWatchdog(el: HTMLAudioElement): void {
+    if (
+      this.userPaused ||
+      !this.activeStation ||
+      this.currentMode === 'offline' ||
+      this.currentMode === 'procedural' ||
+      this.currentMode === 'idle' ||
+      this.stallWatchdogTimer !== null
+    ) {
+      return;
+    }
+    const startTime = el.currentTime;
+    this.stallWatchdogTimer = setTimeout(() => {
+      this.stallWatchdogTimer = null;
+      if (
+        this.userPaused ||
+        !this.activeStation ||
+        this.currentMode === 'offline' ||
+        this.currentMode === 'procedural' ||
+        this.currentMode === 'idle'
+      ) {
+        return;
+      }
+      const activeEl = this.activeHtml5UsesCors ? this.corsAudioEl : this.audioEl;
+      if (activeEl !== el) return;
+      const isAdvancing =
+        !el.paused && !this.state.isBuffering && el.readyState >= 3 && el.currentTime > startTime;
+      if (!isAdvancing) {
+        this.scheduleStreamRecovery('stall');
+      }
+    }, STALL_WATCHDOG_MS);
+  }
+
+  private scheduleStreamRecovery(reason: string, delayOverrideMs?: number): void {
+    if (
+      this.userPaused ||
+      !this.activeStation ||
+      this.currentMode === 'offline' ||
+      this.currentMode === 'procedural' ||
+      this.reconnectTimer !== null
+    ) {
+      return;
+    }
+
+    const streams = this.activeStation.streams;
+    if (streams.length === 0) {
+      this.updateState({
+        status: 'error',
+        isPlaying: false,
+        isBuffering: false,
+        dspActive: false,
+        errorMessage: 'Selected station has no playable stream endpoints.',
+      });
+      return;
+    }
+
+    const maxAttempts = Math.max(5, streams.length * 3);
+    if (this.reconnectAttempt >= maxAttempts) {
+      this.clearRecoveryTimers();
+      this.updateState({
+        status: 'error',
+        isPlaying: false,
+        isBuffering: false,
+        dspActive: false,
+        errorMessage: `Stream connection lost (${reason}). Try another stream or station.`,
+      });
+      return;
+    }
+
+    if (this.reconnectAttempt >= 2 && streams.length > 1) {
+      this.currentStreamIndex = (this.currentStreamIndex + 1) % streams.length;
+    }
+
+    const backoffDelay =
+      RECONNECT_BACKOFF_MS[Math.min(this.reconnectAttempt, RECONNECT_BACKOFF_MS.length - 1)] ??
+      8000;
+    const delayMs = delayOverrideMs !== undefined ? Math.max(0, delayOverrideMs) : backoffDelay;
+
+    this.reconnectAttempt += 1;
+    this.updateState({
+      status: 'buffering',
+      isBuffering: true,
+      errorMessage: undefined,
+    });
+
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.executeStreamRecovery();
+    }, delayMs);
+  }
+
+  private async executeStreamRecovery(): Promise<void> {
+    if (
+      this.userPaused ||
+      !this.activeStation ||
+      this.currentMode === 'offline' ||
+      this.currentMode === 'procedural'
+    ) {
+      return;
+    }
+
+    const station = this.activeStation;
+    const endpoint = station.streams[this.currentStreamIndex] ?? station.streams[0];
+    if (!endpoint) {
+      this.updateState({
+        status: 'error',
+        isPlaying: false,
+        isBuffering: false,
+        dspActive: false,
+        errorMessage: 'Selected station has no playable stream endpoints.',
+      });
+      return;
+    }
+
+    const reqSeq = ++this.playRequestSeq;
+    this.activeEndpoint = endpoint;
+    this.activePlayEndpoint = endpoint;
+    this.currentPlayEstablished = false;
+    this.hlsNetworkRetries = 0;
+    this.hlsMediaRetries = 0;
+    this.stopHtml5Stream();
+
+    this.updateState({
+      status: 'buffering',
+      isBuffering: true,
+      activeStreamUrl: endpoint.url,
+      errorMessage: undefined,
+    });
+
+    await this.startLiveStreamPlayback(endpoint, reqSeq);
+  }
 
   public getState(): WebAudioEngineState {
     return { ...this.state };
@@ -430,7 +639,7 @@ export class WebAudioEngine {
 
   private applyOutputVolumes(): void {
     const base = this.getEffectiveBaseVolume();
-    const stationLinear = dbToLinear(this.stationGainDb);
+    const stationLinear = gainDbToLinearMultiplier(this.stationGainDb);
     const cfMult = this.crossfadeMultiplier;
 
     if (this.audioEl) {
@@ -493,6 +702,11 @@ export class WebAudioEngine {
 
     el.addEventListener('playing', () => {
       if ((this.currentMode === 'html5' || this.currentMode === 'hls') && !this.activeHtml5UsesCors) {
+        this.clearRecoveryTimers();
+        this.reconnectAttempt = 0;
+        this.hlsNetworkRetries = 0;
+        this.hlsMediaRetries = 0;
+        this.currentPlayEstablished = true;
         this.updateState({
           status: 'playing',
           isPlaying: true,
@@ -508,6 +722,24 @@ export class WebAudioEngine {
           status: 'buffering',
           isBuffering: true,
         });
+        this.armStallWatchdog(el);
+      }
+    });
+
+    el.addEventListener('stalled', () => {
+      if ((this.currentMode === 'html5' || this.currentMode === 'hls') && !this.activeHtml5UsesCors) {
+        this.armStallWatchdog(el);
+      }
+    });
+
+    el.addEventListener('ended', () => {
+      if (
+        (this.currentMode === 'html5' || this.currentMode === 'hls') &&
+        !this.activeHtml5UsesCors &&
+        !this.userPaused &&
+        this.activeStation
+      ) {
+        this.scheduleStreamRecovery('ended');
       }
     });
 
@@ -523,12 +755,16 @@ export class WebAudioEngine {
 
     el.addEventListener('error', () => {
       if ((this.currentMode === 'html5' || this.currentMode === 'hls') && !this.activeHtml5UsesCors) {
-        this.updateState({
-          status: 'error',
-          isPlaying: false,
-          isBuffering: false,
-          errorMessage: 'Stream playback error. Try another stream or station.',
-        });
+        if (!this.userPaused && this.activeStation) {
+          this.scheduleStreamRecovery('error');
+        } else {
+          this.updateState({
+            status: 'error',
+            isPlaying: false,
+            isBuffering: false,
+            errorMessage: 'Stream playback error. Try another stream or station.',
+          });
+        }
       }
     });
 
@@ -567,6 +803,11 @@ export class WebAudioEngine {
 
     el.addEventListener('playing', () => {
       if ((this.currentMode === 'html5' || this.currentMode === 'hls') && this.activeHtml5UsesCors) {
+        this.clearRecoveryTimers();
+        this.reconnectAttempt = 0;
+        this.hlsNetworkRetries = 0;
+        this.hlsMediaRetries = 0;
+        this.currentPlayEstablished = true;
         this.updateState({
           status: 'playing',
           isPlaying: true,
@@ -583,6 +824,24 @@ export class WebAudioEngine {
           status: 'buffering',
           isBuffering: true,
         });
+        this.armStallWatchdog(el);
+      }
+    });
+
+    el.addEventListener('stalled', () => {
+      if ((this.currentMode === 'html5' || this.currentMode === 'hls') && this.activeHtml5UsesCors) {
+        this.armStallWatchdog(el);
+      }
+    });
+
+    el.addEventListener('ended', () => {
+      if (
+        (this.currentMode === 'html5' || this.currentMode === 'hls') &&
+        this.activeHtml5UsesCors &&
+        !this.userPaused &&
+        this.activeStation
+      ) {
+        this.scheduleStreamRecovery('ended');
       }
     });
 
@@ -598,7 +857,11 @@ export class WebAudioEngine {
 
     el.addEventListener('error', () => {
       if ((this.currentMode === 'html5' || this.currentMode === 'hls') && this.activeHtml5UsesCors) {
-        void this.fallbackToNonCorsPlayback(this.playRequestSeq);
+        if (!this.currentPlayEstablished) {
+          void this.fallbackToNonCorsPlayback(this.playRequestSeq);
+        } else if (!this.userPaused && this.activeStation) {
+          this.scheduleStreamRecovery('error');
+        }
       }
     });
 
@@ -633,6 +896,84 @@ export class WebAudioEngine {
     }
   }
 
+  private setupHlsPlayback(
+    endpoint: StreamEndpoint,
+    targetEl: HTMLAudioElement,
+    usingCors: boolean,
+    reqSeq: number,
+  ): void {
+    const hls = new Hls({
+      enableWorker: true,
+      lowLatencyMode: false,
+      maxBufferLength: 30,
+      maxMaxBufferLength: 60,
+      backBufferLength: 30,
+      manifestLoadingMaxRetry: 4,
+      levelLoadingMaxRetry: 4,
+      fragLoadingMaxRetry: 4,
+    });
+    this.hls = hls;
+    hls.loadSource(endpoint.url);
+    hls.attachMedia(targetEl);
+    hls.on(Hls.Events.MANIFEST_PARSED, () => {
+      if (reqSeq !== this.playRequestSeq) return;
+      void targetEl
+        .play()
+        .then(() => {
+          if (reqSeq !== this.playRequestSeq) return;
+          this.currentPlayEstablished = true;
+        })
+        .catch((err: unknown) => {
+          if (reqSeq !== this.playRequestSeq) return;
+          if (usingCors && !this.isAutoplayBlockedError(err)) {
+            void this.fallbackToNonCorsPlayback(reqSeq);
+            return;
+          }
+          if (!this.isAutoplayBlockedError(err) && !this.userPaused && this.activeStation) {
+            this.scheduleStreamRecovery('hls-play-error');
+            return;
+          }
+          this.updateState({
+            status: 'error',
+            isPlaying: false,
+            isBuffering: false,
+            dspActive: usingCors && this.corsMediaSourceNode !== null,
+            errorMessage: err instanceof Error ? err.message : 'Unable to start HLS playback.',
+          });
+        });
+    });
+    hls.on(Hls.Events.ERROR, (_event, data) => {
+      if (reqSeq !== this.playRequestSeq || !data.fatal) return;
+
+      if (usingCors && !this.currentPlayEstablished) {
+        void this.fallbackToNonCorsPlayback(reqSeq);
+        return;
+      }
+
+      if (Hls.ErrorTypes && data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        if (this.hlsNetworkRetries < 3) {
+          this.hlsNetworkRetries += 1;
+          hls.startLoad();
+          return;
+        }
+        this.scheduleStreamRecovery('hls-network');
+        return;
+      }
+
+      if (Hls.ErrorTypes && data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+        if (this.hlsMediaRetries < 2) {
+          this.hlsMediaRetries += 1;
+          hls.recoverMediaError();
+          return;
+        }
+        this.scheduleStreamRecovery('hls-media');
+        return;
+      }
+
+      this.scheduleStreamRecovery('hls-fatal');
+    });
+  }
+
   private async fallbackToNonCorsPlayback(reqSeq: number): Promise<void> {
     if (reqSeq !== this.playRequestSeq || !this.activeHtml5UsesCors) return;
     const endpoint = this.activePlayEndpoint;
@@ -655,38 +996,7 @@ export class WebAudioEngine {
 
     if (isHlsStream && Hls.isSupported()) {
       this.currentMode = 'hls';
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-      });
-      this.hls = hls;
-      hls.loadSource(endpoint.url);
-      hls.attachMedia(el);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (reqSeq !== this.playRequestSeq) return;
-        void el.play().catch((err: unknown) => {
-          if (reqSeq !== this.playRequestSeq) return;
-          this.updateState({
-            status: 'error',
-            isPlaying: false,
-            isBuffering: false,
-            dspActive: false,
-            errorMessage: err instanceof Error ? err.message : 'Unable to start HLS playback.',
-          });
-        });
-      });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (reqSeq !== this.playRequestSeq) return;
-        if (data.fatal) {
-          this.updateState({
-            status: 'error',
-            isPlaying: false,
-            isBuffering: false,
-            dspActive: false,
-            errorMessage: `HLS stream error (${data.details})`,
-          });
-        }
-      });
+      this.setupHlsPlayback(endpoint, el, false, reqSeq);
       this.applyOutputVolumes();
       this.updateState({ dspActive: false });
       return;
@@ -698,6 +1008,8 @@ export class WebAudioEngine {
     try {
       await el.play();
       if (reqSeq !== this.playRequestSeq) return;
+      this.clearRecoveryTimers();
+      this.currentPlayEstablished = true;
       this.updateState({
         status: 'playing',
         isPlaying: true,
@@ -707,6 +1019,10 @@ export class WebAudioEngine {
       });
     } catch (err: unknown) {
       if (reqSeq !== this.playRequestSeq) return;
+      if (!this.isAutoplayBlockedError(err) && !this.userPaused && this.activeStation) {
+        this.scheduleStreamRecovery('error');
+        return;
+      }
       this.updateState({
         status: 'error',
         isPlaying: false,
@@ -928,6 +1244,14 @@ export class WebAudioEngine {
     this.analyser = analyser;
     this.masterGain = master;
 
+    this.ensureLifecycleListeners();
+    if (typeof ctx.addEventListener === 'function') {
+      this.audioCtxStateChangeHandler = () => {
+        this.resumeAudioContextIfActive();
+      };
+      ctx.addEventListener('statechange', this.audioCtxStateChangeHandler);
+    }
+
     return ctx;
   }
 
@@ -1148,7 +1472,7 @@ export class WebAudioEngine {
     if (ctx && this.preampGain && (this.primarySoundscape || this.mixGenerators.length > 0)) {
       const fadeOutGain = ctx.createGain();
       const now = ctx.currentTime;
-      const startGain = dbToLinear(this.stationGainDb);
+      const startGain = gainDbToLinearMultiplier(this.stationGainDb);
       fadeOutGain.gain.setValueAtTime(startGain, now);
       fadeOutGain.gain.linearRampToValueAtTime(0, now + fadeMs / 1000);
       fadeOutGain.connect(this.preampGain);
@@ -1204,10 +1528,10 @@ export class WebAudioEngine {
     const startedAt = Date.now();
     this.crossfadeInTimer = setInterval(() => {
       const elapsed = Date.now() - startedAt;
-      const progress = clamp(elapsed / fadeMs, 0, 1);
-      this.crossfadeMultiplier = progress;
+      const envelope = interpolateCrossfadeStep(elapsed, fadeMs, 'equal-power');
+      this.crossfadeMultiplier = envelope.fadeInGain;
       this.applyOutputVolumes();
-      if (progress >= 1 && this.crossfadeInTimer !== null) {
+      if (envelope.progress >= 1 && this.crossfadeInTimer !== null) {
         clearInterval(this.crossfadeInTimer);
         this.crossfadeInTimer = null;
       }
@@ -1215,6 +1539,13 @@ export class WebAudioEngine {
   }
 
   public async playStation(station: Station, endpointIndex = 0): Promise<void> {
+    this.ensureLifecycleListeners();
+    this.userPaused = false;
+    this.clearRecoveryTimers();
+    this.reconnectAttempt = 0;
+    this.hlsNetworkRetries = 0;
+    this.hlsMediaRetries = 0;
+    this.currentPlayEstablished = false;
     const reqSeq = ++this.playRequestSeq;
     const hadActivePlayback = this.state.isPlaying || this.currentMode !== 'idle';
     this.cancelSleepFadeOut();
@@ -1223,7 +1554,8 @@ export class WebAudioEngine {
     this.stopOfflinePlayback();
     this.beginStationCrossfade(hadActivePlayback);
 
-    const endpoint = station.streams[endpointIndex] ?? station.streams[0];
+    const resolvedIndex = station.streams[endpointIndex] ? endpointIndex : 0;
+    const endpoint = station.streams[resolvedIndex] ?? station.streams[0];
     if (!endpoint) {
       this.updateState({
         status: 'error',
@@ -1234,6 +1566,7 @@ export class WebAudioEngine {
       return;
     }
 
+    this.currentStreamIndex = resolvedIndex;
     this.activeStation = station;
     this.activeEndpoint = endpoint;
     this.activePlayEndpoint = endpoint;
@@ -1270,7 +1603,7 @@ export class WebAudioEngine {
         if (reqSeq !== this.playRequestSeq) return;
         this.primarySoundscapeGain.gain.cancelScheduledValues(ctx.currentTime);
         this.primarySoundscapeGain.gain.setValueAtTime(
-          dbToLinear(this.stationGainDb) * this.crossfadeMultiplier,
+          gainDbToLinearMultiplier(this.stationGainDb) * this.crossfadeMultiplier,
           ctx.currentTime,
         );
         const generator = new SoundscapeGenerator();
@@ -1317,6 +1650,10 @@ export class WebAudioEngine {
       errorMessage: undefined,
     });
 
+    await this.startLiveStreamPlayback(endpoint, reqSeq);
+  }
+
+  private async startLiveStreamPlayback(endpoint: StreamEndpoint, reqSeq: number): Promise<void> {
     const isHlsStream =
       endpoint.protocol === 'hls' || endpoint.url.toLowerCase().includes('.m3u8');
     const originKey = this.getStreamOriginKey(endpoint.url);
@@ -1330,7 +1667,7 @@ export class WebAudioEngine {
       if (allowCors && this.canConnectCorsDsp()) {
         const corsEl = this.ensureCorsAudioElement();
         if (corsEl && this.connectCorsAudioToDsp(corsEl)) {
-          if (this.audioCtx && this.audioCtx.state === 'suspended') {
+          if (this.audioCtx && (this.audioCtx.state as string) !== 'running') {
             void this.audioCtx.resume().catch(() => {});
           }
           targetEl = corsEl;
@@ -1353,46 +1690,7 @@ export class WebAudioEngine {
       }
 
       this.activeHtml5UsesCors = usingCors;
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-      });
-      this.hls = hls;
-      hls.loadSource(endpoint.url);
-      hls.attachMedia(targetEl);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (reqSeq !== this.playRequestSeq || !targetEl) return;
-        void targetEl.play().catch((err: unknown) => {
-          if (reqSeq !== this.playRequestSeq) return;
-          if (usingCors && !this.isAutoplayBlockedError(err)) {
-            void this.fallbackToNonCorsPlayback(reqSeq);
-            return;
-          }
-          this.updateState({
-            status: 'error',
-            isPlaying: false,
-            isBuffering: false,
-            dspActive: usingCors && this.corsMediaSourceNode !== null,
-            errorMessage: err instanceof Error ? err.message : 'Unable to start HLS playback.',
-          });
-        });
-      });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (reqSeq !== this.playRequestSeq) return;
-        if (data.fatal) {
-          if (usingCors) {
-            void this.fallbackToNonCorsPlayback(reqSeq);
-            return;
-          }
-          this.updateState({
-            status: 'error',
-            isPlaying: false,
-            isBuffering: false,
-            dspActive: false,
-            errorMessage: `HLS stream error (${data.details})`,
-          });
-        }
-      });
+      this.setupHlsPlayback(endpoint, targetEl, usingCors, reqSeq);
       this.applyOutputVolumes();
       this.updateState({ dspActive: usingCors && this.corsMediaSourceNode !== null });
       return;
@@ -1401,7 +1699,7 @@ export class WebAudioEngine {
     if (allowCors && this.canConnectCorsDsp()) {
       const corsEl = this.ensureCorsAudioElement();
       if (corsEl && this.connectCorsAudioToDsp(corsEl)) {
-        if (this.audioCtx && this.audioCtx.state === 'suspended') {
+        if (this.audioCtx && (this.audioCtx.state as string) !== 'running') {
           void this.audioCtx.resume().catch(() => {});
         }
         this.activeHtml5UsesCors = true;
@@ -1412,6 +1710,8 @@ export class WebAudioEngine {
         try {
           await corsEl.play();
           if (reqSeq !== this.playRequestSeq) return;
+          this.clearRecoveryTimers();
+          this.currentPlayEstablished = true;
           this.updateState({
             status: 'playing',
             isPlaying: true,
@@ -1462,6 +1762,8 @@ export class WebAudioEngine {
     try {
       await el.play();
       if (reqSeq !== this.playRequestSeq) return;
+      this.clearRecoveryTimers();
+      this.currentPlayEstablished = true;
       this.updateState({
         status: 'playing',
         isPlaying: true,
@@ -1471,6 +1773,10 @@ export class WebAudioEngine {
       });
     } catch (err: unknown) {
       if (reqSeq !== this.playRequestSeq) return;
+      if (!this.isAutoplayBlockedError(err) && !this.userPaused && this.activeStation) {
+        this.scheduleStreamRecovery('error');
+        return;
+      }
       this.updateState({
         status: 'error',
         isPlaying: false,
@@ -1485,6 +1791,11 @@ export class WebAudioEngine {
     layers: readonly SoundscapeMixLayer[],
     mixName?: string | null,
   ): Promise<void> {
+    this.userPaused = false;
+    this.clearRecoveryTimers();
+    this.reconnectAttempt = 0;
+    this.hlsNetworkRetries = 0;
+    this.hlsMediaRetries = 0;
     this.playRequestSeq += 1;
     const serialized = serializeSoundscapeMix(layers);
     const normalized = parseSoundscapeMix(serialized);
@@ -1527,7 +1838,7 @@ export class WebAudioEngine {
       }
       this.primarySoundscapeGain.gain.cancelScheduledValues(ctx.currentTime);
       this.primarySoundscapeGain.gain.setValueAtTime(
-        dbToLinear(this.stationGainDb) * this.crossfadeMultiplier,
+        gainDbToLinearMultiplier(this.stationGainDb) * this.crossfadeMultiplier,
         ctx.currentTime,
       );
 
@@ -1613,6 +1924,11 @@ export class WebAudioEngine {
     meta: MediaSessionMetadataInput,
     callbacks?: { onEnded?: () => void },
   ): Promise<void> {
+    this.userPaused = false;
+    this.clearRecoveryTimers();
+    this.reconnectAttempt = 0;
+    this.hlsNetworkRetries = 0;
+    this.hlsMediaRetries = 0;
     this.playRequestSeq += 1;
     this.cancelSleepFadeOut();
     this.stopPreview();
@@ -1724,6 +2040,8 @@ export class WebAudioEngine {
   }
 
   public pause(): void {
+    this.userPaused = true;
+    this.clearRecoveryTimers();
     this.cancelSleepFadeOut();
     this.cancelSunriseFadeIn();
     this.disarmAlarmFallback();
@@ -1772,6 +2090,7 @@ export class WebAudioEngine {
   }
 
   public async resume(): Promise<void> {
+    this.userPaused = false;
     this.cancelSleepFadeOut();
     if (this.sleepFadeCompletedPaused) {
       this.sleepFadeMultiplier = 1;
@@ -1834,15 +2153,24 @@ export class WebAudioEngine {
     if (
       (this.state.adShieldActive || this.overlayGenerators.length > 0 || this.activeHtml5UsesCors) &&
       this.audioCtx &&
-      this.audioCtx.state === 'suspended'
+      ((this.audioCtx.state as string) === 'suspended' ||
+        (this.audioCtx.state as string) === 'interrupted')
     ) {
       await this.audioCtx.resume().catch(() => {});
     }
 
     const activeEl = this.activeHtml5UsesCors ? this.corsAudioEl : this.audioEl;
     if (activeEl) {
+      if (activeEl.readyState < 2) {
+        this.clearRecoveryTimers();
+        this.scheduleStreamRecovery('resume', 0);
+        return;
+      }
       try {
         await activeEl.play();
+        this.clearRecoveryTimers();
+        this.reconnectAttempt = 0;
+        this.currentPlayEstablished = true;
         this.updateState({
           status: 'playing',
           isPlaying: true,
@@ -1850,13 +2178,9 @@ export class WebAudioEngine {
           dspActive: this.activeHtml5UsesCors && this.corsMediaSourceNode !== null,
           errorMessage: undefined,
         });
-      } catch (err: unknown) {
-        this.updateState({
-          status: 'error',
-          isPlaying: false,
-          isBuffering: false,
-          errorMessage: err instanceof Error ? err.message : 'Unable to resume playback.',
-        });
+      } catch {
+        this.clearRecoveryTimers();
+        this.scheduleStreamRecovery('resume', 0);
       }
     } else {
       this.updateState({
@@ -1868,6 +2192,13 @@ export class WebAudioEngine {
   }
 
   public stop(): void {
+    this.userPaused = true;
+    this.clearRecoveryTimers();
+    this.reconnectAttempt = 0;
+    this.currentStreamIndex = 0;
+    this.hlsNetworkRetries = 0;
+    this.hlsMediaRetries = 0;
+    this.currentPlayEstablished = false;
     this.playRequestSeq += 1;
     this.cancelSleepFadeOut();
     this.cancelSunriseFadeIn();
@@ -1897,6 +2228,50 @@ export class WebAudioEngine {
     });
   }
 
+  private startBridgeCrossfade(ctx: AudioContext, soundscapeId: SoundscapeId): void {
+    if (!this.bridgeSoundscapeGain || (ctx.state as string) !== 'running') return;
+
+    if (!this.bridgeSoundscape || this.bridgeSoundscape.getActiveId() !== soundscapeId) {
+      this.bridgeSoundscape?.stop();
+      const gen = new SoundscapeGenerator();
+      gen.start(soundscapeId, ctx, this.bridgeSoundscapeGain);
+      this.bridgeSoundscape = gen;
+    }
+
+    const now = ctx.currentTime;
+    this.bridgeSoundscapeGain.gain.cancelScheduledValues(now);
+    this.bridgeSoundscapeGain.gain.setValueAtTime(
+      this.bridgeSoundscapeGain.gain.value,
+      now,
+    );
+    this.bridgeSoundscapeGain.gain.linearRampToValueAtTime(
+      1,
+      now + AD_BRIDGE_FADE_MS / 1000,
+    );
+
+    const startMult = this.bridgeAudioMultiplier;
+    const startTime = Date.now();
+    this.bridgeFadeTimer = setInterval(() => {
+      if (!this.audioCtx || (this.audioCtx.state as string) !== 'running') {
+        if (this.bridgeFadeTimer !== null) {
+          clearInterval(this.bridgeFadeTimer);
+          this.bridgeFadeTimer = null;
+        }
+        this.bridgeAudioMultiplier = 1;
+        this.applyOutputVolumes();
+        return;
+      }
+      const elapsed = Date.now() - startTime;
+      const progress = clamp(elapsed / AD_BRIDGE_FADE_MS, 0, 1);
+      this.bridgeAudioMultiplier = startMult * (1 - progress);
+      this.applyOutputVolumes();
+      if (progress >= 1 && this.bridgeFadeTimer !== null) {
+        clearInterval(this.bridgeFadeTimer);
+        this.bridgeFadeTimer = null;
+      }
+    }, FADE_TICK_MS);
+  }
+
   /**
    * Dual-Tuner Ad-Free Bridge: smoothly fades over 1.2s from the live stream
    * to a procedural Soundscape (`brown-noise` by default) while keeping the
@@ -1910,45 +2285,31 @@ export class WebAudioEngine {
     this.clearBridgeTimers();
 
     const ctx = this.ensureDspGraph();
-    if (ctx && this.bridgeSoundscapeGain) {
-      if (ctx.state === 'suspended') {
-        void ctx.resume();
-      }
-      if (!this.bridgeSoundscape || this.bridgeSoundscape.getActiveId() !== soundscapeId) {
-        this.bridgeSoundscape?.stop();
-        const gen = new SoundscapeGenerator();
-        gen.start(soundscapeId, ctx, this.bridgeSoundscapeGain);
-        this.bridgeSoundscape = gen;
-      }
-      const now = ctx.currentTime;
-      this.bridgeSoundscapeGain.gain.cancelScheduledValues(now);
-      this.bridgeSoundscapeGain.gain.setValueAtTime(
-        this.bridgeSoundscapeGain.gain.value,
-        now,
-      );
-      this.bridgeSoundscapeGain.gain.linearRampToValueAtTime(
-        1,
-        now + AD_BRIDGE_FADE_MS / 1000,
-      );
+    const isCtxRunning = Boolean(ctx && (ctx.state as string) === 'running');
+    if (ctx && !isCtxRunning && typeof ctx.resume === 'function') {
+      void ctx
+        .resume()
+        .then(() => {
+          if (
+            this.state.adShieldActive &&
+            this.audioCtx === ctx &&
+            (ctx.state as string) === 'running' &&
+            this.bridgeFadeTimer === null
+          ) {
+            this.startBridgeCrossfade(ctx, soundscapeId);
+          }
+        })
+        .catch(() => {});
     }
 
-    const startMult = this.bridgeAudioMultiplier;
-    const startTime = Date.now();
-    this.bridgeFadeTimer = setInterval(() => {
-      const elapsed = Date.now() - startTime;
-      const progress = clamp(elapsed / AD_BRIDGE_FADE_MS, 0, 1);
-      this.bridgeAudioMultiplier = startMult * (1 - progress);
-      this.applyOutputVolumes();
-      if (progress >= 1 && this.bridgeFadeTimer !== null) {
-        clearInterval(this.bridgeFadeTimer);
-        this.bridgeFadeTimer = null;
-      }
-    }, FADE_TICK_MS);
+    if (ctx && isCtxRunning) {
+      this.startBridgeCrossfade(ctx, soundscapeId);
+    }
 
     this.updateState({
       adShieldActive: true,
       adShieldReason: reason,
-      dspActive: true,
+      dspActive: isCtxRunning || this.state.dspActive,
     });
   }
 
@@ -2095,7 +2456,7 @@ export class WebAudioEngine {
   }
 
   public setStationGainDb(db: number): void {
-    const clamped = clamp(Number.isFinite(db) ? db : 0, MIN_STATION_GAIN_DB, MAX_STATION_GAIN_DB);
+    const clamped = clampStationGainDb(db);
     this.stationGainDb = clamped;
     this.applyOutputVolumes();
     this.updateState({ stationGainDb: clamped });
@@ -2106,7 +2467,7 @@ export class WebAudioEngine {
   }
 
   public setCrossfadeMs(ms: number): void {
-    const clamped = clamp(Number.isFinite(ms) ? ms : 0, 0, 5000);
+    const clamped = clampCrossfadeMs(ms);
     this.crossfadeMs = clamped;
     if (clamped === 0) {
       this.cancelStationCrossfade();
@@ -2507,7 +2868,35 @@ export class WebAudioEngine {
   public destroy(): void {
     this.stop();
     this.stopOverlay();
+    this.clearRecoveryTimers();
+
+    if (
+      typeof document !== 'undefined' &&
+      this.visibilityChangeHandler &&
+      typeof document.removeEventListener === 'function'
+    ) {
+      document.removeEventListener('visibilitychange', this.visibilityChangeHandler);
+    }
+    this.visibilityChangeHandler = null;
+
+    if (
+      typeof window !== 'undefined' &&
+      this.onlineHandler &&
+      typeof window.removeEventListener === 'function'
+    ) {
+      window.removeEventListener('online', this.onlineHandler);
+    }
+    this.onlineHandler = null;
+    this.lifecycleListenersAttached = false;
+
     if (this.audioCtx) {
+      if (
+        this.audioCtxStateChangeHandler &&
+        typeof this.audioCtx.removeEventListener === 'function'
+      ) {
+        this.audioCtx.removeEventListener('statechange', this.audioCtxStateChangeHandler);
+      }
+      this.audioCtxStateChangeHandler = null;
       void this.audioCtx.close();
       this.audioCtx = null;
     }

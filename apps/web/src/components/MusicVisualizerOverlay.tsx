@@ -212,6 +212,7 @@ export function MusicVisualizerOverlay({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<MusicVisualizerEngine | null>(null);
+  const syncPlaybackRef = useRef<(() => void) | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [mode, setMode] = useState<VisualizerModeId>(() => readStoredMode());
@@ -514,13 +515,13 @@ export function MusicVisualizerOverlay({
 
     let cssWidth = Math.max(1, container.clientWidth || window.innerWidth || 1280);
     let cssHeight = Math.max(1, container.clientHeight || window.innerHeight || 720);
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
+    let dpr = Math.min(1.5, window.devicePixelRatio || 1);
 
     const syncCanvasSize = (): void => {
       const rect = container.getBoundingClientRect();
       cssWidth = Math.max(1, Math.round(rect.width || window.innerWidth || 1280));
       cssHeight = Math.max(1, Math.round(rect.height || window.innerHeight || 720));
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = Math.min(1.5, window.devicePixelRatio || 1);
       const pixelWidth = Math.max(1, Math.floor(cssWidth * dpr));
       const pixelHeight = Math.max(1, Math.floor(cssHeight * dpr));
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -548,9 +549,28 @@ export function MusicVisualizerOverlay({
     }
 
     let rafId = 0;
+    let disposed = false;
     let lastTimestamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
+    const isDocumentHidden = (): boolean =>
+      typeof document !== 'undefined' && Boolean(document.hidden);
+
+    const shouldRunLoop = (): boolean =>
+      renderParamsRef.current.isPlaying && !isDocumentHidden();
+
+    const stopLoop = (): void => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
     const renderFrame = (timestamp: number): void => {
+      rafId = 0;
+      if (disposed || isDocumentHidden()) {
+        return;
+      }
+
       const dtSec = Math.min(0.1, Math.max(0.001, (timestamp - lastTimestamp) / 1000));
       lastTimestamp = timestamp;
 
@@ -578,17 +598,58 @@ export function MusicVisualizerOverlay({
         }
       }
 
-      rafId = window.requestAnimationFrame(renderFrame);
+      if (!disposed && shouldRunLoop()) {
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
     };
 
-    rafId = window.requestAnimationFrame(renderFrame);
+    const scheduleSingleOrLoop = (): void => {
+      if (disposed || isDocumentHidden()) {
+        stopLoop();
+        return;
+      }
+      if (shouldRunLoop()) {
+        if (rafId === 0) {
+          lastTimestamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          rafId = window.requestAnimationFrame(renderFrame);
+        }
+      } else {
+        stopLoop();
+        lastTimestamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
+    };
+
+    syncPlaybackRef.current = scheduleSingleOrLoop;
+
+    const handleVisibilityChange = (): void => {
+      if (isDocumentHidden()) {
+        stopLoop();
+      } else if (renderParamsRef.current.isPlaying) {
+        if (rafId === 0 && !disposed) {
+          lastTimestamp = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          rafId = window.requestAnimationFrame(renderFrame);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    scheduleSingleOrLoop();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      disposed = true;
+      syncPlaybackRef.current = null;
+      stopLoop();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       resizeObserver?.disconnect();
       window.removeEventListener('resize', syncCanvasSize);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    syncPlaybackRef.current?.();
+  }, [isPlaying, open]);
 
   if (!open) return null;
 

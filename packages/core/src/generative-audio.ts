@@ -23,7 +23,7 @@ export interface GenerativeLayerHandle {
 }
 
 const SCHEDULER_TICK_MS = 100;
-const SCHEDULER_LOOKAHEAD_SECONDS = 0.25;
+const SCHEDULER_LOOKAHEAD_SECONDS = 1.5;
 const DEFAULT_REVERB_DURATION_SECONDS = 2.8;
 
 const reverbIrCache = new WeakMap<AudioContext, Map<string, AudioBuffer>>();

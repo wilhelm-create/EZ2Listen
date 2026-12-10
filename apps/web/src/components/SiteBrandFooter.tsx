@@ -60,7 +60,7 @@ function SocialPlatformIcon({ id }: { id: SocialProfileLink['id'] }): React.Reac
   }
 }
 
-export function SiteBrandFooter({
+export const SiteBrandFooter = React.memo(function SiteBrandFooter({
   locale: localeProp,
   onOpenHostReferral,
 }: SiteBrandFooterProps = {}): React.ReactElement {
@@ -218,4 +218,4 @@ export function SiteBrandFooter({
       </div>
     </section>
   );
-}
+});

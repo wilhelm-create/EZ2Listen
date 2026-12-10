@@ -2,10 +2,12 @@ import { EventEmitter } from 'node:events';
 import {
   AD_KEYWORDS,
   AD_URL_PATTERNS,
+  JINGLE_KEYWORDS,
   detectAdBreak,
   isAdUrl as coreIsAdUrl,
   isLikelyJingle,
   type AdDetectionResult,
+  type AdFreeTier,
   type AdShieldMode,
 } from '@ez2listen/core';
 
@@ -47,6 +49,18 @@ function normalizeForKeywordMatch(input: string): string {
     .trim();
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesWordBoundary(normalizedHaystack: string, normalizedKeyword: string): boolean {
+  if (!normalizedKeyword) {
+    return false;
+  }
+  const regex = new RegExp(`\\b${escapeRegExp(normalizedKeyword)}\\b`, 'i');
+  return regex.test(normalizedHaystack);
+}
+
 export function isAdUrl(url: string): boolean {
   const lower = url.trim().toLowerCase();
   if (!lower) {
@@ -82,15 +96,15 @@ export function detectMetadataAdBreak(
   }
 
   const coreResult = detectAdBreak(trimmed, stationName);
-  if (coreResult.isAd) {
+  if (coreResult.isAd && !coreResult.reason?.startsWith('Matched ad keyword: ')) {
     return coreResult;
   }
 
-  // Diacritic-folded check for Romanian / EU break keywords on unverified community streams
+  // Diacritic-folded word-boundary check for ad/break keywords (prevents substring false positives)
   const normalized = normalizeForKeywordMatch(trimmed);
   for (const keyword of AD_KEYWORDS) {
     const normKeyword = normalizeForKeywordMatch(keyword);
-    if (normKeyword && normalized.includes(normKeyword)) {
+    if (normKeyword && matchesWordBoundary(normalized, normKeyword)) {
       return {
         isAd: true,
         confidence: 0.92,
@@ -110,12 +124,26 @@ export function detectMetadataAdBreak(
   }
 
   if (isLikelyJingle(trimmed, stationName)) {
-    return {
-      isAd: true,
-      confidence: 0.75,
-      reason: 'Station ident or break marker detected',
-      layer: 'icy_metadata',
-    };
+    const matchedJingleWordBoundary = JINGLE_KEYWORDS.some((keyword) =>
+      matchesWordBoundary(normalized, normalizeForKeywordMatch(keyword)),
+    );
+    const cleanStation = stationName?.trim().toLowerCase() ?? '';
+    const matchesStationName =
+      cleanStation.length >= 3 &&
+      (normalized === cleanStation ||
+        normalized === `${cleanStation} live` ||
+        normalized === `${cleanStation} - live` ||
+        normalized === `${cleanStation} fm` ||
+        normalized === `${cleanStation} radio`);
+
+    if (matchedJingleWordBoundary || matchesStationName) {
+      return {
+        isAd: false,
+        confidence: 0.4,
+        reason: 'Station jingle/bumper',
+        layer: 'icy_metadata',
+      };
+    }
   }
 
   return { ...CLEAN_RESULT };
@@ -151,7 +179,11 @@ function isSegmentMetaTag(line: string): boolean {
  * `#EXT-X-DATERANGE` break markers, and non-program segment URLs) while resolving
  * relative segment & tag URLs against `baseUrl`.
  */
-export function stripHlsAds(m3u8Text: string, baseUrl: string): HlsStripResult {
+export function stripHlsAds(
+  m3u8Text: string,
+  baseUrl: string,
+  skipAdStripping = false,
+): HlsStripResult {
   const lines = m3u8Text.split(/\r?\n/);
   const output: string[] = [];
   let pendingSegmentTags: string[] = [];
@@ -168,13 +200,13 @@ export function stripHlsAds(m3u8Text: string, baseUrl: string): HlsStripResult {
 
     const upper = line.toUpperCase();
 
-    if (upper.startsWith('#EXT-X-CUE-OUT')) {
+    if (!skipAdStripping && upper.startsWith('#EXT-X-CUE-OUT')) {
       inCueAdBlock = true;
       pendingSegmentTags = [];
       continue;
     }
 
-    if (upper.startsWith('#EXT-X-CUE-IN')) {
+    if (!skipAdStripping && upper.startsWith('#EXT-X-CUE-IN')) {
       inCueAdBlock = false;
       inDateRangeAdBlock = false;
       strippedInDateRange = 0;
@@ -182,13 +214,13 @@ export function stripHlsAds(m3u8Text: string, baseUrl: string): HlsStripResult {
       continue;
     }
 
-    if (upper.startsWith('#EXT-X-OATCLS-SCTE35') || upper.startsWith('#EXT-X-SCTE35')) {
+    if (!skipAdStripping && (upper.startsWith('#EXT-X-OATCLS-SCTE35') || upper.startsWith('#EXT-X-SCTE35'))) {
       inCueAdBlock = true;
       pendingSegmentTags = [];
       continue;
     }
 
-    if (upper.startsWith('#EXT-X-DATERANGE:')) {
+    if (!skipAdStripping && upper.startsWith('#EXT-X-DATERANGE:')) {
       const hasInterstitial =
         upper.includes('CLASS="COM.APPLE.HLS.INTERSTITIAL"') ||
         upper.includes('X-ASSET-URI=');
@@ -255,7 +287,7 @@ export function stripHlsAds(m3u8Text: string, baseUrl: string): HlsStripResult {
 
     // Non-comment URI line (segment or variant playlist)
     const resolvedUrl = resolveRelativeUrl(line, baseUrl);
-    const isAdSegment = inCueAdBlock || inDateRangeAdBlock || isAdUrl(resolvedUrl);
+    const isAdSegment = !skipAdStripping && (inCueAdBlock || inDateRangeAdBlock || isAdUrl(resolvedUrl));
 
     if (isAdSegment) {
       strippedSegments += 1;
@@ -298,6 +330,7 @@ export class AdShieldEngine extends EventEmitter {
   private currentState: AdDetectionResult = { ...CLEAN_RESULT };
   private lastManualSkipAt = 0;
   private consecutiveDropChunks = 0;
+  private stationAdPolicy?: AdFreeTier;
 
   constructor(options: AdShieldEngineOptions = {}) {
     super();
@@ -327,14 +360,32 @@ export class AdShieldEngine extends EventEmitter {
     return { ...this.currentState };
   }
 
+  public setStationAdPolicy(adPolicy?: AdFreeTier): void {
+    this.stationAdPolicy = adPolicy;
+    if (adPolicy === 'verified_zero_ads' && this.currentState.isAd && this.currentState.layer !== 'manual_skip') {
+      this.currentState = { ...CLEAN_RESULT };
+      this.emit('state-change', this.currentState);
+    }
+  }
+
+  private shouldSkip(adPolicy?: AdFreeTier): boolean {
+    const effectivePolicy = adPolicy ?? this.stationAdPolicy;
+    return this.mode === 'off' || effectivePolicy === 'verified_zero_ads';
+  }
+
   public resetStreamState(): void {
     this.consecutiveDropChunks = 0;
+    this.stationAdPolicy = undefined;
     this.currentState = { ...CLEAN_RESULT };
   }
 
   // Layer 1: ICY/ID3 metadata check
-  public evaluateMetadata(rawStreamTitle: string, stationName?: string): AdDetectionResult {
-    if (this.mode === 'off') {
+  public evaluateMetadata(
+    rawStreamTitle: string,
+    stationName?: string,
+    adPolicy?: AdFreeTier,
+  ): AdDetectionResult {
+    if (this.shouldSkip(adPolicy)) {
       return { ...CLEAN_RESULT };
     }
 
@@ -347,13 +398,32 @@ export class AdShieldEngine extends EventEmitter {
   public evaluateHlsPlaylist(
     m3u8Text: string,
     baseUrl: string,
+    adPolicy?: AdFreeTier,
   ): { result: AdDetectionResult; cleanedPlaylist: string; strippedSegments: number } {
-    const stripped = stripHlsAds(m3u8Text, baseUrl);
-    if (this.mode === 'off' || stripped.strippedSegments === 0) {
+    if (this.mode === 'off') {
       return {
         result: { ...CLEAN_RESULT },
-        cleanedPlaylist: this.mode === 'off' ? m3u8Text : stripped.cleanedPlaylist,
-        strippedSegments: this.mode === 'off' ? 0 : stripped.strippedSegments,
+        cleanedPlaylist: m3u8Text,
+        strippedSegments: 0,
+      };
+    }
+
+    const effectivePolicy = adPolicy ?? this.stationAdPolicy;
+    if (effectivePolicy === 'verified_zero_ads') {
+      const resolvedOnly = stripHlsAds(m3u8Text, baseUrl, true);
+      return {
+        result: { ...CLEAN_RESULT },
+        cleanedPlaylist: resolvedOnly.cleanedPlaylist,
+        strippedSegments: 0,
+      };
+    }
+
+    const stripped = stripHlsAds(m3u8Text, baseUrl);
+    if (stripped.strippedSegments === 0) {
+      return {
+        result: { ...CLEAN_RESULT },
+        cleanedPlaylist: stripped.cleanedPlaylist,
+        strippedSegments: 0,
       };
     }
 
@@ -381,8 +451,8 @@ export class AdShieldEngine extends EventEmitter {
     return isAdUrl(url);
   }
 
-  public evaluateUrl(url: string): AdDetectionResult {
-    if (this.mode === 'off') {
+  public evaluateUrl(url: string, adPolicy?: AdFreeTier): AdDetectionResult {
+    if (this.shouldSkip(adPolicy)) {
       return { ...CLEAN_RESULT };
     }
 
@@ -401,24 +471,25 @@ export class AdShieldEngine extends EventEmitter {
   }
 
   // Layer 3b: Audio silence / dropout continuity detector
-  public evaluateChunkSignature(chunk: Buffer, bitrateKbps?: number): AdDetectionResult {
-    if (this.mode === 'off' || chunk.length === 0) {
+  public evaluateChunkSignature(
+    chunk: Buffer,
+    _bitrateKbps?: number,
+    adPolicy?: AdFreeTier,
+  ): AdDetectionResult {
+    if (this.shouldSkip(adPolicy) || chunk.length === 0) {
       return { ...CLEAN_RESULT };
     }
 
-    let zeroOrFillBytes = 0;
+    let zeroBytes = 0;
     for (let i = 0; i < chunk.length; i += 1) {
-      const byte = chunk[i];
-      if (byte === 0x00 || byte === 0xff) {
-        zeroOrFillBytes += 1;
+      if (chunk[i] === 0x00) {
+        zeroBytes += 1;
       }
     }
 
-    const silenceRatio = zeroOrFillBytes / chunk.length;
-    const isTinyDrop =
-      bitrateKbps !== undefined && bitrateKbps >= 64 && chunk.length < 32 && silenceRatio > 0.5;
+    const silenceRatio = zeroBytes / chunk.length;
 
-    if (silenceRatio >= this.silenceZeroRatioThreshold || isTinyDrop) {
+    if (silenceRatio >= this.silenceZeroRatioThreshold) {
       this.consecutiveDropChunks += 1;
     } else {
       this.consecutiveDropChunks = 0;

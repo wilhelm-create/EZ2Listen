@@ -149,6 +149,7 @@ if (!isVitest && !hasSingleInstanceLock) {
 }
 
 interface AppRuntime {
+  store: AtomicStore;
   proxy: StreamProxyServer;
   windows: WindowsManager;
   trayHotkeys: TrayHotkeys | null;
@@ -229,6 +230,12 @@ function cleanupRuntime(): void {
 
   try {
     active.unregisterIpc();
+  } catch {
+    // Non-fatal on shutdown
+  }
+
+  try {
+    active.store.flushSync();
   } catch {
     // Non-fatal on shutdown
   }
@@ -403,6 +410,7 @@ async function bootstrapDesktopApp(): Promise<void> {
   }
 
   runtime = {
+    store,
     proxy,
     windows,
     trayHotkeys,
