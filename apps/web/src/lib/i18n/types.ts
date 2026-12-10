@@ -135,6 +135,10 @@ export interface SiteDictionary {
     stationGainNoStation: string;
     crossfadeLabel: string;
     crossfadeOff: string;
+    headphoneCrossfeedLabel: string;
+    headphoneCrossfeedDesc: string;
+    tubeWarmthLabel: string;
+    tubeWarmthDesc: string;
   };
   browser: {
     stationBrowserAria: string;

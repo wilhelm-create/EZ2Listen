@@ -1,4 +1,4 @@
-import { Sliders, X, Volume2 } from 'lucide-react';
+import { Sliders, X, Volume2, Headphones, Flame } from 'lucide-react';
 import { usePlayerStore } from '../../store/use-player-store';
 
 function formatFrequency(hz: number): string {
@@ -117,6 +117,72 @@ export function EqPanel() {
           <span
             className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white transition ${
               settings.smartLoudnessEnabled ? 'translate-x-5' : 'translate-x-0.5'
+            }`}
+          />
+        </button>
+      </div>
+
+      {/* Headphone Crossfeed */}
+      <div className="mt-2.5 flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2.5">
+        <div className="flex items-center gap-2">
+          <Headphones className="h-4 w-4 text-blue-400" />
+          <div>
+            <p className="text-xs font-medium text-slate-100">Headphone Crossfeed</p>
+            <p className="text-[11px] text-slate-400">
+              Bauer spatial blend eases headphone listening fatigue
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-label="Headphone Crossfeed"
+          aria-checked={settings.headphoneCrossfeedEnabled}
+          onClick={() =>
+            void updateSettings({
+              headphoneCrossfeedEnabled: !settings.headphoneCrossfeedEnabled,
+            })
+          }
+          className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+            settings.headphoneCrossfeedEnabled ? 'bg-blue-500' : 'bg-slate-700'
+          }`}
+        >
+          <span
+            className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white transition ${
+              settings.headphoneCrossfeedEnabled ? 'translate-x-5' : 'translate-x-0.5'
+            }`}
+          />
+        </button>
+      </div>
+
+      {/* Tube Warmth */}
+      <div className="mt-2.5 flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-900/60 px-3 py-2.5">
+        <div className="flex items-center gap-2">
+          <Flame className="h-4 w-4 text-amber-400" />
+          <div>
+            <p className="text-xs font-medium text-slate-100">Tube Warmth</p>
+            <p className="text-[11px] text-slate-400">
+              Gentle analog harmonic saturation (2x oversampled)
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-label="Tube Warmth"
+          aria-checked={settings.tubeWarmthEnabled}
+          onClick={() =>
+            void updateSettings({
+              tubeWarmthEnabled: !settings.tubeWarmthEnabled,
+            })
+          }
+          className={`relative h-6 w-11 shrink-0 rounded-full transition ${
+            settings.tubeWarmthEnabled ? 'bg-blue-500' : 'bg-slate-700'
+          }`}
+        >
+          <span
+            className={`block h-5 w-5 translate-y-0.5 rounded-full bg-white transition ${
+              settings.tubeWarmthEnabled ? 'translate-x-5' : 'translate-x-0.5'
             }`}
           />
         </button>

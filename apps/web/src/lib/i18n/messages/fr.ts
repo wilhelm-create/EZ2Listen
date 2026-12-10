@@ -101,6 +101,10 @@ export const FR_DICTIONARY: SiteDictionary = {
     stationGainNoStation: 'Sélectionnez une station à ajuster',
     crossfadeLabel: 'Fondu enchaîné des stations',
     crossfadeOff: 'Désactivé',
+    headphoneCrossfeedLabel: 'Crossfeed casque',
+    headphoneCrossfeedDesc: 'Mixage spatial Bauer réduisant la fatigue d’écoute au casque',
+    tubeWarmthLabel: 'Chaleur à lampes',
+    tubeWarmthDesc: 'Saturation harmonique analogique douce (suréchantillonnage 2x)',
   },
   browser: {
     stationBrowserAria: 'Navigateur de stations',

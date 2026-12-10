@@ -103,6 +103,10 @@ export const RO_DICTIONARY: SiteDictionary = {
     stationGainNoStation: 'Selectează o stație pentru ajustare',
     crossfadeLabel: 'Tranziție lină stații',
     crossfadeOff: 'Oprit',
+    headphoneCrossfeedLabel: 'Crossfeed pentru căști',
+    headphoneCrossfeedDesc: 'Amestec spațial Bauer care reduce oboseala auditivă la căști',
+    tubeWarmthLabel: 'Căldură de lampă',
+    tubeWarmthDesc: 'Saturație armonică analogică fină (supra-eșantionare 2x)',
   },
   browser: {
     stationBrowserAria: 'Navigator de posturi',

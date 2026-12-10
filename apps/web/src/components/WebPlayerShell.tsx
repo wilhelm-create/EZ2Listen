@@ -16,7 +16,9 @@ import {
   AlarmClock,
   Clock,
   Compass,
+  Flame,
   Gift,
+  Headphones,
   Heart,
   Layers,
   Maximize2,
@@ -201,6 +203,8 @@ export function WebPlayerShell({
     crossfadeMs,
     activeEqPresetId,
     eqBands,
+    headphoneCrossfeed,
+    tubeWarmth,
     sleepTimerMinutes,
     sleepEndsAtMs,
     previewingKey,
@@ -248,6 +252,8 @@ export function WebPlayerShell({
     setPreferredCountryCode,
     setEqPreset,
     setEqBandGain,
+    setHeadphoneCrossfeed,
+    setTubeWarmth,
     setSleepTimer,
     playPreviewTrack,
     stopPreviewTrack,
@@ -1915,7 +1921,7 @@ export function WebPlayerShell({
           aria-modal="true"
           aria-label={dict.player.eqTitle}
         >
-          <div className="apple-glass flex h-full w-full max-w-md flex-col p-6">
+          <div className="apple-glass flex h-full w-full max-w-md flex-col overflow-y-auto p-6">
             <div className="flex items-center justify-between border-b border-slate-900/10 pb-4 dark:border-white/10">
               <div className="flex items-center gap-2.5">
                 <Sliders className="h-5 w-5 text-[#3b6df6] dark:text-sky-400" />
@@ -1954,7 +1960,7 @@ export function WebPlayerShell({
               </select>
             </div>
 
-            <div className="mt-5 flex-1 space-y-3 overflow-y-auto pr-1">
+            <div className="mt-5 min-h-[220px] flex-1 space-y-3 overflow-y-auto pr-1">
               {eqBands.map((band: EqBandGain) => (
                 <div key={band.frequencyHz} className="flex items-center gap-3">
                   <span className="w-11 text-right font-mono text-xs text-slate-500 dark:text-slate-400">
@@ -2064,6 +2070,79 @@ export function WebPlayerShell({
                       );
                     })}
                   </div>
+                </div>
+              </div>
+
+              {/* Audiophile Headphone Crossfeed & Tube Warmth */}
+              <div className="rounded-2xl border border-slate-900/10 bg-white/60 p-3 dark:border-white/10 dark:bg-slate-900/50">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <Headphones className="mt-0.5 h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-800 dark:text-slate-100">
+                        {dict.player.headphoneCrossfeedLabel}
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                        {dict.player.headphoneCrossfeedDesc}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label={dict.player.headphoneCrossfeedLabel}
+                    aria-checked={headphoneCrossfeed}
+                    onClick={() => setHeadphoneCrossfeed(!headphoneCrossfeed)}
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-end"
+                  >
+                    <span
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
+                        headphoneCrossfeed ? 'bg-[#3b6df6]' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition ${
+                          headphoneCrossfeed ? 'translate-x-5' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-900/10 bg-white/60 p-3 dark:border-white/10 dark:bg-slate-900/50">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <Flame className="mt-0.5 h-4 w-4 shrink-0 text-amber-500 dark:text-amber-400" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-800 dark:text-slate-100">
+                        {dict.player.tubeWarmthLabel}
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                        {dict.player.tubeWarmthDesc}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label={dict.player.tubeWarmthLabel}
+                    aria-checked={tubeWarmth}
+                    onClick={() => setTubeWarmth(!tubeWarmth)}
+                    className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-end"
+                  >
+                    <span
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
+                        tubeWarmth ? 'bg-[#3b6df6]' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition ${
+                          tubeWarmth ? 'translate-x-5' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>

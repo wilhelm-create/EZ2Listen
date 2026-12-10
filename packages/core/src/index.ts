@@ -198,3 +198,13 @@ export {
   type CircadianSlotId,
   type CircadianSlotConfig,
 } from './circadian';
+export {
+  CROSSFEED_LPF_HZ,
+  CROSSFEED_DELAY_SEC,
+  CROSSFEED_FEED_GAIN,
+  CROSSFEED_DIRECT_GAIN,
+  DEFAULT_TUBE_WARMTH_DRIVE,
+  computeCrossfeedGains,
+  buildTubeWarmthCurve,
+  type CrossfeedGains,
+} from './dsp-curves';

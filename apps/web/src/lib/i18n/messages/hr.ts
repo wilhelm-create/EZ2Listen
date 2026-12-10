@@ -102,6 +102,10 @@ export const HR_DICTIONARY: SiteDictionary = {
     stationGainNoStation: 'Odaberite postaju za podešavanje',
     crossfadeLabel: 'Prijelaz između postaja',
     crossfadeOff: 'Isključeno',
+    headphoneCrossfeedLabel: 'Crossfeed za slušalice',
+    headphoneCrossfeedDesc: 'Bauer prostorno stapanje smanjuje umor pri slušanju na slušalice',
+    tubeWarmthLabel: 'Toplina lampi',
+    tubeWarmthDesc: 'Blaga analogna harmonijska saturacija (2x naduzorkovanje)',
   },
   browser: {
     stationBrowserAria: 'Preglednik postaja',

@@ -101,6 +101,10 @@ export const IT_DICTIONARY: SiteDictionary = {
     stationGainNoStation: 'Seleziona una stazione da regolare',
     crossfadeLabel: 'Dissolvenza incrociata stazioni',
     crossfadeOff: 'Disattivato',
+    headphoneCrossfeedLabel: 'Crossfeed cuffie',
+    headphoneCrossfeedDesc: 'Miscelazione spaziale Bauer per ridurre l’affaticamento in cuffia',
+    tubeWarmthLabel: 'Calore valvolare',
+    tubeWarmthDesc: 'Saturazione armonica analogica delicata (sovracampionamento 2x)',
   },
   browser: {
     stationBrowserAria: 'Esplora stazioni',

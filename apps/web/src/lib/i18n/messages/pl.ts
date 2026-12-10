@@ -102,6 +102,10 @@ export const PL_DICTIONARY: SiteDictionary = {
     stationGainNoStation: 'Wybierz stację do korekty',
     crossfadeLabel: 'Płynne przejście stacji',
     crossfadeOff: 'Wył.',
+    headphoneCrossfeedLabel: 'Crossfeed słuchawkowy',
+    headphoneCrossfeedDesc: 'Przestrzenne miksowanie Bauera zmniejsza zmęczenie słuchawkami',
+    tubeWarmthLabel: 'Ciepło lampowe',
+    tubeWarmthDesc: 'Łagodne analogowe nasycenie harmoniczne (2x nadpróbkowanie)',
   },
   browser: {
     stationBrowserAria: 'Przeglądarka stacji',

@@ -167,6 +167,8 @@ export const AppSettingsSchema = z.object({
   preferredRpQuality: z.enum(['FLAC', 'AAC_320', 'AAC_128', 'MP3_192']),
   crossfadeSeconds: z.number().finite().min(0).max(15),
   smartLoudnessEnabled: z.boolean(),
+  headphoneCrossfeedEnabled: z.boolean().default(false),
+  tubeWarmthEnabled: z.boolean().default(false),
   activeEqPresetId: z.string().min(1),
   strictAdFreeOnly: z.boolean(),
   adShieldMode: AdShieldModeSchema,

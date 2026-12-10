@@ -1,8 +1,13 @@
 import Hls from 'hls.js';
 import {
+  CROSSFEED_DELAY_SEC,
+  CROSSFEED_LPF_HZ,
+  DEFAULT_TUBE_WARMTH_DRIVE,
   EQ_BAND_FREQUENCIES,
   MAX_SOUNDSCAPE_MIX_LAYERS,
   SoundscapeGenerator,
+  buildTubeWarmthCurve,
+  computeCrossfeedGains,
   isSoundscapeId,
   type EqPreset,
   type SoundscapeId,
@@ -44,6 +49,13 @@ export class DesktopAudioEngine {
   private sleepGain: GainNode | null = null;
   private preampGain: GainNode | null = null;
   private eqFilters: BiquadFilterNode[] = [];
+  private crossfeedDirectLeftGain: GainNode | null = null;
+  private crossfeedDirectRightGain: GainNode | null = null;
+  private crossfeedLeftGain: GainNode | null = null;
+  private crossfeedRightGain: GainNode | null = null;
+  private crossfeedLeftDelay: DelayNode | null = null;
+  private crossfeedRightDelay: DelayNode | null = null;
+  private tubeWarmthNode: WaveShaperNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private analyser: AnalyserNode | null = null;
   private frequencyBuffer: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(64));
@@ -58,6 +70,8 @@ export class DesktopAudioEngine {
   private activeMixLayers: SoundscapeMixLayer[] = [];
   private isProceduralActive = false;
   private smartLoudnessEnabled = true;
+  private headphoneCrossfeedEnabled = false;
+  private tubeWarmthEnabled = false;
   private stationGainDb = 0;
   private crossfadeSeconds = BRIDGE_CROSSFADE_SECONDS;
   private pendingSeekSeconds: number | null = null;
@@ -231,6 +245,61 @@ export class DesktopAudioEngine {
         head.connect(filter);
         head = filter;
       }
+
+      if (
+        typeof ctx.createChannelSplitter === 'function' &&
+        typeof ctx.createChannelMerger === 'function' &&
+        typeof ctx.createDelay === 'function'
+      ) {
+        const splitter = ctx.createChannelSplitter(2);
+        const merger = ctx.createChannelMerger(2);
+        const directLeft = ctx.createGain();
+        const directRight = ctx.createGain();
+        const crossLeft = ctx.createGain();
+        const crossRight = ctx.createGain();
+        const delayLeft = ctx.createDelay(0.05);
+        const delayRight = ctx.createDelay(0.05);
+        const lpfLeft = ctx.createBiquadFilter();
+        lpfLeft.type = 'lowpass';
+        lpfLeft.frequency.value = CROSSFEED_LPF_HZ;
+        const lpfRight = ctx.createBiquadFilter();
+        lpfRight.type = 'lowpass';
+        lpfRight.frequency.value = CROSSFEED_LPF_HZ;
+
+        head.connect(splitter);
+        splitter.connect(directLeft, 0);
+        directLeft.connect(merger, 0, 0);
+        splitter.connect(directRight, 1);
+        directRight.connect(merger, 0, 1);
+
+        splitter.connect(delayLeft, 0);
+        delayLeft.connect(lpfLeft);
+        lpfLeft.connect(crossLeft);
+        crossLeft.connect(merger, 0, 1);
+
+        splitter.connect(delayRight, 1);
+        delayRight.connect(lpfRight);
+        lpfRight.connect(crossRight);
+        crossRight.connect(merger, 0, 0);
+
+        this.crossfeedDirectLeftGain = directLeft;
+        this.crossfeedDirectRightGain = directRight;
+        this.crossfeedLeftGain = crossLeft;
+        this.crossfeedRightGain = crossRight;
+        this.crossfeedLeftDelay = delayLeft;
+        this.crossfeedRightDelay = delayRight;
+        this.applyCrossfeedProfile(true);
+        head = merger;
+      }
+
+      if (typeof ctx.createWaveShaper === 'function') {
+        const shaper = ctx.createWaveShaper();
+        head.connect(shaper);
+        this.tubeWarmthNode = shaper;
+        this.applyTubeWarmthProfile();
+        head = shaper;
+      }
+
       head.connect(this.compressor);
       this.compressor.connect(this.sleepGain);
       this.overlayGain.connect(this.sleepGain);
@@ -663,6 +732,66 @@ export class DesktopAudioEngine {
   setSmartLoudness(enabled: boolean): void {
     this.smartLoudnessEnabled = enabled;
     this.applyCompressorProfile(enabled);
+  }
+
+  private applyCrossfeedProfile(immediate = false): void {
+    const { directGain, feedGain } = computeCrossfeedGains(this.headphoneCrossfeedEnabled);
+    const delaySec = this.headphoneCrossfeedEnabled ? CROSSFEED_DELAY_SEC : 0;
+    const now = this.audioCtx?.currentTime ?? 0;
+
+    const applyGain = (node: GainNode | null, value: number): void => {
+      if (!node) return;
+      if (immediate || !this.audioCtx) {
+        node.gain.value = value;
+      } else {
+        node.gain.setTargetAtTime(value, now, 0.02);
+      }
+    };
+
+    const applyDelay = (node: DelayNode | null, value: number): void => {
+      if (!node) return;
+      if (immediate || !this.audioCtx) {
+        node.delayTime.value = value;
+      } else {
+        node.delayTime.setTargetAtTime(value, now, 0.02);
+      }
+    };
+
+    applyGain(this.crossfeedDirectLeftGain, directGain);
+    applyGain(this.crossfeedDirectRightGain, directGain);
+    applyGain(this.crossfeedLeftGain, feedGain);
+    applyGain(this.crossfeedRightGain, feedGain);
+    applyDelay(this.crossfeedLeftDelay, delaySec);
+    applyDelay(this.crossfeedRightDelay, delaySec);
+  }
+
+  private applyTubeWarmthProfile(): void {
+    if (!this.tubeWarmthNode) return;
+    if (this.tubeWarmthEnabled) {
+      this.tubeWarmthNode.curve = buildTubeWarmthCurve(DEFAULT_TUBE_WARMTH_DRIVE);
+      this.tubeWarmthNode.oversample = '2x';
+    } else {
+      this.tubeWarmthNode.curve = null;
+      this.tubeWarmthNode.oversample = 'none';
+    }
+  }
+
+  setHeadphoneCrossfeed(enabled: boolean): void {
+    this.headphoneCrossfeedEnabled = Boolean(enabled);
+    this.applyCrossfeedProfile();
+  }
+
+  isHeadphoneCrossfeedEnabled(): boolean {
+    return this.headphoneCrossfeedEnabled;
+  }
+
+  setTubeWarmth(enabled: boolean): void {
+    this.tubeWarmthEnabled = Boolean(enabled);
+    this.applyTubeWarmthProfile();
+  }
+
+  isTubeWarmthEnabled(): boolean {
+    return this.tubeWarmthEnabled;
   }
 
   setStationGainDb(db: number): void {

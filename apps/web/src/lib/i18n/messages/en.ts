@@ -101,6 +101,10 @@ export const EN_DICTIONARY: SiteDictionary = {
     stationGainNoStation: 'Select a station to trim',
     crossfadeLabel: 'Station Crossfade',
     crossfadeOff: 'Off',
+    headphoneCrossfeedLabel: 'Headphone Crossfeed',
+    headphoneCrossfeedDesc: 'Bauer spatial blend eases headphone listening fatigue',
+    tubeWarmthLabel: 'Tube Warmth',
+    tubeWarmthDesc: 'Gentle analog harmonic saturation (2x oversampled)',
   },
   browser: {
     stationBrowserAria: 'Station Browser',

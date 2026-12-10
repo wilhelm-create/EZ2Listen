@@ -101,6 +101,10 @@ export const PT_DICTIONARY: SiteDictionary = {
     stationGainNoStation: 'Selecione uma estação para ajustar',
     crossfadeLabel: 'Transição suave de estações',
     crossfadeOff: 'Desligado',
+    headphoneCrossfeedLabel: 'Crossfeed para auscultadores',
+    headphoneCrossfeedDesc: 'Mistura espacial Bauer que reduz a fadiga auditiva em auscultadores',
+    tubeWarmthLabel: 'Calor valvulado',
+    tubeWarmthDesc: 'Saturação harmónica analógica suave (sobreamostragem 2x)',
   },
   browser: {
     stationBrowserAria: 'Explorador de estações',

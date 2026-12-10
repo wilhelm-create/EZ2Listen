@@ -102,6 +102,10 @@ export const EL_DICTIONARY: SiteDictionary = {
     stationGainNoStation: 'Επιλέξτε σταθμό για ρύθμιση',
     crossfadeLabel: 'Ομαλή μετάβαση σταθμών',
     crossfadeOff: 'Ανενεργό',
+    headphoneCrossfeedLabel: 'Crossfeed ακουστικών',
+    headphoneCrossfeedDesc: 'Χωρική μίξη Bauer που μειώνει την κόπωση στα ακουστικά',
+    tubeWarmthLabel: 'Λαμπάτη ζεστασιά',
+    tubeWarmthDesc: 'Απαλός αναλογικός αρμονικός κορεσμός (2x υπερδειγματοληψία)',
   },
   browser: {
     stationBrowserAria: 'Περιηγητής σταθμών',

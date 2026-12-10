@@ -101,6 +101,10 @@ export const DE_DICTIONARY: SiteDictionary = {
     stationGainNoStation: 'Sender zum Abgleichen auswählen',
     crossfadeLabel: 'Sanftes Sender-Crossfade',
     crossfadeOff: 'Aus',
+    headphoneCrossfeedLabel: 'Kopfhörer-Crossfeed',
+    headphoneCrossfeedDesc: 'Räumliche Bauer-Mischung verringert Hörermüdung über Kopfhörer',
+    tubeWarmthLabel: 'Röhrenwärme',
+    tubeWarmthDesc: 'Sanfte analoge harmonische Sättigung (2x Oversampling)',
   },
   browser: {
     stationBrowserAria: 'Sender-Browser',

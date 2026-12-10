@@ -101,6 +101,10 @@ export const CS_DICTIONARY: SiteDictionary = {
     stationGainNoStation: 'Vyberte stanici pro úpravu',
     crossfadeLabel: 'Plynulý přechod stanic',
     crossfadeOff: 'Vypnuto',
+    headphoneCrossfeedLabel: 'Sluchátkový crossfeed',
+    headphoneCrossfeedDesc: 'Prostorový mix Bauer snižuje únavu při poslechu ze sluchátek',
+    tubeWarmthLabel: 'Lampové teplo',
+    tubeWarmthDesc: 'Jemná analogová harmonická saturace (2× převzorkování)',
   },
   browser: {
     stationBrowserAria: 'Prohlížeč stanic',

@@ -101,6 +101,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   preferredRpQuality: 'FLAC',
   crossfadeSeconds: 1.2,
   smartLoudnessEnabled: true,
+  headphoneCrossfeedEnabled: false,
+  tubeWarmthEnabled: false,
   activeEqPresetId: 'flat',
   strictAdFreeOnly: true,
   adShieldMode: 'music_bridge',

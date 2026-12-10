@@ -149,6 +149,8 @@ export interface AppSettings {
   preferredRpQuality: 'FLAC' | 'AAC_320' | 'AAC_128' | 'MP3_192';
   crossfadeSeconds: number;
   smartLoudnessEnabled: boolean;
+  headphoneCrossfeedEnabled: boolean;
+  tubeWarmthEnabled: boolean;
   activeEqPresetId: string;
   strictAdFreeOnly: boolean;
   adShieldMode: AdShieldMode;

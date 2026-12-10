@@ -581,6 +581,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
 
         applyThemeAttribute(persisted.settings.theme);
         engine.setSmartLoudness(persisted.settings.smartLoudnessEnabled);
+        engine.setHeadphoneCrossfeed(persisted.settings.headphoneCrossfeedEnabled);
+        engine.setTubeWarmth(persisted.settings.tubeWarmthEnabled);
         engine.setCrossfadeSeconds(persisted.settings.crossfadeSeconds);
         if (activePreset) {
           engine.applyEqPreset(activePreset);
@@ -1033,6 +1035,12 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }
     if (patch.smartLoudnessEnabled !== undefined) {
       engine.setSmartLoudness(merged.smartLoudnessEnabled);
+    }
+    if (patch.headphoneCrossfeedEnabled !== undefined) {
+      engine.setHeadphoneCrossfeed(merged.headphoneCrossfeedEnabled);
+    }
+    if (patch.tubeWarmthEnabled !== undefined) {
+      engine.setTubeWarmth(merged.tubeWarmthEnabled);
     }
     if (patch.crossfadeSeconds !== undefined) {
       engine.setCrossfadeSeconds(merged.crossfadeSeconds);
