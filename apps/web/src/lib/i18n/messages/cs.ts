@@ -1001,6 +1001,7 @@ export const CS_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Odznaky',
       badgeUnlocked: 'Odemčeno',
       badgeLocked: 'Zamčeno',
+      newcomerBadge: { title: 'Audio nováček', hint: 'Začni poslouchat pro první erb' },
       levels: {
         listener: 'Posluchač',
         frequent_flyer: 'Častý cestovatel',

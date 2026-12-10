@@ -1001,6 +1001,7 @@ export const FR_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Badges',
       badgeUnlocked: 'Débloqué',
       badgeLocked: 'Verrouillé',
+      newcomerBadge: { title: 'Novice Audio', hint: 'Écoutez pour gagner votre premier blason' },
       levels: {
         listener: 'Auditeur',
         frequent_flyer: 'Voyageur assidu',

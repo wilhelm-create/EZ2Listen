@@ -39,6 +39,19 @@ export type PassportBadgeId =
   | 'streak_7'
   | 'zero_mb_hero';
 
+export type PassportShowcaseBadgeId = 'newcomer' | PassportBadgeId;
+
+export const PASSPORT_BADGE_RARITY_ORDER: readonly PassportBadgeId[] = [
+  'global_nomad_25',
+  'marathon_10h',
+  'euro_tour_10',
+  'streak_7',
+  'zero_mb_hero',
+  'country_hopper_3',
+  'streak_3',
+  'first_hour',
+] as const;
+
 export interface PassportBadgeDefinition {
   id: PassportBadgeId;
   target: number;
@@ -239,6 +252,18 @@ export function computePassportCompetitionProfile(
     unlockedBadgeIds,
     qualifiedCountriesCount,
   };
+}
+
+export function getActiveShowcaseBadgeId(
+  profile: PassportCompetitionProfile,
+): PassportShowcaseBadgeId {
+  const unlocked = new Set(profile.unlockedBadgeIds);
+  for (const badgeId of PASSPORT_BADGE_RARITY_ORDER) {
+    if (unlocked.has(badgeId)) {
+      return badgeId;
+    }
+  }
+  return 'newcomer';
 }
 
 export function createPassportChallengeSnapshot(

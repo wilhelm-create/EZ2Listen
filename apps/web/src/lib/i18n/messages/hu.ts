@@ -1001,6 +1001,7 @@ export const HU_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Jelvények',
       badgeUnlocked: 'Feloldva',
       badgeLocked: 'Zárolva',
+      newcomerBadge: { title: 'Rádió-újonc', hint: 'Kezdj el hallgatni az első pajzsért' },
       levels: {
         listener: 'Hallgató',
         frequent_flyer: 'Gyakori utazó',

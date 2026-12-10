@@ -1000,6 +1000,7 @@ export const EN_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Achievements',
       badgeUnlocked: 'Unlocked',
       badgeLocked: 'Locked',
+      newcomerBadge: { title: 'Audio Rookie', hint: 'Start listening to earn your first crest' },
       levels: {
         listener: 'Listener',
         frequent_flyer: 'Frequent Flyer',

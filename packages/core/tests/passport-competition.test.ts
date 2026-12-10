@@ -9,6 +9,7 @@ import {
   createPassportChallengeSnapshot,
   decodePassportChallenge,
   encodePassportChallenge,
+  getActiveShowcaseBadgeId,
   getCountryMusicGuide,
   getCuratedStationsForCountry,
   getCuratedZeroAdStations,
@@ -44,6 +45,12 @@ describe('passport-competition core logic', () => {
     expect(profile.unlockedBadgeIds).toContain('streak_3');
     expect(profile.unlockedBadgeIds).toContain('zero_mb_hero');
     expect(profile.unlockedBadgeIds).not.toContain('marathon_10h');
+    expect(getActiveShowcaseBadgeId(profile)).toBe('zero_mb_hero');
+
+    const emptyProfile = computePassportCompetitionProfile(
+      createEmptyPassportStats(new Date('2026-12-10T10:00:00Z')),
+    );
+    expect(getActiveShowcaseBadgeId(emptyProfile)).toBe('newcomer');
   });
 
   it('caps level progression at radio_legend', () => {

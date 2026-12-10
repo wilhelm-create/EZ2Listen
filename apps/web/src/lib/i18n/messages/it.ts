@@ -1001,6 +1001,7 @@ export const IT_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Distintivi',
       badgeUnlocked: 'Sbloccato',
       badgeLocked: 'Bloccato',
+      newcomerBadge: { title: 'Novizio Audio', hint: 'Inizia ad ascoltare per il primo scudo' },
       levels: {
         listener: 'Ascoltatore',
         frequent_flyer: 'Viaggiatore abituale',

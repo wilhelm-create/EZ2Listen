@@ -1003,6 +1003,7 @@ export const EL_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Επιτεύγματα',
       badgeUnlocked: 'Ξεκλειδώθηκε',
       badgeLocked: 'Κλειδωμένο',
+      newcomerBadge: { title: 'Νεοσύλλεκτος', hint: 'Ξεκίνα να ακούς για την πρώτη ασπίδα' },
       levels: {
         listener: 'Ακροατής',
         frequent_flyer: 'Τακτικός ταξιδιώτης',

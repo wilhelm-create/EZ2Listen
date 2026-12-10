@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   computePassportCompetitionProfile,
   computePassportSummary,
+  getActiveShowcaseBadgeId,
   renderListeningPassportCard,
   type ListeningPassportStats,
   type PassportChallengeSnapshot,
@@ -29,6 +30,7 @@ import {
 import { countryCodeToFlag } from '../lib/countries';
 import { useI18n } from '../lib/i18n/context';
 import { SITE_BASE_URL, formatTemplate } from '../lib/i18n/locales';
+import { PassportBadgeShield } from './PassportBadgeShield';
 import {
   PassportDuelPanel,
   PassportLeaderboardPanel,
@@ -86,6 +88,12 @@ export function ListeningPassportModal({
     () => computePassportCompetitionProfile(stats, nowDate ?? new Date()),
     [stats, nowDate],
   );
+  const activeShieldId = useMemo(
+    () => getActiveShowcaseBadgeId(competitionProfile),
+    [competitionProfile],
+  );
+  const activeShieldMeta =
+    activeShieldId === 'newcomer' ? c.newcomerBadge : c.badges[activeShieldId];
   const summary = useMemo(
     () => computePassportSummary(stats, nowDate ?? new Date()),
     [stats, nowDate],
@@ -336,14 +344,13 @@ export function ListeningPassportModal({
               className="apple-glass-card mt-4 rounded-2xl p-3.5 sm:p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-xs font-bold text-white shadow-sm">
-                    {competitionProfile.level.level}
-                  </span>
+                <div className="flex items-center gap-3">
+                  <PassportBadgeShield badgeId={activeShieldId} size="lg" />
                   <div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      {formatTemplate(c.levelLabel, { level: competitionProfile.level.level })} ·{' '}
-                      {c.levels[competitionProfile.level.id]}
+                      {activeShieldMeta.title} ·{' '}
+                      {formatTemplate(c.levelLabel, { level: competitionProfile.level.level })} (
+                      {c.levels[competitionProfile.level.id]})
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
                       {competitionProfile.level.nextLevelXp !== null
@@ -487,36 +494,51 @@ export function ListeningPassportModal({
                 <Award className="h-3.5 w-3.5 text-amber-500" />
                 <h3>{c.badgesHeading}</h3>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {competitionProfile.badges.map((badge) => {
                   const meta = c.badges[badge.id];
+                  const progressPct = Math.min(
+                    100,
+                    Math.max(0, Math.round((badge.progress / Math.max(1, badge.target)) * 100)),
+                  );
                   return (
                     <div
                       key={badge.id}
                       data-testid={`passport-badge-${badge.id}`}
-                      className={`rounded-xl border p-2.5 text-left transition ${
+                      className={`flex flex-col items-center rounded-2xl border p-3 text-center transition ${
                         badge.unlocked
-                          ? 'border-amber-400/40 bg-amber-500/10 dark:bg-amber-400/10'
-                          : 'border-slate-900/8 bg-slate-900/5 opacity-70 dark:border-white/10 dark:bg-white/5'
+                          ? 'border-amber-400/45 bg-gradient-to-b from-amber-500/12 to-transparent shadow-sm dark:bg-amber-400/10'
+                          : 'border-slate-900/8 bg-slate-900/5 opacity-80 dark:border-white/10 dark:bg-white/5'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="truncate text-[11px] font-bold text-slate-900 dark:text-white">
-                          {meta.title}
-                        </span>
-                        <span
-                          className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
-                            badge.unlocked
-                              ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {badge.unlocked ? c.badgeUnlocked : `${badge.progress}/${badge.target}`}
-                        </span>
-                      </div>
-                      <p className="mt-1 truncate text-[10px] text-slate-500 dark:text-slate-400">
+                      <PassportBadgeShield
+                        badgeId={badge.id}
+                        size="md"
+                        locked={!badge.unlocked}
+                      />
+                      <span className="mt-2 line-clamp-1 text-[11px] font-bold text-slate-900 dark:text-white">
+                        {meta.title}
+                      </span>
+                      <p className="mt-0.5 line-clamp-2 text-[10px] leading-tight text-slate-500 dark:text-slate-400">
                         {meta.hint}
                       </p>
+                      <span
+                        className={`mt-2 rounded-full px-2 py-0.5 text-[9px] font-semibold ${
+                          badge.unlocked
+                            ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {badge.unlocked ? c.badgeUnlocked : `${badge.progress}/${badge.target}`}
+                      </span>
+                      {!badge.unlocked && (
+                        <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
+                          <div
+                            className="h-full rounded-full bg-[#3b6df6]/70 dark:bg-sky-400/70"
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
                   );
                 })}

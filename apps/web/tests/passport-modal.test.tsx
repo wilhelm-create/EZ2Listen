@@ -340,9 +340,11 @@ describe('ListeningPassportModal mobile-first UI & interactions', () => {
     expect(useWebPlayerStore.getState().listeningPassport.totalListeningMinutes).toBe(1);
     expect(useWebPlayerStore.getState().listeningPassport.zeroMbMinutes).toBe(1);
 
-    // Click Passport trigger button in WebPlayerShell header
+    // Click Passport trigger button in WebPlayerShell header (starts with newcomer shield)
     const triggerBtn = screen.getByTestId('open-passport-button');
     expect(triggerBtn.className).toContain('min-h-[44px]');
+    expect(screen.getByTestId('passport-shield-newcomer')).toBeTruthy();
+    expect(triggerBtn.textContent).toContain('Audio Rookie');
     fireEvent.click(triggerBtn);
 
     expect(screen.getByRole('dialog', { name: 'Privacy-First Listening Passport' })).toBeTruthy();
@@ -435,11 +437,12 @@ describe('ListeningPassportModal mobile-first UI & interactions', () => {
     expect(screen.getByTestId('passport-incoming-duel')).toBeTruthy();
     expect(screen.getByTestId('duel-verdict').textContent).toContain('You lead this duel!');
 
-    // Switch to Overview tab and verify Level & Badges
+    // Switch to Overview tab and verify Level & Badges with heraldic shields
     fireEvent.click(screen.getByTestId('passport-tab-overview'));
     expect(screen.getByTestId('passport-level-banner')).toBeTruthy();
     expect(screen.getByTestId('passport-badges-grid')).toBeTruthy();
     expect(screen.getByTestId('passport-badge-first_hour').textContent).toContain('Unlocked');
+    expect(screen.getAllByTestId('passport-shield-first_hour').length).toBeGreaterThanOrEqual(1);
 
     // Switch to By Country Explorer tab and click Listen on representative channel
     fireEvent.click(screen.getByTestId('passport-tab-explore'));

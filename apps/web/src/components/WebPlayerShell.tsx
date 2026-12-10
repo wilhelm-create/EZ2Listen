@@ -13,10 +13,12 @@ import {
   BUILTIN_EQ_PRESETS,
   SOUNDSCAPE_CONFIGS,
   TELEPORT_MOODS,
+  computePassportCompetitionProfile,
   decodePassportChallenge,
   formatOfflineDuration,
   formatPomodoroCountdown,
   getActiveCircadianSlot,
+  getActiveShowcaseBadgeId,
   getSoundscapeStations,
   getWeatherCategoryEmoji,
   parseMixRecipeParams,
@@ -93,6 +95,7 @@ import { HostReferralModal } from './HostReferralModal';
 import { MixBuilderModal } from './MixBuilderModal';
 import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
 import { ListeningPassportModal } from './ListeningPassportModal';
+import { PassportBadgeShield } from './PassportBadgeShield';
 import { PomodoroPanel } from './PomodoroPanel';
 import { AlarmModal, AlarmRingingBanner } from './AlarmModal';
 import { BedsideModeOverlay } from './BedsideModeOverlay';
@@ -348,6 +351,19 @@ export function WebPlayerShell({
   const [passportModalOpen, setPassportModalOpen] = useState(false);
   const [incomingChallenge, setIncomingChallenge] = useState<PassportChallengeSnapshot | null>(null);
   const [incomingChallengeVerified, setIncomingChallengeVerified] = useState(false);
+
+  const passportCompetitionProfile = useMemo(
+    () => computePassportCompetitionProfile(listeningPassport),
+    [listeningPassport],
+  );
+  const activeHeaderShieldId = useMemo(
+    () => getActiveShowcaseBadgeId(passportCompetitionProfile),
+    [passportCompetitionProfile],
+  );
+  const activeHeaderShieldTitle =
+    activeHeaderShieldId === 'newcomer'
+      ? dict.passportModal.competition.newcomerBadge.title
+      : dict.passportModal.competition.badges[activeHeaderShieldId].title;
   const [pomodoroPanelOpen, setPomodoroPanelOpen] = useState(
     () => parsePomodoroParam(initialPomodoroParam) !== null,
   );
@@ -1220,12 +1236,15 @@ export function WebPlayerShell({
               type="button"
               onClick={() => setPassportModalOpen(true)}
               aria-label={dict.passportModal.triggerAria}
-              title={dict.passportModal.triggerAria}
+              title={`${dict.passportModal.triggerAria} · ${activeHeaderShieldTitle}`}
               data-testid="open-passport-button"
               className="apple-glass-pill inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800/80 dark:hover:text-white"
             >
-              <Compass className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
-              <span className="hidden sm:inline">{dict.passportModal.triggerLabel}</span>
+              <PassportBadgeShield badgeId={activeHeaderShieldId} size="sm" />
+              <span className="hidden sm:inline">{activeHeaderShieldTitle}</span>
+              <span className="hidden rounded-full bg-[#3b6df6]/12 px-1.5 py-0.5 text-[10px] font-bold text-[#2563eb] dark:bg-sky-400/15 dark:text-sky-300 md:inline">
+                Lv.{passportCompetitionProfile.level.level}
+              </span>
             </button>
 
             <button

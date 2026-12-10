@@ -1001,6 +1001,7 @@ export const BG_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Постижения',
       badgeUnlocked: 'Отключено',
       badgeLocked: 'Заключено',
+      newcomerBadge: { title: 'Аудио новак', hint: 'Започнете да слушате за първия щит' },
       levels: {
         listener: 'Слушател',
         frequent_flyer: 'Чест пътешественик',

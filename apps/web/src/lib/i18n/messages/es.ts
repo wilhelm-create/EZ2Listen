@@ -1010,6 +1010,7 @@ export const ES_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Insignias',
       badgeUnlocked: 'Desbloqueada',
       badgeLocked: 'Bloqueada',
+      newcomerBadge: { title: 'Novato Audio', hint: 'Empieza a escuchar para tu primer escudo' },
       levels: {
         listener: 'Oyente',
         frequent_flyer: 'Viajero frecuente',

@@ -541,6 +541,7 @@ export interface SiteDictionary {
       badgesHeading: string;
       badgeUnlocked: string;
       badgeLocked: string;
+      newcomerBadge: { title: string; hint: string };
       levels: Record<
         | 'listener'
         | 'frequent_flyer'

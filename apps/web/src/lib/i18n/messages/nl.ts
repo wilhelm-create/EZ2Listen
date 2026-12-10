@@ -1001,6 +1001,7 @@ export const NL_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Prestaties',
       badgeUnlocked: 'Ontgrendeld',
       badgeLocked: 'Vergrendeld',
+      newcomerBadge: { title: 'Audio-starter', hint: 'Begin met luisteren voor je eerste schild' },
       levels: {
         listener: 'Luisteraar',
         frequent_flyer: 'Veelvlieger',

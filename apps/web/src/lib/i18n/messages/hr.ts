@@ -1004,6 +1004,7 @@ export const HR_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Značke',
       badgeUnlocked: 'Otključano',
       badgeLocked: 'Zaključano',
+      newcomerBadge: { title: 'Audio početnik', hint: 'Počni slušati za svoj prvi štit' },
       levels: {
         listener: 'Slušatelj',
         frequent_flyer: 'Česti putnik',

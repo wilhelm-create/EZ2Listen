@@ -1009,6 +1009,7 @@ export const PL_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Odznaki',
       badgeUnlocked: 'Odblokowana',
       badgeLocked: 'Zablokowana',
+      newcomerBadge: { title: 'Początkujący', hint: 'Zacznij słuchać, aby zdobyć pierwszą tarczę' },
       levels: {
         listener: 'Słuchacz',
         frequent_flyer: 'Częsty podróżnik',

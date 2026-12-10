@@ -1011,6 +1011,7 @@ export const RO_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Insigne',
       badgeUnlocked: 'Deblocată',
       badgeLocked: 'Blocată',
+      newcomerBadge: { title: 'Boboc Radio', hint: 'Începe să asculți pentru primul scut' },
       levels: {
         listener: 'Ascultător',
         frequent_flyer: 'Călător frecvent',

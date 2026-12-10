@@ -1002,6 +1002,7 @@ export const PT_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Conquistas',
       badgeUnlocked: 'Desbloqueada',
       badgeLocked: 'Bloqueada',
+      newcomerBadge: { title: 'Iniciante Audio', hint: 'Comece a ouvir para o primeiro brasão' },
       levels: {
         listener: 'Ouvinte',
         frequent_flyer: 'Viajante frequente',

@@ -1000,6 +1000,7 @@ export const RU_DICTIONARY: SiteDictionary = {
       badgesHeading: 'Достижения',
       badgeUnlocked: 'Открыто',
       badgeLocked: 'Закрыто',
+      newcomerBadge: { title: 'Новичок радио', hint: 'Начните слушать, чтобы получить первый щит' },
       levels: {
         listener: 'Слушатель',
         frequent_flyer: 'Частый гость',
