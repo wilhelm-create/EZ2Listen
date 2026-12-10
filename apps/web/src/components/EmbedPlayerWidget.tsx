@@ -231,6 +231,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Відскануйте: безкоштовне аудіо для сну та подорожей',
     localBadgePrefix: 'Місцеве',
   },
+  sv: {
+    proBadge: '100 % royaltyfritt · Utan STIM/SAMI',
+    proPopoverTitle: 'Varför procedurella ljudlandskap inte kräver musiklicens',
+    proPopoverBody:
+      'Alla 8 ljudlandskap syntetiseras matematiskt i realtid direkt i din webbläsare via Web Audio API. Inga upphovsrättsskyddade inspelningar, inga sändningar från tredje part och ingen repertoar från STIM eller SAMI.',
+    proPopoverClose: 'Stäng licensinformation',
+    receptionLabel: 'Receptions- & lobbykiosk',
+    qrToggleLabel: 'Gäst-QR',
+    qrCaption: 'Skanna för gratis sömn- och reseljud',
+    localBadgePrefix: 'Lokalt',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;
