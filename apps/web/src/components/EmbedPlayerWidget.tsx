@@ -165,6 +165,17 @@ const KIOSK_COPY: Record<Locale, KioskCopy> = {
     qrCaption: 'Skenirajte za besplatan zvuk za spavanje i putovanja',
     localBadgePrefix: 'Lokalno',
   },
+  nl: {
+    proBadge: '100% Rechtenvrij · Zonder Buma/Sena',
+    proPopoverTitle: 'Waarom procedurele soundscapes geen muzieklicentie vereisen',
+    proPopoverBody:
+      'Alle 8 soundscapes worden wiskundig in realtime in je browser gesynthetiseerd via de Web Audio API. Nul auteursrechtelijk beschermde opnames, nul uitzendingen van derden en nul repertoire van Buma/Stemra of Sena.',
+    proPopoverClose: 'Licentie-info sluiten',
+    receptionLabel: 'Receptie- & Lobbykiosk',
+    qrToggleLabel: 'QR voor gasten',
+    qrCaption: 'Scan voor gratis slaap- en reisaudio',
+    localBadgePrefix: 'Lokaal',
+  },
 };
 
 export const EMBED_MIN_HEIGHT = 64;

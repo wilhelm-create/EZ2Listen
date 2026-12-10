@@ -39,7 +39,7 @@ export const ALL_TARGET_LOCALES = [
 
 export type TargetLocale = (typeof ALL_TARGET_LOCALES)[number];
 
-export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr'] as const;
+export const LOCALES = ['en', 'ro', 'es', 'de', 'fr', 'it', 'pt', 'pl', 'el', 'cs', 'hr', 'nl'] as const;
 
 export type Locale = (typeof LOCALES)[number];
 
@@ -136,6 +136,13 @@ export const LOCALE_META: Record<Locale, LocaleMeta> = {
     shortLabel: 'HR',
     intlTag: 'hr-HR',
     ogLocale: 'hr_HR',
+  },
+  nl: {
+    code: 'nl',
+    nativeName: 'Nederlands',
+    shortLabel: 'NL',
+    intlTag: 'nl-NL',
+    ogLocale: 'nl_NL',
   },
 };
 
