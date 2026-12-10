@@ -66,6 +66,7 @@ ${OFFICIAL_SOCIAL_SECTION}
 - OBS Stream Radio Overlay: https://ez2listen.com/obs-stream-radio
 - Airplane Mode Sleep Sounds: https://ez2listen.com/airplane-mode-sleep-sounds
 - Pomodoro Focus Radio Timer: https://ez2listen.com/pomodoro-focus-radio
+- Focus Pomodoro Audio Timer: https://ez2listen.com/focus-pomodoro-radio
 - Country Radio Guides: https://ez2listen.com/radio/ro (and /radio/<country-code>)
 - Genre Guides: https://ez2listen.com/genre/chill-lofi (and /genre/<slug>)
 - Soundscape Guides: https://ez2listen.com/soundscapes/brown-noise (and /soundscapes/<slug>)

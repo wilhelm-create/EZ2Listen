@@ -98,6 +98,54 @@ export const POMODORO_DEFAULT_FOCUS_OVERLAY: readonly SoundscapeMixLayer[] = [
   { id: 'soft-rain', gain: 35 },
 ] as const;
 
+export interface PomodoroFocusSoundscapeProfile {
+  id: string;
+  label: string;
+  layers: readonly SoundscapeMixLayer[];
+}
+
+export const POMODORO_FOCUS_SOUNDSCAPE_PROFILES: readonly PomodoroFocusSoundscapeProfile[] = [
+  {
+    id: '40hz-rain',
+    label: '40Hz Binaural + Soft Rain',
+    layers: POMODORO_DEFAULT_FOCUS_OVERLAY,
+  },
+  {
+    id: '40hz-pink',
+    label: '40Hz + Pink Noise',
+    layers: [
+      { id: 'binaural-40hz', gain: 65 },
+      { id: 'pink-noise', gain: 35 },
+    ],
+  },
+  {
+    id: 'brown-rain',
+    label: 'Brown Noise + Rain',
+    layers: [
+      { id: 'brown-noise', gain: 70 },
+      { id: 'soft-rain', gain: 40 },
+    ],
+  },
+  {
+    id: 'lofi-rhodes',
+    label: 'Lo-Fi Rhodes Study',
+    layers: [{ id: 'gen-lofi-rhodes', gain: 70 }],
+  },
+  {
+    id: 'singing-bowls',
+    label: 'Tibetan Singing Bowls',
+    layers: [{ id: 'gen-singing-bowls', gain: 65 }],
+  },
+  {
+    id: 'creek-vinyl',
+    label: 'Alpine Creek + Vinyl',
+    layers: [
+      { id: 'mountain-creek', gain: 65 },
+      { id: 'vinyl-crackle', gain: 40 },
+    ],
+  },
+] as const;
+
 export const POMODORO_RADIO_DUCK_FACTOR = 0.82;
 export const POMODORO_BREAK_OVERLAY_FACTOR = 0.3;
 export const MAX_TELEPORT_HISTORY_IDS = 12;
@@ -325,6 +373,7 @@ export interface WebPlayerState {
   pomodoro: PomodoroState;
   pomodoroAutoFocusAmbience: boolean;
   pomodoroChimeEnabled: boolean;
+  pomodoroFocusLayers: SoundscapeMixLayer[];
   pomodoroPreFocusVolume: number | null;
   pomodoroPreFocusOverlayVolume: number | null;
   pomodoroManagedOverlay: boolean;
@@ -422,6 +471,7 @@ export interface WebPlayerState {
   tickPomodoro: (elapsedSeconds?: number) => void;
   setPomodoroAutoFocusAmbience: (enabled: boolean) => void;
   setPomodoroChimeEnabled: (enabled: boolean) => void;
+  setPomodoroFocusLayers: (layers: readonly SoundscapeMixLayer[]) => void;
   updateWakeAlarm: (patch: Partial<WakeAlarmConfig>) => void;
   checkWakeAlarmTick: (nowMs?: number) => Promise<void>;
   triggerWakeAlarmNow: () => Promise<void>;
@@ -949,6 +999,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         pomodoro: createInitialPomodoroState('classic-25-5'),
         pomodoroAutoFocusAmbience: true,
         pomodoroChimeEnabled: true,
+        pomodoroFocusLayers: [...POMODORO_DEFAULT_FOCUS_OVERLAY],
         pomodoroPreFocusVolume: null,
         pomodoroPreFocusOverlayVolume: null,
         pomodoroManagedOverlay: false,
@@ -2189,8 +2240,12 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             const duckedRadioVolume =
               Math.round(clamp(baseVolume * POMODORO_RADIO_DUCK_FACTOR, 0.05, 1) * 100) / 100;
             const shouldManageOverlay = state.overlayLayers.length === 0;
+            const chosenFocusLayers =
+              state.pomodoroFocusLayers.length > 0
+                ? state.pomodoroFocusLayers
+                : POMODORO_DEFAULT_FOCUS_OVERLAY;
             const targetLayers = shouldManageOverlay
-              ? [...POMODORO_DEFAULT_FOCUS_OVERLAY]
+              ? [...chosenFocusLayers]
               : state.overlayLayers;
 
             set({
@@ -2311,8 +2366,12 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           const duckedRadioVolume =
             Math.round(clamp(baseVolume * POMODORO_RADIO_DUCK_FACTOR, 0.05, 1) * 100) / 100;
           const shouldManageOverlay = state.overlayLayers.length === 0;
+          const chosenFocusLayers =
+            state.pomodoroFocusLayers.length > 0
+              ? state.pomodoroFocusLayers
+              : POMODORO_DEFAULT_FOCUS_OVERLAY;
           const targetLayers = shouldManageOverlay
-            ? [...POMODORO_DEFAULT_FOCUS_OVERLAY]
+            ? [...chosenFocusLayers]
             : state.overlayLayers;
 
           set({
@@ -2410,8 +2469,12 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             const duckedRadioVolume =
               Math.round(clamp(baseVolume * POMODORO_RADIO_DUCK_FACTOR, 0.05, 1) * 100) / 100;
             const shouldManageOverlay = state.overlayLayers.length === 0;
+            const chosenFocusLayers =
+              state.pomodoroFocusLayers.length > 0
+                ? state.pomodoroFocusLayers
+                : POMODORO_DEFAULT_FOCUS_OVERLAY;
             const targetLayers = shouldManageOverlay
-              ? [...POMODORO_DEFAULT_FOCUS_OVERLAY]
+              ? [...chosenFocusLayers]
               : state.overlayLayers;
 
             set({
@@ -2430,6 +2493,33 @@ export const useWebPlayerStore = create<WebPlayerState>()(
 
         setPomodoroChimeEnabled: (enabled: boolean): void => {
           set({ pomodoroChimeEnabled: enabled });
+        },
+
+        setPomodoroFocusLayers: (layers: readonly SoundscapeMixLayer[]): void => {
+          const parsed = parseSoundscapeMix(serializeSoundscapeMix(layers));
+          const nextLayers =
+            parsed.length > 0 ? parsed : [...POMODORO_DEFAULT_FOCUS_OVERLAY];
+          const state = get();
+          const shouldApplyLive =
+            state.pomodoro.isActive &&
+            state.pomodoro.phase === 'focus' &&
+            state.pomodoroAutoFocusAmbience &&
+            !state.lobbySafeLocked &&
+            state.activeStation?.providerId !== 'soundscape' &&
+            (state.pomodoroManagedOverlay || state.overlayLayers.length === 0);
+
+          if (shouldApplyLive) {
+            const engine = getWebAudioEngine();
+            set({
+              pomodoroFocusLayers: nextLayers,
+              overlayLayers: nextLayers,
+              pomodoroManagedOverlay: true,
+            });
+            void engine.startOverlay?.(nextLayers);
+            return;
+          }
+
+          set({ pomodoroFocusLayers: nextLayers });
         },
 
         updateWakeAlarm: (patch: Partial<WakeAlarmConfig>): void => {
@@ -3265,6 +3355,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         passportCompetition: state.passportCompetition,
         pomodoroAutoFocusAmbience: state.pomodoroAutoFocusAmbience,
         pomodoroChimeEnabled: state.pomodoroChimeEnabled,
+        pomodoroFocusLayers: state.pomodoroFocusLayers,
         wakeAlarm: state.wakeAlarm,
         circadianEnabled: state.circadianEnabled,
         circadianSlots: state.circadianSlots,

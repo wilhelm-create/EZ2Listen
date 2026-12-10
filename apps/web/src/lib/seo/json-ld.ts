@@ -365,3 +365,125 @@ export function buildPomodoroFocusJsonLd(): Record<string, unknown> {
     ],
   };
 }
+
+export const FOCUS_POMODORO_CANONICAL_URL = `${SITE_BASE_URL}/focus-pomodoro-radio`;
+
+export const FOCUS_POMODORO_HOW_TO_STEPS: readonly {
+  name: string;
+  text: string;
+  url: string;
+}[] = [
+  {
+    name: 'Pick Your Focus Interval & Soundscape Profile',
+    text: 'Select Classic 25/5, Deep Work 50/10, Sprint 15/3, or Custom intervals, and choose a focus soundscape such as 40Hz Binaural + Soft Rain, Brown Noise + Rain, or Lo-Fi Rhodes Study.',
+    url: `${FOCUS_POMODORO_CANONICAL_URL}#presets`,
+  },
+  {
+    name: 'Automatic Radio Ducking During Focus',
+    text: 'When you start a focus block, EZ2Listen smoothly ducks live zero-ad radio to 82% and layers your chosen 0-MB procedural focus bed underneath without CORS issues.',
+    url: `${SITE_BASE_URL}/?pomodoro=25-5&overlay=binaural-40hz:60,soft-rain:35`,
+  },
+  {
+    name: 'Gentle Singing Bowl Chime & Break Restoration',
+    text: 'At phase completion, an offline 2.5-second Web Audio Tibetan singing bowl bell chimes, your radio stream smoothly restores to 100%, and the focus overlay eases down.',
+    url: `${FOCUS_POMODORO_CANONICAL_URL}#science`,
+  },
+  {
+    name: 'Sustained 4-Cycle Deep Work Rhythm',
+    text: 'Complete four focus cycles to unlock an extended restorative long break, or switch soundscape profiles mid-session with instant click-free gain ramps.',
+    url: `${FOCUS_POMODORO_CANONICAL_URL}#faq`,
+  },
+];
+
+export const FOCUS_POMODORO_FAQ_ITEMS: readonly AeoFaqItem[] = [
+  {
+    question: 'What is Integrated Focus Pomodoro with Audio Transitions?',
+    answer:
+      'Integrated Focus Pomodoro with Audio Transitions pairs a 25/5, 50/10, 15/3, or custom study timer with automated Web Audio transitions. During focus blocks, live zero-ad radio ducks smoothly while 40Hz binaural beats or rain layers fade in; during breaks, a Tibetan singing bowl chimes and radio clarity restores.',
+  },
+  {
+    question: 'Can I choose my own focus soundscape profile for Pomodoro sessions?',
+    answer:
+      'Yes. Inside the Focus Pomodoro Audio modal you can pick from 40Hz Binaural + Soft Rain, 40Hz + Pink Noise, Brown Noise + Rain, Lo-Fi Rhodes Study, Tibetan Singing Bowls, or Alpine Creek + Vinyl—all synthesized 100% offline in your browser.',
+  },
+  {
+    question: 'How does smooth radio ducking and break restoration avoid harsh jumps?',
+    answer:
+      'EZ2Listen uses Web Audio API exponential target ramps (setTargetAtTime) on the master, stream, and overlay gain nodes so volume transitions between focus and break phases glide smoothly without clicks or startling buzzer alarms.',
+  },
+  {
+    question: 'Can I launch Focus Pomodoro presets directly via URL deep-links?',
+    answer:
+      'Yes. Use ?pomodoro=25-5&overlay=binaural-40hz:60,soft-rain:35 or ?pomodoro=50-10&overlay=binaural-40hz:65,pink-noise:35 on ez2listen.com to open the pre-configured Pomodoro timer and focus soundscape in one tap.',
+  },
+];
+
+export function buildFocusPomodoroJsonLd(): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebApplication',
+        '@id': `${FOCUS_POMODORO_CANONICAL_URL}#webapp`,
+        name: 'EZ2Listen Focus Pomodoro Audio Timer',
+        url: FOCUS_POMODORO_CANONICAL_URL,
+        applicationCategory: 'MultimediaApplication',
+        operatingSystem: 'Web, iOS, Android, macOS, Windows 11',
+        isAccessibleForFree: true,
+        inLanguage: 'en',
+        description:
+          'Integrated Focus Pomodoro Audio Timer with selectable 40Hz binaural and procedural study soundscapes, smooth radio ducking, break volume restoration, and offline Tibetan singing bowl chimes.',
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+      },
+      {
+        '@type': 'HowTo',
+        '@id': `${FOCUS_POMODORO_CANONICAL_URL}#howto`,
+        name: 'How to Use Integrated Focus Pomodoro with Audio Transitions',
+        description:
+          'Configure a distraction-free Pomodoro study timer with selectable 40Hz binaural soundscapes, automatic radio ducking, and gentle singing bowl break transitions.',
+        totalTime: 'PT30M',
+        step: FOCUS_POMODORO_HOW_TO_STEPS.map((item, idx) => ({
+          '@type': 'HowToStep',
+          position: idx + 1,
+          name: item.name,
+          text: item.text,
+          url: item.url,
+        })),
+      },
+      {
+        '@type': 'FAQPage',
+        '@id': `${FOCUS_POMODORO_CANONICAL_URL}#faq`,
+        mainEntity: FOCUS_POMODORO_FAQ_ITEMS.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer,
+          },
+        })),
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${FOCUS_POMODORO_CANONICAL_URL}#breadcrumb`,
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: 'EZ2Listen Web Player',
+            item: SITE_BASE_URL,
+          },
+          {
+            '@type': 'ListItem',
+            position: 2,
+            name: 'Focus Pomodoro Audio Timer',
+            item: FOCUS_POMODORO_CANONICAL_URL,
+          },
+        ],
+      },
+    ],
+  };
+}

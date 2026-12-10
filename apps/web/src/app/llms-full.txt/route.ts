@@ -120,7 +120,7 @@ ${SOUNDSCAPES_SECTION}
 - Locked Commercial Lobby-Safe Mode: ${SITE_BASE_URL}/?preset=lobby-safe and ${SITE_BASE_URL}/embed?preset=lobby-safe
 - Pre-Flight PWA Install Trigger: ${SITE_BASE_URL}/?install=1
 - Pomodoro Focus Radio Deep-Link: ${SITE_BASE_URL}/?pomodoro=25-5&overlay=binaural-40hz:60,soft-rain:40 (also supports 50-10, 15-3, and custom focus-break durations)
-- Programmatic Guides: /lobby-music-no-fees, /obs-stream-radio, /airplane-mode-sleep-sounds, /pomodoro-focus-radio, /radio/[country], /genre/[slug], /soundscapes/[slug]
+- Programmatic Guides: /lobby-music-no-fees, /obs-stream-radio, /airplane-mode-sleep-sounds, /pomodoro-focus-radio, /focus-pomodoro-radio, /radio/[country], /genre/[slug], /soundscapes/[slug]
 
 ## Hospitality & Guest Guidebook Embed (/embed)
 - Lightweight iframe player at ${SITE_BASE_URL}/embed (marked noindex for search engines).

@@ -650,10 +650,11 @@ export class WebAudioEngine {
     return clamp(this.volume * this.duckMultiplier * this.sleepFadeMultiplier, 0, 1);
   }
 
-  private applyOutputVolumes(): void {
+  private applyOutputVolumes(rampTimeSec = 0.04): void {
     const base = this.getEffectiveBaseVolume();
     const stationLinear = gainDbToLinearMultiplier(this.stationGainDb);
     const cfMult = this.crossfadeMultiplier;
+    const safeRamp = clamp(rampTimeSec, 0.01, 0.5);
 
     if (this.audioEl) {
       this.audioEl.volume = clamp(base * this.bridgeAudioMultiplier * stationLinear * cfMult, 0, 1);
@@ -669,17 +670,21 @@ export class WebAudioEngine {
       }
     }
     if (this.corsStreamGain && this.audioCtx) {
+      const now = this.audioCtx.currentTime;
+      this.corsStreamGain.gain.cancelScheduledValues(now);
       this.corsStreamGain.gain.setTargetAtTime(
         this.bridgeAudioMultiplier * stationLinear * cfMult,
-        this.audioCtx.currentTime,
-        0.02,
+        now,
+        safeRamp,
       );
     }
     if (this.primarySoundscapeGain && this.audioCtx) {
+      const now = this.audioCtx.currentTime;
+      this.primarySoundscapeGain.gain.cancelScheduledValues(now);
       this.primarySoundscapeGain.gain.setTargetAtTime(
         stationLinear * cfMult,
-        this.audioCtx.currentTime,
-        0.02,
+        now,
+        safeRamp,
       );
     }
     if (this.offlineAudioEl) {
@@ -692,7 +697,9 @@ export class WebAudioEngine {
       }
     }
     if (this.masterGain && this.audioCtx) {
-      this.masterGain.gain.setTargetAtTime(base, this.audioCtx.currentTime, 0.02);
+      const now = this.audioCtx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setTargetAtTime(base, now, safeRamp);
     }
   }
 

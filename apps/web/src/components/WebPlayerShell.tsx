@@ -99,7 +99,7 @@ import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
 import { ListeningPassportModal } from './ListeningPassportModal';
 import { PassportBadgeShield } from './PassportBadgeShield';
 import { WorldLocalRadioSection } from './WorldLocalRadioSection';
-import { PomodoroPanel } from './PomodoroPanel';
+import { PomodoroTimerModal } from './PomodoroTimerModal';
 import { AlarmModal, AlarmRingingBanner } from './AlarmModal';
 import { BedsideModeOverlay } from './BedsideModeOverlay';
 import { CircadianScheduleModal } from './CircadianScheduleModal';
@@ -262,10 +262,22 @@ function ConnectedTravelPacksDrawer(
 }
 
 function ConnectedPomodoroPanel(
-  props: Omit<React.ComponentProps<typeof PomodoroPanel>, 'pomodoro'>,
+  props: Omit<
+    React.ComponentProps<typeof PomodoroTimerModal>,
+    'pomodoro' | 'focusLayers' | 'onSelectFocusLayers'
+  >,
 ): React.ReactElement {
   const pomodoro = useWebPlayerStore((s) => s.pomodoro);
-  return <PomodoroPanel {...props} pomodoro={pomodoro} />;
+  const focusLayers = useWebPlayerStore((s) => s.pomodoroFocusLayers);
+  const setPomodoroFocusLayers = useWebPlayerStore((s) => s.setPomodoroFocusLayers);
+  return (
+    <PomodoroTimerModal
+      {...props}
+      pomodoro={pomodoro}
+      focusLayers={focusLayers}
+      onSelectFocusLayers={setPomodoroFocusLayers}
+    />
+  );
 }
 
 export function WebPlayerShell({
