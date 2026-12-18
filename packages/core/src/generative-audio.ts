@@ -23,8 +23,18 @@ export interface GenerativeLayerHandle {
 }
 
 const SCHEDULER_TICK_MS = 100;
-const SCHEDULER_LOOKAHEAD_SECONDS = 1.5;
+const FOREGROUND_LOOKAHEAD_SECONDS = 2.0;
+const BACKGROUND_LOOKAHEAD_SECONDS = 8.0;
+const OVERDUE_CATCHUP_THRESHOLD_SECONDS = 0.25;
+const MAX_SCHEDULE_STEPS_PER_TICK = 64;
 const DEFAULT_REVERB_DURATION_SECONDS = 2.8;
+
+function getSchedulerLookaheadSeconds(): number {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    return BACKGROUND_LOOKAHEAD_SECONDS;
+  }
+  return FOREGROUND_LOOKAHEAD_SECONDS;
+}
 
 const reverbIrCache = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
 const dustBufferCache = new WeakMap<AudioContext, AudioBuffer>();
@@ -262,6 +272,7 @@ class GenerativeLayerContext {
   private readonly nodes: AudioNode[] = [];
   private readonly continuousSources: StoppableSource[] = [];
   private readonly timers: Array<ReturnType<typeof setInterval>> = [];
+  private readonly visibilityListeners: Array<() => void> = [];
 
   public trackNode<T extends AudioNode>(node: T): T {
     this.nodes.push(node);
@@ -281,6 +292,16 @@ class GenerativeLayerContext {
       }
     }, intervalMs);
     this.timers.push(timer);
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      const onVisibilityChange = (): void => {
+        if (!this.disposed) {
+          callback();
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      this.visibilityListeners.push(onVisibilityChange);
+    }
   }
 
   public dispose(): void {
@@ -291,6 +312,13 @@ class GenerativeLayerContext {
       globalThis.clearInterval(timer);
     }
     this.timers.length = 0;
+
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      for (const listener of this.visibilityListeners) {
+        document.removeEventListener('visibilitychange', listener);
+      }
+    }
+    this.visibilityListeners.length = 0;
 
     for (const source of this.continuousSources) {
       try {
@@ -453,17 +481,46 @@ function startEnoAmbient(
 
   const tick = (): void => {
     const now = getAudioTime(ctx);
-    const horizon = now + SCHEDULER_LOOKAHEAD_SECONDS;
+    const horizon = now + getSchedulerLookaheadSeconds();
     const transpositionIndex = Math.floor((now - startTime) / 210) % transpositions.length;
     const transposition = transpositions[transpositionIndex] ?? 1.0;
 
+    let hadOverdue = false;
+    let scheduledAny = false;
+
     for (const voice of loopVoices) {
-      while (voice.nextTime <= horizon) {
+      if (voice.nextTime < now - OVERDUE_CATCHUP_THRESHOLD_SECONDS) {
+        hadOverdue = true;
+        const missed = Math.floor((now - voice.nextTime) / voice.period) + 1;
+        voice.nextTime += missed * voice.period;
+      }
+
+      let steps = 0;
+      while (voice.nextTime <= horizon && steps < MAX_SCHEDULE_STEPS_PER_TICK) {
         const baseFreq = pitchPool[voice.noteIdx % pitchPool.length] ?? 261.63;
         const driftPan = Math.max(-0.7, Math.min(0.7, voice.pan + (Math.random() * 0.3 - 0.15)));
         schedulePadVoice(voice.nextTime, baseFreq * transposition, driftPan);
         voice.noteIdx = (voice.noteIdx + 2 + Math.floor(Math.random() * 3)) % pitchPool.length;
         voice.nextTime += voice.period;
+        steps += 1;
+        scheduledAny = true;
+      }
+    }
+
+    if (hadOverdue && !scheduledAny) {
+      let earliest = loopVoices[0];
+      for (const voice of loopVoices) {
+        if (!earliest || voice.nextTime < earliest.nextTime) {
+          earliest = voice;
+        }
+      }
+      if (earliest) {
+        earliest.nextTime = now + 0.08;
+        const baseFreq = pitchPool[earliest.noteIdx % pitchPool.length] ?? 261.63;
+        const driftPan = Math.max(-0.7, Math.min(0.7, earliest.pan + (Math.random() * 0.3 - 0.15)));
+        schedulePadVoice(earliest.nextTime, baseFreq * transposition, driftPan);
+        earliest.noteIdx = (earliest.noteIdx + 2 + Math.floor(Math.random() * 3)) % pitchPool.length;
+        earliest.nextTime += earliest.period;
       }
     }
   };
@@ -645,9 +702,15 @@ function startLofiRhodes(
 
   const tick = (): void => {
     const now = getAudioTime(ctx);
-    const horizon = now + SCHEDULER_LOOKAHEAD_SECONDS;
+    const horizon = now + getSchedulerLookaheadSeconds();
 
-    while (nextStepTime <= horizon) {
+    if (nextStepTime < now - OVERDUE_CATCHUP_THRESHOLD_SECONDS) {
+      nextStepTime = now + 0.04;
+      stepIndex = Math.ceil(stepIndex / 4) * 4;
+    }
+
+    let steps = 0;
+    while (nextStepTime <= horizon && steps < MAX_SCHEDULE_STEPS_PER_TICK) {
       const stepInBar = stepIndex % 16;
 
       if (stepInBar === 0) {
@@ -674,6 +737,7 @@ function startLofiRhodes(
 
       stepIndex += 1;
       nextStepTime += stepSeconds;
+      steps += 1;
     }
   };
 
@@ -799,10 +863,15 @@ function startDeepSpace(
 
   const tick = (): void => {
     const now = getAudioTime(ctx);
-    const horizon = now + SCHEDULER_LOOKAHEAD_SECONDS;
-    while (nextShimmerTime <= horizon) {
+    const horizon = now + getSchedulerLookaheadSeconds();
+    if (nextShimmerTime < now - OVERDUE_CATCHUP_THRESHOLD_SECONDS) {
+      nextShimmerTime = now + 0.08;
+    }
+    let steps = 0;
+    while (nextShimmerTime <= horizon && steps < MAX_SCHEDULE_STEPS_PER_TICK) {
       scheduleShimmer(nextShimmerTime);
       nextShimmerTime += 8 + Math.random() * 7;
+      steps += 1;
     }
   };
 
@@ -887,10 +956,15 @@ function startSingingBowls(
 
   const tick = (): void => {
     const now = getAudioTime(ctx);
-    const horizon = now + SCHEDULER_LOOKAHEAD_SECONDS;
-    while (nextBowlTime <= horizon) {
+    const horizon = now + getSchedulerLookaheadSeconds();
+    if (nextBowlTime < now - OVERDUE_CATCHUP_THRESHOLD_SECONDS) {
+      nextBowlTime = now + 0.06;
+    }
+    let steps = 0;
+    while (nextBowlTime <= horizon && steps < MAX_SCHEDULE_STEPS_PER_TICK) {
       scheduleBowlStrike(nextBowlTime);
       nextBowlTime += 6.5 + Math.random() * 6.5;
+      steps += 1;
     }
   };
 

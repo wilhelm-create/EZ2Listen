@@ -186,6 +186,7 @@ const GENERATIVE_IDS: readonly GenerativeSoundscapeId[] = [
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('21 procedural soundscapes & generative music engine', () => {
@@ -353,5 +354,75 @@ describe('21 procedural soundscapes & generative music engine', () => {
 
     generator.stop();
     expect(mock.stoppedCount()).toBe(mock.startedCount());
+  });
+
+  it('pre-fills extended 8s background lookahead on visibilitychange to hidden and cleans up listener on stop', () => {
+    vi.useFakeTimers();
+    const listeners = new Map<string, Set<() => void>>();
+    const mockDocument = {
+      visibilityState: 'visible' as 'visible' | 'hidden',
+      addEventListener: vi.fn((event: string, fn: () => void) => {
+        let set = listeners.get(event);
+        if (!set) {
+          set = new Set();
+          listeners.set(event, set);
+        }
+        set.add(fn);
+      }),
+      removeEventListener: vi.fn((event: string, fn: () => void) => {
+        listeners.get(event)?.delete(fn);
+      }),
+    };
+    vi.stubGlobal('document', mockDocument);
+
+    const mock = createRichMockAudioContext({ minimal: false });
+    const handle = startGenerativeLayer(mock.ctx, mock.destination, 'gen-lofi-rhodes');
+    const startedInForeground = mock.startedCount();
+    expect(listeners.get('visibilitychange')?.size).toBe(1);
+
+    // Transition to hidden without advancing timers -> immediate 8s lookahead pre-fill
+    mockDocument.visibilityState = 'hidden';
+    for (const fn of listeners.get('visibilitychange') ?? []) {
+      fn();
+    }
+
+    const startedInBackground = mock.startedCount();
+    expect(startedInBackground).toBeGreaterThan(startedInForeground + 20);
+
+    handle.stop();
+    expect(listeners.get('visibilitychange')?.size ?? 0).toBe(0);
+    expect(mock.stoppedCount()).toBe(mock.startedCount());
+
+    // Emitting visibilitychange after stop must schedule nothing
+    mockDocument.visibilityState = 'visible';
+    for (const fn of listeners.get('visibilitychange') ?? []) {
+      fn();
+    }
+    expect(mock.startedCount()).toBe(startedInBackground);
+  });
+
+  it('recovers cleanly from large background timer jumps without overdue burst across all 4 generative engines', () => {
+    vi.useFakeTimers();
+
+    for (const genId of GENERATIVE_IDS) {
+      const mock = createRichMockAudioContext({ minimal: false });
+      const handle = startGenerativeLayer(mock.ctx, mock.destination, genId);
+      const startedBeforeJump = mock.startedCount();
+
+      // Simulate 65 seconds passing while mobile OS throttled JS timers
+      mock.setCurrentTime(65.0);
+      vi.advanceTimersByTime(120);
+
+      const deltaAfterJump = mock.startedCount() - startedBeforeJump;
+      expect(deltaAfterJump).toBeGreaterThan(0);
+      // Bounded lookahead only — must not dump 65s worth of overdue notes (~600+ on lofi-rhodes)
+      expect(deltaAfterJump).toBeLessThan(160);
+
+      handle.stop();
+      expect(mock.stoppedCount()).toBe(mock.startedCount());
+
+      vi.advanceTimersByTime(1000);
+      expect(mock.stoppedCount()).toBe(mock.startedCount());
+    }
   });
 });

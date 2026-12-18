@@ -89,6 +89,71 @@ const ANALYSER_FFT_SIZE = 1024;
 const DEFAULT_BIN_COUNT = ANALYSER_FFT_SIZE / 2;
 const STALL_WATCHDOG_MS = 8_000;
 const RECONNECT_BACKOFF_MS = [500, 1500, 3000, 5000, 8000] as const;
+export const PROCEDURAL_KEEPALIVE_DURATION_SEC = 10;
+export const PROCEDURAL_KEEPALIVE_SAMPLE_RATE = 22050;
+
+/**
+ * Generates an inaudible (-90.3 dBFS, +-1 LSB 1 Hz sine), zero-DC-offset 16-bit
+ * mono PCM WAV loop of at least 5 seconds so mobile OS media frameworks
+ * (Android Chrome MediaSession / Audio Focus, iOS Safari AVAudioSession) keep
+ * Web Audio procedural playback alive when the screen locks or tab backgrounds.
+ */
+export function buildProceduralKeepaliveWavBuffer(
+  durationSec = PROCEDURAL_KEEPALIVE_DURATION_SEC,
+  sampleRate = PROCEDURAL_KEEPALIVE_SAMPLE_RATE,
+): ArrayBuffer {
+  const safeDurationSec =
+    Number.isFinite(durationSec) && durationSec > 0
+      ? durationSec
+      : PROCEDURAL_KEEPALIVE_DURATION_SEC;
+  const safeSampleRate =
+    Number.isFinite(sampleRate) && sampleRate >= 8000
+      ? Math.round(sampleRate)
+      : PROCEDURAL_KEEPALIVE_SAMPLE_RATE;
+
+  const numSamples = Math.max(1, Math.round(safeSampleRate * safeDurationSec));
+  const dataSize = numSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  // RIFF chunk descriptor
+  view.setUint8(0, 0x52); // R
+  view.setUint8(1, 0x49); // I
+  view.setUint8(2, 0x46); // F
+  view.setUint8(3, 0x46); // F
+  view.setUint32(4, 36 + dataSize, true);
+  view.setUint8(8, 0x57); // W
+  view.setUint8(9, 0x41); // A
+  view.setUint8(10, 0x56); // V
+  view.setUint8(11, 0x45); // E
+
+  // fmt sub-chunk
+  view.setUint8(12, 0x66); // f
+  view.setUint8(13, 0x6d); // m
+  view.setUint8(14, 0x74); // t
+  view.setUint8(15, 0x20); // ' '
+  view.setUint32(16, 16, true); // PCM header size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // 1 channel (mono)
+  view.setUint32(24, safeSampleRate, true);
+  view.setUint32(28, safeSampleRate * 2, true); // byteRate
+  view.setUint16(32, 2, true); // blockAlign
+  view.setUint16(34, 16, true); // bitsPerSample
+
+  // data sub-chunk
+  view.setUint8(36, 0x64); // d
+  view.setUint8(37, 0x61); // a
+  view.setUint8(38, 0x74); // t
+  view.setUint8(39, 0x61); // a
+  view.setUint32(40, dataSize, true);
+
+  for (let i = 0; i < numSamples; i += 1) {
+    const sample = Math.round(Math.sin((2 * Math.PI * i) / safeSampleRate));
+    view.setInt16(44 + i * 2, sample, true);
+  }
+
+  return buffer;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -303,6 +368,10 @@ export class WebAudioEngine {
   private mainWasPlayingBeforePreview = false;
   private mediaSessionNavHandlers: MediaSessionNavigationHandlers = {};
   private mediaSessionHandlersWired = false;
+  private proceduralKeepaliveEl: HTMLAudioElement | null = null;
+  private proceduralKeepaliveUrl: string | null = null;
+  private keepaliveIntentionallyPaused = true;
+  private lastMediaSessionMetadata: MediaSessionMetadataInput | null = null;
 
   private listeners: Set<WebAudioEngineListener> = new Set();
 
@@ -340,11 +409,32 @@ export class WebAudioEngine {
     }
   }
 
+  private isAudioContextSuspendedOrInterrupted(ctx: AudioContext): boolean {
+    const ctxState = ctx.state as string;
+    return ctxState === 'suspended' || ctxState === 'interrupted';
+  }
+
+  private ensurePlaybackAudioSession(): void {
+    if (typeof navigator === 'undefined') return;
+    try {
+      const nav = navigator as Navigator & { audioSession?: { type?: string } };
+      if (nav.audioSession) {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore read-only or unsupported navigator.audioSession environments.
+    }
+  }
+
   private resumeAudioContextIfActive(): void {
-    if (!this.audioCtx || this.userPaused || !this.state.isPlaying) return;
-    const ctxState = this.audioCtx.state as string;
+    const hasStandaloneOverlay =
+      this.currentMode === 'idle' &&
+      (this.overlayGenerators.length > 0 || this.activeOverlayLayers.length > 0);
+    if (!this.audioCtx || (!hasStandaloneOverlay && (this.userPaused || !this.state.isPlaying))) {
+      return;
+    }
     if (
-      (ctxState === 'suspended' || ctxState === 'interrupted') &&
+      this.isAudioContextSuspendedOrInterrupted(this.audioCtx) &&
       typeof this.audioCtx.resume === 'function'
     ) {
       void this.audioCtx.resume().catch(() => {});
@@ -359,8 +449,19 @@ export class WebAudioEngine {
 
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       this.visibilityChangeHandler = () => {
+        const proceduralPlaying =
+          (this.currentMode === 'procedural' && !this.userPaused && this.state.isPlaying) ||
+          (this.currentMode === 'idle' &&
+            (this.overlayGenerators.length > 0 || this.activeOverlayLayers.length > 0));
         if (document.visibilityState === 'visible') {
           this.resumeAudioContextIfActive();
+          if (proceduralPlaying && this.proceduralKeepaliveEl?.paused) {
+            this.startProceduralKeepalive();
+          }
+        } else if (document.visibilityState === 'hidden') {
+          if (proceduralPlaying) {
+            this.resumeAudioContextIfActive();
+          }
         }
       };
       document.addEventListener('visibilitychange', this.visibilityChangeHandler);
@@ -577,6 +678,7 @@ export class WebAudioEngine {
   }
 
   public updateMediaSessionMetadata(meta: MediaSessionMetadataInput): void {
+    this.lastMediaSessionMetadata = { ...meta };
     const ms = this.getMediaSession();
     if (!ms) return;
     this.ensureMediaSessionHandlers();
@@ -615,6 +717,205 @@ export class WebAudioEngine {
       ms.playbackState = playbackState;
     } catch {
       // Ignore read-only or unsupported playbackState environments.
+    }
+  }
+
+  private syncLiveMediaSessionPositionState(): void {
+    const ms = this.getMediaSession();
+    if (!ms || typeof ms.setPositionState !== 'function') return;
+    try {
+      ms.setPositionState({
+        duration: Infinity,
+        playbackRate: 1,
+        position: 0,
+      });
+    } catch {
+      try {
+        ms.setPositionState();
+      } catch {
+        // Ignore environments that reject MediaPositionState updates.
+      }
+    }
+  }
+
+  private reapplyMediaSessionForProcedural(): void {
+    const ms = this.getMediaSession();
+    if (!ms) return;
+    this.ensureMediaSessionHandlers();
+    if (this.lastMediaSessionMetadata) {
+      this.updateMediaSessionMetadata(this.lastMediaSessionMetadata);
+    }
+    this.syncMediaSessionPlaybackState('playing');
+    this.syncLiveMediaSessionPositionState();
+  }
+
+  private ensureProceduralKeepaliveUrl(): string | null {
+    if (this.proceduralKeepaliveUrl) return this.proceduralKeepaliveUrl;
+    if (
+      typeof Blob === 'undefined' ||
+      typeof URL === 'undefined' ||
+      typeof URL.createObjectURL !== 'function'
+    ) {
+      return null;
+    }
+    try {
+      const wavBlob = new Blob([buildProceduralKeepaliveWavBuffer()], { type: 'audio/wav' });
+      this.proceduralKeepaliveUrl = URL.createObjectURL(wavBlob);
+      return this.proceduralKeepaliveUrl;
+    } catch {
+      return null;
+    }
+  }
+
+  private ensureProceduralKeepaliveElement(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') {
+      return null;
+    }
+    if (this.proceduralKeepaliveEl) return this.proceduralKeepaliveEl;
+
+    const url = this.ensureProceduralKeepaliveUrl();
+    if (!url) return null;
+
+    const el = new Audio();
+    el.loop = true;
+    el.preload = 'auto';
+    el.volume = 1;
+    el.muted = false;
+    if (typeof el.setAttribute === 'function') {
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+    }
+    el.src = url;
+
+    if (typeof el.addEventListener === 'function') {
+      el.addEventListener('playing', () => {
+        if (this.keepaliveIntentionallyPaused) {
+          try {
+            el.pause();
+          } catch {
+            // Ignore pause errors in mocked environments.
+          }
+          return;
+        }
+        if (
+          (this.currentMode === 'procedural' && !this.userPaused) ||
+          (this.currentMode === 'idle' &&
+            (this.overlayGenerators.length > 0 || this.activeOverlayLayers.length > 0))
+        ) {
+          this.resumeAudioContextIfActive();
+          this.reapplyMediaSessionForProcedural();
+        }
+      });
+
+      el.addEventListener('timeupdate', () => {
+        if (
+          (this.currentMode === 'procedural' && !this.userPaused && this.state.isPlaying) ||
+          (this.currentMode === 'idle' &&
+            (this.overlayGenerators.length > 0 || this.activeOverlayLayers.length > 0))
+        ) {
+          this.resumeAudioContextIfActive();
+        }
+      });
+
+      el.addEventListener('pause', () => {
+        if (
+          !this.keepaliveIntentionallyPaused &&
+          !this.userPaused &&
+          this.currentMode === 'procedural' &&
+          this.state.isPlaying
+        ) {
+          this.pause();
+        }
+      });
+
+      el.addEventListener('play', () => {
+        if (
+          this.keepaliveIntentionallyPaused &&
+          this.userPaused &&
+          this.currentMode === 'procedural' &&
+          this.activeStation
+        ) {
+          void this.resume();
+        }
+      });
+    }
+
+    this.proceduralKeepaliveEl = el;
+    return el;
+  }
+
+  private startProceduralKeepalive(): void {
+    this.ensurePlaybackAudioSession();
+    const el = this.ensureProceduralKeepaliveElement();
+    if (!el) return;
+
+    this.keepaliveIntentionallyPaused = false;
+    el.loop = true;
+    el.muted = false;
+    el.volume = 1;
+
+    try {
+      const playResult = el.play();
+      void Promise.resolve(playResult)
+        .then(() => {
+          if (this.keepaliveIntentionallyPaused) {
+            try {
+              el.pause();
+            } catch {
+              // Ignore pause errors in mocked environments.
+            }
+            return;
+          }
+          if (
+            (this.currentMode === 'procedural' && !this.userPaused) ||
+            (this.currentMode === 'idle' &&
+              (this.overlayGenerators.length > 0 || this.activeOverlayLayers.length > 0))
+          ) {
+            this.reapplyMediaSessionForProcedural();
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore synchronous autoplay rejections in restricted environments.
+    }
+  }
+
+  private pauseProceduralKeepalive(): void {
+    this.keepaliveIntentionallyPaused = true;
+    if (!this.proceduralKeepaliveEl) return;
+    try {
+      this.proceduralKeepaliveEl.pause();
+    } catch {
+      // Ignore pause errors in mocked environments.
+    }
+  }
+
+  private destroyProceduralKeepalive(): void {
+    this.pauseProceduralKeepalive();
+    if (this.proceduralKeepaliveEl) {
+      try {
+        if (typeof this.proceduralKeepaliveEl.removeAttribute === 'function') {
+          this.proceduralKeepaliveEl.removeAttribute('src');
+        } else {
+          this.proceduralKeepaliveEl.src = '';
+        }
+        if (typeof this.proceduralKeepaliveEl.load === 'function') {
+          this.proceduralKeepaliveEl.load();
+        }
+      } catch {
+        // Ignore teardown errors in mocked environments.
+      }
+      this.proceduralKeepaliveEl = null;
+    }
+    if (this.proceduralKeepaliveUrl) {
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(this.proceduralKeepaliveUrl);
+        } catch {
+          // Ignore URL revocation errors.
+        }
+      }
+      this.proceduralKeepaliveUrl = null;
     }
   }
 
@@ -1376,10 +1677,14 @@ export class WebAudioEngine {
 
     this.clearOverlayGenerators();
     this.activeOverlayLayers = normalized;
+    this.ensurePlaybackAudioSession();
+    if (this.currentMode === 'idle') {
+      this.startProceduralKeepalive();
+    }
 
     const ctx = this.ensureDspGraph();
     if (ctx && this.overlayGain) {
-      if (ctx.state === 'suspended') {
+      if (this.isAudioContextSuspendedOrInterrupted(ctx)) {
         try {
           await ctx.resume();
         } catch {
@@ -1412,6 +1717,9 @@ export class WebAudioEngine {
   public stopOverlay(): void {
     this.clearOverlayGenerators();
     this.activeOverlayLayers = [];
+    if (this.currentMode === 'idle') {
+      this.pauseProceduralKeepalive();
+    }
     if (this.overlayGain && this.audioCtx) {
       const now = this.audioCtx.currentTime;
       this.overlayGain.gain.cancelScheduledValues(now);
@@ -1636,10 +1944,11 @@ export class WebAudioEngine {
       this.stopHtml5Stream();
       this.stopPrimarySoundscape();
       this.currentMode = 'procedural';
+      this.startProceduralKeepalive();
 
       const ctx = this.ensureDspGraph();
       if (ctx && this.primarySoundscapeGain) {
-        if (ctx.state === 'suspended') {
+        if (this.isAudioContextSuspendedOrInterrupted(ctx)) {
           try {
             await ctx.resume();
           } catch {
@@ -1672,6 +1981,7 @@ export class WebAudioEngine {
         durationSec: 0,
         errorMessage: undefined,
       });
+      this.syncLiveMediaSessionPositionState();
       return;
     }
 
@@ -1679,6 +1989,8 @@ export class WebAudioEngine {
     // Try dedicated CORS-enabled element (`crossOrigin = "anonymous"`) + Web Audio DSP first
     // so live FFT & EQ work on CORS-enabled stations, and transparently fall back to
     // plain `this.audioEl` (no `crossOrigin`) if the origin rejects CORS.
+    this.pauseProceduralKeepalive();
+    this.ensurePlaybackAudioSession();
     this.stopPrimarySoundscape();
     this.stopHtml5Stream();
 
@@ -1873,9 +2185,11 @@ export class WebAudioEngine {
       album: 'Offline Travel & Sleep Soundscapes',
     });
 
+    this.startProceduralKeepalive();
+
     const ctx = this.ensureDspGraph();
     if (ctx && this.primarySoundscapeGain) {
-      if (ctx.state === 'suspended') {
+      if (this.isAudioContextSuspendedOrInterrupted(ctx)) {
         try {
           await ctx.resume();
         } catch {
@@ -1918,6 +2232,7 @@ export class WebAudioEngine {
       durationSec: 0,
       errorMessage: undefined,
     });
+    this.syncLiveMediaSessionPositionState();
   }
 
   public updateSoundscapeMixLayerVolumes(layers: readonly SoundscapeMixLayer[]): void {
@@ -1979,6 +2294,8 @@ export class WebAudioEngine {
     this.cancelSleepFadeOut();
     this.stopPreview();
     this.stopBridgeSoundscapeImmediate();
+    this.pauseProceduralKeepalive();
+    this.ensurePlaybackAudioSession();
     this.stopPrimarySoundscape();
     this.stopHtml5Stream();
     this.stopOfflinePlayback();
@@ -2028,7 +2345,7 @@ export class WebAudioEngine {
     try {
       const ctx = this.ensureDspGraph();
       if (ctx && this.preampGain) {
-        if (ctx.state === 'suspended') {
+        if (this.isAudioContextSuspendedOrInterrupted(ctx)) {
           await ctx.resume().catch(() => {});
         }
         if (!this.offlineMediaSourceNode && typeof ctx.createMediaElementSource === 'function') {
@@ -2091,6 +2408,7 @@ export class WebAudioEngine {
     this.cancelSleepFadeOut();
     this.cancelSunriseFadeIn();
     this.disarmAlarmFallback();
+    this.pauseProceduralKeepalive();
     if (this.currentMode === 'procedural') {
       if (this.audioCtx && this.audioCtx.state === 'running') {
         void this.audioCtx.suspend();
@@ -2145,7 +2463,12 @@ export class WebAudioEngine {
     this.applyOutputVolumes();
 
     if (this.currentMode === 'offline') {
-      if (this.audioCtx && this.audioCtx.state === 'suspended' && this.offlineMediaSourceNode) {
+      this.ensurePlaybackAudioSession();
+      if (
+        this.audioCtx &&
+        this.isAudioContextSuspendedOrInterrupted(this.audioCtx) &&
+        this.offlineMediaSourceNode
+      ) {
         await this.audioCtx.resume().catch(() => {});
       }
       if (this.offlineAudioEl) {
@@ -2178,7 +2501,8 @@ export class WebAudioEngine {
     if (!this.activeStation) return;
 
     if (this.currentMode === 'procedural') {
-      if (this.audioCtx && this.audioCtx.state === 'suspended') {
+      this.startProceduralKeepalive();
+      if (this.audioCtx && this.isAudioContextSuspendedOrInterrupted(this.audioCtx)) {
         await this.audioCtx.resume();
       } else if (!this.primarySoundscape && this.mixGenerators.length === 0) {
         if (this.activeMixLayers.length > 0) {
@@ -2193,14 +2517,15 @@ export class WebAudioEngine {
         isPlaying: true,
         isBuffering: false,
       });
+      this.syncLiveMediaSessionPositionState();
       return;
     }
 
+    this.ensurePlaybackAudioSession();
     if (
       (this.state.adShieldActive || this.overlayGenerators.length > 0 || this.activeHtml5UsesCors) &&
       this.audioCtx &&
-      ((this.audioCtx.state as string) === 'suspended' ||
-        (this.audioCtx.state as string) === 'interrupted')
+      this.isAudioContextSuspendedOrInterrupted(this.audioCtx)
     ) {
       await this.audioCtx.resume().catch(() => {});
     }
@@ -2252,6 +2577,7 @@ export class WebAudioEngine {
     this.cancelStationCrossfade();
     this.stopPreview();
     this.stopBridgeSoundscapeImmediate();
+    this.pauseProceduralKeepalive();
     this.stopPrimarySoundscape();
     this.stopHtml5Stream();
     this.stopOfflinePlayback();
@@ -2699,6 +3025,7 @@ export class WebAudioEngine {
         // Pause while output multiplier is 0 so there is zero audible volume pop,
         // then restore multiplier to 1 for the next user play/resume.
         if (this.currentMode === 'procedural') {
+          this.pauseProceduralKeepalive();
           if (this.audioCtx && this.audioCtx.state === 'running') {
             void this.audioCtx.suspend();
           }
@@ -2710,6 +3037,9 @@ export class WebAudioEngine {
             void this.audioCtx.suspend();
           }
         } else {
+          if (this.currentMode === 'idle') {
+            this.pauseProceduralKeepalive();
+          }
           if (this.activeHtml5UsesCors && this.corsAudioEl) {
             this.corsAudioEl.pause();
           } else if (this.audioEl) {
@@ -2943,6 +3273,8 @@ export class WebAudioEngine {
   public destroy(): void {
     this.stop();
     this.stopOverlay();
+    this.destroyProceduralKeepalive();
+    this.lastMediaSessionMetadata = null;
     this.clearRecoveryTimers();
 
     if (
