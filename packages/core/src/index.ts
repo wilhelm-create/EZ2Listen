@@ -39,7 +39,11 @@ export {
   type ShareableMixUrlOptions,
 } from './mix-recipes';
 export {
+  GENERATIVE_WORKLET_MODULE_SOURCE,
+  GENERATIVE_WORKLET_PROCESSOR_NAME,
   isGenerativeSoundscapeId,
+  isGenerativeWorkletReady,
+  preloadGenerativeWorklet,
   startGenerativeLayer,
   type GenerativeSoundscapeId,
   type GenerativeLayerHandle,

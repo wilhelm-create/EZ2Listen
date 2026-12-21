@@ -1,4 +1,10 @@
+import {
+  GENERATIVE_WORKLET_MODULE_SOURCE,
+  GENERATIVE_WORKLET_PROCESSOR_NAME,
+} from './generative-worklet-source';
 import type { SoundscapeId } from './types';
+
+export { GENERATIVE_WORKLET_MODULE_SOURCE, GENERATIVE_WORKLET_PROCESSOR_NAME };
 
 export type GenerativeSoundscapeId =
   | 'gen-eno-ambient'
@@ -39,6 +45,77 @@ function getSchedulerLookaheadSeconds(): number {
 const reverbIrCache = new WeakMap<AudioContext, Map<string, AudioBuffer>>();
 const dustBufferCache = new WeakMap<AudioContext, AudioBuffer>();
 const burstBufferCache = new WeakMap<AudioContext, AudioBuffer>();
+const workletLoadPromises = new WeakMap<AudioContext, Promise<boolean>>();
+const workletLoadedContexts = new WeakSet<AudioContext>();
+
+const GENERATIVE_WORKLET_BUS_CONFIG: Readonly<
+  Record<GenerativeSoundscapeId, { readonly reverbWet: number; readonly dryLevel: number }>
+> = {
+  'gen-eno-ambient': { reverbWet: 0.58, dryLevel: 0.46 },
+  'gen-lofi-rhodes': { reverbWet: 0.26, dryLevel: 0.72 },
+  'gen-deep-space': { reverbWet: 0.62, dryLevel: 0.52 },
+  'gen-singing-bowls': { reverbWet: 0.55, dryLevel: 0.55 },
+};
+
+export function canUseGenerativeWorklet(ctx: AudioContext): boolean {
+  if (
+    typeof AudioWorkletNode === 'undefined' ||
+    typeof Blob === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return false;
+  }
+  const worklet = (ctx as AudioContext & { audioWorklet?: { addModule?: unknown } }).audioWorklet;
+  return Boolean(worklet && typeof worklet.addModule === 'function');
+}
+
+export function isGenerativeWorkletReady(ctx: AudioContext): boolean {
+  return workletLoadedContexts.has(ctx);
+}
+
+/**
+ * Lazily registers the self-contained ES2020 generative synth AudioWorklet
+ * processor once per AudioContext using a Blob URL (always revoked in finally).
+ */
+export function preloadGenerativeWorklet(ctx: AudioContext): Promise<boolean> {
+  if (workletLoadedContexts.has(ctx)) {
+    return Promise.resolve(true);
+  }
+  const existing = workletLoadPromises.get(ctx);
+  if (existing) {
+    return existing;
+  }
+  if (!canUseGenerativeWorklet(ctx)) {
+    return Promise.resolve(false);
+  }
+
+  const loadPromise = (async (): Promise<boolean> => {
+    let blobUrl: string | null = null;
+    try {
+      const blob = new Blob([GENERATIVE_WORKLET_MODULE_SOURCE], {
+        type: 'application/javascript',
+      });
+      blobUrl = URL.createObjectURL(blob);
+      await ctx.audioWorklet.addModule(blobUrl);
+      workletLoadedContexts.add(ctx);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (blobUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          // Ignore URL revocation errors.
+        }
+      }
+    }
+  })();
+
+  workletLoadPromises.set(ctx, loadPromise);
+  return loadPromise;
+}
 
 export function getAudioTime(ctx: AudioContext): number {
   return typeof ctx.currentTime === 'number' && Number.isFinite(ctx.currentTime)
@@ -273,10 +350,15 @@ class GenerativeLayerContext {
   private readonly continuousSources: StoppableSource[] = [];
   private readonly timers: Array<ReturnType<typeof setInterval>> = [];
   private readonly visibilityListeners: Array<() => void> = [];
+  private readonly cleanups: Array<() => void> = [];
 
   public trackNode<T extends AudioNode>(node: T): T {
     this.nodes.push(node);
     return node;
+  }
+
+  public trackCleanup(fn: () => void): void {
+    this.cleanups.push(fn);
   }
 
   public trackContinuousSource<T extends AudioNode & StoppableSource>(source: T): T {
@@ -319,6 +401,15 @@ class GenerativeLayerContext {
       }
     }
     this.visibilityListeners.length = 0;
+
+    for (const cleanup of this.cleanups) {
+      try {
+        cleanup();
+      } catch {
+        // Ignore cleanup errors during teardown.
+      }
+    }
+    this.cleanups.length = 0;
 
     for (const source of this.continuousSources) {
       try {
@@ -972,18 +1063,12 @@ function startSingingBowls(
   layerCtx.scheduleInterval(tick, SCHEDULER_TICK_MS);
 }
 
-/**
- * Starts one of the 4 zero-MB procedural generative music layers on the given
- * AudioContext and destination node, registering an idempotent cleanup hook.
- */
-export function startGenerativeLayer(
+function startFallbackLayer(
   ctx: AudioContext,
   destination: AudioNode,
   id: GenerativeSoundscapeId,
-  onRegisterCleanup?: (fn: () => void) => void,
-): GenerativeLayerHandle {
-  const layerCtx = new GenerativeLayerContext();
-
+  layerCtx: GenerativeLayerContext,
+): void {
   switch (id) {
     case 'gen-eno-ambient':
       startEnoAmbient(ctx, destination, layerCtx);
@@ -998,11 +1083,95 @@ export function startGenerativeLayer(
       startSingingBowls(ctx, destination, layerCtx);
       break;
   }
+}
+
+function startGenerativeWorkletLayer(
+  ctx: AudioContext,
+  destination: AudioNode,
+  id: GenerativeSoundscapeId,
+  layerCtx: GenerativeLayerContext,
+): boolean {
+  try {
+    const cfg = GENERATIVE_WORKLET_BUS_CONFIG[id];
+    const { dryBus, reverbBus } = buildOutputBus(
+      ctx,
+      destination,
+      layerCtx,
+      cfg.reverbWet,
+      cfg.dryLevel,
+    );
+    const workletNode = new AudioWorkletNode(ctx, GENERATIVE_WORKLET_PROCESSOR_NAME, {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+      processorOptions: { engineId: id },
+    });
+    workletNode.connect(dryBus);
+    workletNode.connect(reverbBus);
+    layerCtx.trackCleanup(() => {
+      try {
+        workletNode.port?.postMessage?.({ type: 'stop' });
+      } catch {
+        // Ignore closed/mocked MessagePort errors.
+      }
+      try {
+        workletNode.disconnect();
+      } catch {
+        // Ignore already-disconnected worklet node errors.
+      }
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Starts one of the 4 zero-MB procedural generative music layers on the given
+ * AudioContext and destination node, registering an idempotent cleanup hook.
+ *
+ * Uses the real-time `AudioWorkletProcessor` (zero main-thread timers) when
+ * ready, hot-swaps into it after preload completes when supported, and falls
+ * back seamlessly to the lookahead Web Audio scheduler otherwise.
+ */
+export function startGenerativeLayer(
+  ctx: AudioContext,
+  destination: AudioNode,
+  id: GenerativeSoundscapeId,
+  onRegisterCleanup?: (fn: () => void) => void,
+): GenerativeLayerHandle {
+  let activeLayerCtx = new GenerativeLayerContext();
+  let stopped = false;
+
+  if (isGenerativeWorkletReady(ctx)) {
+    if (!startGenerativeWorkletLayer(ctx, destination, id, activeLayerCtx)) {
+      activeLayerCtx.dispose();
+      activeLayerCtx = new GenerativeLayerContext();
+      startFallbackLayer(ctx, destination, id, activeLayerCtx);
+    }
+  } else {
+    startFallbackLayer(ctx, destination, id, activeLayerCtx);
+    if (canUseGenerativeWorklet(ctx)) {
+      void preloadGenerativeWorklet(ctx).then((ok) => {
+        if (!ok || stopped) return;
+        const workletLayerCtx = new GenerativeLayerContext();
+        if (startGenerativeWorkletLayer(ctx, destination, id, workletLayerCtx)) {
+          const previousCtx = activeLayerCtx;
+          activeLayerCtx = workletLayerCtx;
+          previousCtx.dispose();
+        } else {
+          workletLayerCtx.dispose();
+        }
+      });
+    }
+  }
 
   const handle: GenerativeLayerHandle = {
     id,
     stop: () => {
-      layerCtx.dispose();
+      if (stopped) return;
+      stopped = true;
+      activeLayerCtx.dispose();
     },
   };
 

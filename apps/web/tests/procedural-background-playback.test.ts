@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Station } from '@ez2listen/core';
+import {
+  GENERATIVE_WORKLET_PROCESSOR_NAME,
+  type Station,
+} from '@ez2listen/core';
 import {
   PROCEDURAL_KEEPALIVE_DURATION_SEC,
   PROCEDURAL_KEEPALIVE_SAMPLE_RATE,
@@ -140,8 +143,10 @@ function createDeferred(): { promise: Promise<void>; resolve: () => void } {
 function createMockAudioContextClass(options?: {
   initialState?: string;
   resumeDeferred?: () => Promise<void>;
+  addModule?: ReturnType<typeof vi.fn>;
 }) {
   const contexts: MockAudioContext[] = [];
+  const constructorArgs: Array<unknown> = [];
   const createMediaElementSourceSpy = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
 
   const makeParam = (initial = 1) => ({
@@ -168,9 +173,14 @@ function createMockAudioContextClass(options?: {
     public currentTime = 0;
     public sampleRate = 44100;
     public destination = makeNode();
+    public audioWorklet?: { addModule: ReturnType<typeof vi.fn> };
     private listeners = new Map<string, Array<() => void>>();
 
-    public constructor() {
+    public constructor(ctxOptions?: unknown) {
+      constructorArgs.push(ctxOptions);
+      if (options?.addModule) {
+        this.audioWorklet = { addModule: options.addModule };
+      }
       contexts.push(this);
     }
 
@@ -258,7 +268,7 @@ function createMockAudioContextClass(options?: {
     public createMediaElementSource = createMediaElementSourceSpy;
   }
 
-  return { MockAudioContext, contexts, createMediaElementSourceSpy };
+  return { MockAudioContext, contexts, constructorArgs, createMediaElementSourceSpy };
 }
 
 describe('buildProceduralKeepaliveWavBuffer', () => {
@@ -526,5 +536,75 @@ describe('WebAudioEngine procedural mobile background keepalive', () => {
     engine.destroy();
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:keepalive-1');
     engine = null;
+  });
+
+  it('creates AudioContext with latencyHint playback, preloads AudioWorklet for generative stations, runs zero setInterval timers, and stops worklet on stop()', async () => {
+    const addModuleSpy = vi.fn().mockResolvedValue(undefined);
+    const ctxSetup = createMockAudioContextClass({
+      initialState: 'suspended',
+      addModule: addModuleSpy,
+    });
+    (window as unknown as { AudioContext: unknown }).AudioContext = ctxSetup.MockAudioContext;
+
+    const workletNodes: Array<{
+      processorName: string;
+      options: { processorOptions?: { engineId?: string } };
+      connect: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+      postMessage: ReturnType<typeof vi.fn>;
+    }> = [];
+    class MockAudioWorkletNode {
+      public port: { postMessage: ReturnType<typeof vi.fn> };
+      public connect = vi.fn();
+      public disconnect = vi.fn();
+      public constructor(
+        _ctx: AudioContext,
+        processorName: string,
+        options: { processorOptions?: { engineId?: string } },
+      ) {
+        const postMessage = vi.fn();
+        this.port = { postMessage };
+        workletNodes.push({
+          processorName,
+          options,
+          connect: this.connect,
+          disconnect: this.disconnect,
+          postMessage,
+        });
+      }
+    }
+    const origAudioWorkletNode = (globalThis as unknown as { AudioWorkletNode?: unknown })
+      .AudioWorkletNode;
+    (globalThis as unknown as { AudioWorkletNode: unknown }).AudioWorkletNode =
+      MockAudioWorkletNode;
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+
+    try {
+      engine = new WebAudioEngine();
+      await engine.playStation(makeGenerativeStation('gen-lofi-rhodes'));
+
+      expect(ctxSetup.constructorArgs[0]).toEqual({ latencyHint: 'playback' });
+      expect(addModuleSpy).toHaveBeenCalledTimes(1);
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+      expect(workletNodes).toHaveLength(1);
+      expect(workletNodes[0]!.processorName).toBe(GENERATIVE_WORKLET_PROCESSOR_NAME);
+      expect(workletNodes[0]!.options.processorOptions?.engineId).toBe('gen-lofi-rhodes');
+      expect(workletNodes[0]!.connect).toHaveBeenCalledTimes(2);
+
+      // Keepalive URL was created and worklet blob URL was revoked cleanly
+      expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:keepalive-2');
+
+      engine.stop();
+      expect(workletNodes[0]!.postMessage).toHaveBeenCalledWith({ type: 'stop' });
+      expect(workletNodes[0]!.disconnect).toHaveBeenCalled();
+
+      engine.destroy();
+      expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:keepalive-1');
+      engine = null;
+    } finally {
+      setIntervalSpy.mockRestore();
+      (globalThis as unknown as { AudioWorkletNode?: unknown }).AudioWorkletNode =
+        origAudioWorkletNode;
+    }
   });
 });

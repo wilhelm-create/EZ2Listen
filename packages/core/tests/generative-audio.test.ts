@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SOUNDSCAPE_CONFIGS } from '../src/constants';
 import {
+  GENERATIVE_WORKLET_MODULE_SOURCE,
+  GENERATIVE_WORKLET_PROCESSOR_NAME,
   createSharedReverbNode,
   createSoftLimiter,
   isGenerativeSoundscapeId,
+  isGenerativeWorkletReady,
+  preloadGenerativeWorklet,
   startGenerativeLayer,
   type GenerativeSoundscapeId,
 } from '../src/generative-audio';
@@ -424,5 +428,233 @@ describe('21 procedural soundscapes & generative music engine', () => {
       vi.advanceTimersByTime(1000);
       expect(mock.stoppedCount()).toBe(mock.startedCount());
     }
+  });
+
+  it('executes GENERATIVE_WORKLET_MODULE_SOURCE across all 4 engines for 60s with zero NaN, bounded peak, continuous RMS > 1e-3, and clean stop', () => {
+    interface WorkletProcessorInstance {
+      port: { onmessage: ((ev: { data: unknown }) => void) | null };
+      process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean;
+    }
+    type WorkletCtor = new (options: {
+      processorOptions?: { engineId?: string };
+    }) => WorkletProcessorInstance;
+
+    const registered = new Map<string, WorkletCtor>();
+    class MockAudioWorkletProcessor {
+      public port: { onmessage: ((ev: { data: unknown }) => void) | null } = { onmessage: null };
+    }
+    const registerProcessor = vi.fn((name: string, ctor: WorkletCtor) => {
+      registered.set(name, ctor);
+    });
+
+    const sampleRate = 44100;
+    const loader = new Function(
+      'AudioWorkletProcessor',
+      'registerProcessor',
+      'sampleRate',
+      'currentFrame',
+      GENERATIVE_WORKLET_MODULE_SOURCE,
+    );
+    loader(MockAudioWorkletProcessor, registerProcessor, sampleRate, 0);
+
+    expect(registerProcessor).toHaveBeenCalledTimes(1);
+    const ProcessorCtor = registered.get(GENERATIVE_WORKLET_PROCESSOR_NAME);
+    expect(ProcessorCtor).toBeDefined();
+
+    const quantum = 128;
+    const totalSeconds = 60;
+    const totalSamples = sampleRate * totalSeconds;
+    const totalQuanta = Math.ceil(totalSamples / quantum);
+    const outL = new Float32Array(quantum);
+    const outR = new Float32Array(quantum);
+
+    for (const genId of GENERATIVE_IDS) {
+      const processor = new ProcessorCtor!({ processorOptions: { engineId: genId } });
+      let maxAbs = 0;
+      let sampleIdx = 0;
+
+      const secSumSq = new Float64Array(totalSeconds);
+      const secCount = new Uint32Array(totalSeconds);
+      let earlySumSqL = 0;
+      let earlySumSqR = 0;
+      let earlyCount = 0;
+      let midSumSqL = 0;
+      let midSumSqR = 0;
+      let midCount = 0;
+      let lateSumSqL = 0;
+      let lateSumSqR = 0;
+      let lateCount = 0;
+
+      let nonFiniteCount = 0;
+      let stoppedEarly = false;
+
+      for (let q = 0; q < totalQuanta; q += 1) {
+        const keepAlive = processor.process([], [[outL, outR]]);
+        if (!keepAlive) {
+          stoppedEarly = true;
+        }
+        for (let i = 0; i < quantum && sampleIdx < totalSamples; i += 1, sampleIdx += 1) {
+          const l = outL[i]!;
+          const r = outR[i]!;
+          if (!Number.isFinite(l) || !Number.isFinite(r)) {
+            nonFiniteCount += 1;
+            continue;
+          }
+          const absL = Math.abs(l);
+          const absR = Math.abs(r);
+          if (absL > maxAbs) maxAbs = absL;
+          if (absR > maxAbs) maxAbs = absR;
+
+          const sec = Math.floor(sampleIdx / sampleRate);
+          secSumSq[sec] = (secSumSq[sec] ?? 0) + (l * l + r * r) * 0.5;
+          secCount[sec] = (secCount[sec] ?? 0) + 1;
+
+          if (sec < 5) {
+            earlySumSqL += l * l;
+            earlySumSqR += r * r;
+            earlyCount += 1;
+          } else if (sec >= 25 && sec < 35) {
+            midSumSqL += l * l;
+            midSumSqR += r * r;
+            midCount += 1;
+          } else if (sec >= 55) {
+            lateSumSqL += l * l;
+            lateSumSqR += r * r;
+            lateCount += 1;
+          }
+        }
+      }
+
+      expect(stoppedEarly).toBe(false);
+      expect(nonFiniteCount).toBe(0);
+      expect(maxAbs).toBeGreaterThan(0.01);
+      expect(maxAbs).toBeLessThanOrEqual(0.98);
+      expect(Math.sqrt(earlySumSqL / earlyCount)).toBeGreaterThan(1e-3);
+      expect(Math.sqrt(earlySumSqR / earlyCount)).toBeGreaterThan(1e-3);
+      expect(Math.sqrt(midSumSqL / midCount)).toBeGreaterThan(1e-3);
+      expect(Math.sqrt(midSumSqR / midCount)).toBeGreaterThan(1e-3);
+      expect(Math.sqrt(lateSumSqL / lateCount)).toBeGreaterThan(1e-3);
+      expect(Math.sqrt(lateSumSqR / lateCount)).toBeGreaterThan(1e-3);
+
+      // Every single 1s window from second 1..59 must stay above 1e-3 RMS
+      // (prevents Chromium AudioStreamMonitor silence cutoff)
+      for (let sec = 1; sec < totalSeconds; sec += 1) {
+        const rms = Math.sqrt((secSumSq[sec] ?? 0) / Math.max(1, secCount[sec] ?? 1));
+        expect(rms, `${genId} second ${sec} RMS=${rms}`).toBeGreaterThan(1e-3);
+      }
+
+      // Stop message returns false on next process() call
+      processor.port.onmessage?.({ data: { type: 'stop' } });
+      expect(processor.process([], [[outL, outR]])).toBe(false);
+    }
+  });
+
+  it('caches preloadGenerativeWorklet per AudioContext, runs zero setInterval timers on Tier 1, hot-swaps cleanly, and falls back when addModule rejects', async () => {
+    const createObjectUrlSpy = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockImplementation(() => 'blob:mock-worklet-url');
+    const revokeObjectUrlSpy = vi
+      .spyOn(URL, 'revokeObjectURL')
+      .mockImplementation(() => undefined);
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+
+    const workletNodes: Array<{
+      processorName: string;
+      options: unknown;
+      connect: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+      postMessage: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    class MockAudioWorkletNode {
+      public port: { postMessage: ReturnType<typeof vi.fn> };
+      public connect = vi.fn();
+      public disconnect = vi.fn();
+      public constructor(_ctx: AudioContext, processorName: string, options: unknown) {
+        const postMessage = vi.fn();
+        this.port = { postMessage };
+        workletNodes.push({
+          processorName,
+          options,
+          connect: this.connect,
+          disconnect: this.disconnect,
+          postMessage,
+        });
+      }
+    }
+    vi.stubGlobal('AudioWorkletNode', MockAudioWorkletNode);
+
+    // 1. Preload caches per AudioContext + Tier 1 uses zero setInterval calls
+    const mock1 = createRichMockAudioContext({ minimal: false });
+    const addModule1 = vi.fn().mockResolvedValue(undefined);
+    (mock1.ctx as unknown as { audioWorklet: { addModule: typeof addModule1 } }).audioWorklet = {
+      addModule: addModule1,
+    };
+
+    const [okA, okB] = await Promise.all([
+      preloadGenerativeWorklet(mock1.ctx),
+      preloadGenerativeWorklet(mock1.ctx),
+    ]);
+    expect(okA).toBe(true);
+    expect(okB).toBe(true);
+    expect(isGenerativeWorkletReady(mock1.ctx)).toBe(true);
+    expect(addModule1).toHaveBeenCalledTimes(1);
+    expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:mock-worklet-url');
+
+    const intervalsBeforeTier1 = setIntervalSpy.mock.calls.length;
+    const handle1 = startGenerativeLayer(mock1.ctx, mock1.destination, 'gen-lofi-rhodes');
+    expect(setIntervalSpy.mock.calls.length).toBe(intervalsBeforeTier1);
+    expect(workletNodes).toHaveLength(1);
+    expect(workletNodes[0]!.processorName).toBe(GENERATIVE_WORKLET_PROCESSOR_NAME);
+    expect(workletNodes[0]!.connect).toHaveBeenCalledTimes(2);
+
+    handle1.stop();
+    expect(workletNodes[0]!.postMessage).toHaveBeenCalledWith({ type: 'stop' });
+    expect(workletNodes[0]!.disconnect).toHaveBeenCalled();
+
+    // 2. Hot-swap when startGenerativeLayer runs before preload resolves
+    const mock2 = createRichMockAudioContext({ minimal: false });
+    let resolveAddModule2!: () => void;
+    const addModule2 = vi.fn(
+      () =>
+        new Promise<void>((res) => {
+          resolveAddModule2 = res;
+        }),
+    );
+    (mock2.ctx as unknown as { audioWorklet: { addModule: typeof addModule2 } }).audioWorklet = {
+      addModule: addModule2,
+    };
+
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval');
+    const handle2 = startGenerativeLayer(mock2.ctx, mock2.destination, 'gen-eno-ambient');
+    expect(workletNodes).toHaveLength(1); // Fallback active immediately
+    resolveAddModule2();
+    await vi.waitFor(() => {
+      expect(workletNodes).toHaveLength(2);
+    });
+    expect(clearIntervalSpy).toHaveBeenCalled(); // Fallback timer cleared on swap
+    handle2.stop();
+    expect(workletNodes[1]!.postMessage).toHaveBeenCalledWith({ type: 'stop' });
+
+    // 3. Graceful Tier 2 fallback when addModule rejects
+    const mock3 = createRichMockAudioContext({ minimal: false });
+    const addModule3 = vi.fn().mockRejectedValue(new Error('CSP blocked'));
+    (mock3.ctx as unknown as { audioWorklet: { addModule: typeof addModule3 } }).audioWorklet = {
+      addModule: addModule3,
+    };
+
+    const ok3 = await preloadGenerativeWorklet(mock3.ctx);
+    expect(ok3).toBe(false);
+    expect(isGenerativeWorkletReady(mock3.ctx)).toBe(false);
+    const handle3 = startGenerativeLayer(mock3.ctx, mock3.destination, 'gen-singing-bowls');
+    expect(workletNodes).toHaveLength(2); // Stayed on Tier 2 fallback
+    handle3.stop();
+    expect(mock3.stoppedCount()).toBe(mock3.startedCount());
+
+    createObjectUrlSpy.mockRestore();
+    revokeObjectUrlSpy.mockRestore();
+    setIntervalSpy.mockRestore();
+    clearIntervalSpy.mockRestore();
   });
 });

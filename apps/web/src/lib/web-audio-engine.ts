@@ -18,8 +18,10 @@ import {
   getSoundscapeStations,
   interpolateCrossfadeStep,
   isCrossfeedPreset,
+  isGenerativeSoundscapeId,
   isWarmthMode,
   parseSoundscapeMix,
+  preloadGenerativeWorklet,
   serializeSoundscapeMix,
   type CrossfeedPreset,
   type EqBandGain,
@@ -1448,7 +1450,12 @@ export class WebAudioEngine {
     const AudioCtxCtor = getAudioContextConstructor();
     if (!AudioCtxCtor) return null;
 
-    const ctx = new AudioCtxCtor();
+    let ctx: AudioContext;
+    try {
+      ctx = new AudioCtxCtor({ latencyHint: 'playback' });
+    } catch {
+      ctx = new AudioCtxCtor();
+    }
     const preamp = ctx.createGain();
     preamp.gain.value = dbToLinear(this.preampDb);
 
@@ -1599,6 +1606,7 @@ export class WebAudioEngine {
       ctx.addEventListener('statechange', this.audioCtxStateChangeHandler);
     }
 
+    void preloadGenerativeWorklet(ctx);
     return ctx;
   }
 
@@ -1684,13 +1692,13 @@ export class WebAudioEngine {
 
     const ctx = this.ensureDspGraph();
     if (ctx && this.overlayGain) {
-      if (this.isAudioContextSuspendedOrInterrupted(ctx)) {
-        try {
-          await ctx.resume();
-        } catch {
-          // Browser autoplay policy may suspend until gesture.
-        }
-      }
+      const resumePromise = this.isAudioContextSuspendedOrInterrupted(ctx)
+        ? ctx.resume().catch(() => {})
+        : Promise.resolve();
+      const workletPromise = normalized.some((layer) => isGenerativeSoundscapeId(layer.id))
+        ? preloadGenerativeWorklet(ctx).catch(() => false)
+        : Promise.resolve(false);
+      await Promise.all([resumePromise, workletPromise]);
       const now = ctx.currentTime;
       this.overlayGain.gain.cancelScheduledValues(now);
       this.overlayGain.gain.setTargetAtTime(clamp(this.overlayVolume, 0, 1), now, 0.03);
@@ -1948,13 +1956,13 @@ export class WebAudioEngine {
 
       const ctx = this.ensureDspGraph();
       if (ctx && this.primarySoundscapeGain) {
-        if (this.isAudioContextSuspendedOrInterrupted(ctx)) {
-          try {
-            await ctx.resume();
-          } catch {
-            // Browser autoplay policy may suspend until gesture.
-          }
-        }
+        const resumePromise = this.isAudioContextSuspendedOrInterrupted(ctx)
+          ? ctx.resume().catch(() => {})
+          : Promise.resolve();
+        const workletPromise = isGenerativeSoundscapeId(soundscapeId)
+          ? preloadGenerativeWorklet(ctx).catch(() => false)
+          : Promise.resolve(false);
+        await Promise.all([resumePromise, workletPromise]);
         if (reqSeq !== this.playRequestSeq) return;
         this.primarySoundscapeGain.gain.cancelScheduledValues(ctx.currentTime);
         this.primarySoundscapeGain.gain.setValueAtTime(
@@ -2189,13 +2197,13 @@ export class WebAudioEngine {
 
     const ctx = this.ensureDspGraph();
     if (ctx && this.primarySoundscapeGain) {
-      if (this.isAudioContextSuspendedOrInterrupted(ctx)) {
-        try {
-          await ctx.resume();
-        } catch {
-          // Browser autoplay policy may suspend until gesture.
-        }
-      }
+      const resumePromise = this.isAudioContextSuspendedOrInterrupted(ctx)
+        ? ctx.resume().catch(() => {})
+        : Promise.resolve();
+      const workletPromise = normalized.some((layer) => isGenerativeSoundscapeId(layer.id))
+        ? preloadGenerativeWorklet(ctx).catch(() => false)
+        : Promise.resolve(false);
+      await Promise.all([resumePromise, workletPromise]);
       this.primarySoundscapeGain.gain.cancelScheduledValues(ctx.currentTime);
       this.primarySoundscapeGain.gain.setValueAtTime(
         gainDbToLinearMultiplier(this.stationGainDb) * this.crossfadeMultiplier,
