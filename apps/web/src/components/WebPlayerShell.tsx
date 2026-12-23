@@ -108,8 +108,11 @@ import { HostReferralModal } from './HostReferralModal';
 import { MixBuilderModal } from './MixBuilderModal';
 import { MusicVisualizerOverlay } from './MusicVisualizerOverlay';
 import { CosmicGameLaunchButton, isCosmicGameDeepLink } from './cosmic-runner/CosmicGameLaunchButton';
-import { ListeningPassportModal } from './ListeningPassportModal';
-import { WorldLocalRadioSection } from './WorldLocalRadioSection';
+import {
+  ListeningPassportModal,
+  ListeningPassportSection,
+} from './ListeningPassportModal';
+import { GeneratedSoundStudioSection } from './GeneratedSoundStudioSection';
 import { PomodoroTimerModal } from './PomodoroTimerModal';
 import { WakeUpAlarmModal, WakeUpAlarmRingingBanner } from './WakeUpAlarmModal';
 import {
@@ -136,6 +139,8 @@ import {
   type AdaptiveGlassCssVars,
 } from '../lib/adaptive-glass-tint';
 import { ShellToolsSheet } from './ShellToolsSheet';
+
+export type ShellSectionId = 'genres' | 'passport' | 'studio';
 
 export interface WebPlayerShellProps {
   initialStations: Station[];
@@ -170,6 +175,12 @@ interface CachedRemoteDiscovery {
 }
 
 const SLEEP_TIMER_DURATIONS: readonly (number | null)[] = [null, 15, 30, 45, 60, 90];
+
+const GENRE_SECTION_EXCLUDED_CATEGORIES: readonly CategoryId[] = [
+  'sleep-rain',
+  'travel-flight',
+  'local-radio',
+];
 
 const AMBIENCE_OVERLAY_QUICK_PILLS: readonly {
   id: SoundscapeId;
@@ -684,6 +695,26 @@ export function WebPlayerShell({
 
   const [activePreset, setActivePreset] = useState<ExtendedWelcomePreset | null>(initialPreset);
   const isLobbySafeLocked = lobbySafeLocked || activePreset === 'lobby-safe';
+
+  const [activeSection, setActiveSection] = useState<ShellSectionId>(() => {
+    if (initialPreset === 'lobby-safe' || initialMixParam || initialSoundscapeParam) {
+      return 'studio';
+    }
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('passport_challenge')) return 'passport';
+      const rawSection = sp.get('section')?.trim().toLowerCase();
+      if (rawSection === 'passport' || rawSection === 'folklore') return 'passport';
+      if (rawSection === 'studio') return 'studio';
+    }
+    return 'genres';
+  });
+
+  useEffect(() => {
+    if (isLobbySafeLocked && activeSection !== 'studio') {
+      setActiveSection('studio');
+    }
+  }, [isLobbySafeLocked, activeSection]);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryId | null>(() =>
     initialPreset === 'lobby-safe'
@@ -1456,7 +1487,7 @@ export function WebPlayerShell({
 
     setIncomingChallenge(decoded.snapshot);
     setIncomingChallengeVerified(false);
-    setPassportModalOpen(true);
+    setActiveSection('passport');
 
     if (decoded.signature) {
       void fetch(`/api/passport/challenge?token=${encodeURIComponent(rawChallenge)}`)
@@ -1795,7 +1826,7 @@ export function WebPlayerShell({
           }
           break;
         case 'passport':
-          setPassportModalOpen(true);
+          setActiveSection('passport');
           break;
         case 'worldmap':
           setWorldMapOpen(true);
@@ -1807,6 +1838,7 @@ export function WebPlayerShell({
           void handleToggleDocumentPip();
           break;
         case 'flac':
+          setActiveSection('genres');
           setSelectedCategoryId('flac-lossless');
           setSearchQuery('');
           break;
@@ -1856,18 +1888,19 @@ export function WebPlayerShell({
   return (
     <div
       style={adaptiveGlassVars as unknown as React.CSSProperties}
-      className="ez-pastel-canvas ez-adaptive-shell flex min-h-screen flex-col overflow-x-clip pb-[calc(7rem+env(safe-area-inset-bottom,0px))] text-slate-900 dark:text-slate-100"
+      className="ez-pastel-canvas ez-adaptive-shell flex min-h-screen flex-col overflow-x-clip pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))] text-slate-900 sm:pb-[calc(7rem+env(safe-area-inset-bottom,0px))] dark:text-slate-100"
     >
-      {/* Minimalist Frosted Apple Top Bar */}
+      {/* Minimalist Frosted Apple Top Bar with 3-Section Segmented Pill */}
       <header className="ez-safe-top sticky top-0 z-30 border-b border-white/70 bg-white/65 backdrop-blur-2xl dark:border-white/10 dark:bg-[#0d1426]/75">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-2.5">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-6 sm:py-2.5">
           <button
             type="button"
             onClick={() => {
+              setActiveSection(isLobbySafeLocked ? 'studio' : 'genres');
               setSelectedCategoryId(null);
               setSearchQuery('');
             }}
-            className="order-1 flex min-h-11 shrink-0 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6] sm:min-h-10"
+            className="flex min-h-11 shrink-0 items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-[#3b6df6] sm:min-h-10"
           >
             <BrandLogo
               size="md"
@@ -1876,19 +1909,78 @@ export function WebPlayerShell({
             />
           </button>
 
-          <div className="relative order-3 w-full sm:order-2 sm:min-w-0 sm:max-w-md sm:flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder={dict.player.searchPlaceholder}
-              aria-label={dict.player.searchAria}
-              className="apple-glass-pill h-10 w-full rounded-full pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400 sm:text-sm"
-            />
-          </div>
+          {/* Desktop 3-Section Segmented Pill */}
+          <nav
+            role="tablist"
+            aria-label={shellCopy.sectionsNavAria}
+            data-testid="shell-section-tabs"
+            className="apple-glass-pill hidden items-center gap-1 rounded-full p-1 sm:inline-flex"
+          >
+            {(
+              [
+                {
+                  id: 'genres' as const,
+                  label: shellCopy.sectionGenresShort,
+                  icon: <Radio className="h-3.5 w-3.5 shrink-0" />,
+                  disabled: isLobbySafeLocked,
+                },
+                {
+                  id: 'passport' as const,
+                  label: shellCopy.sectionPassportLabel,
+                  icon: <Globe className="h-3.5 w-3.5 shrink-0" />,
+                  disabled: isLobbySafeLocked,
+                  dot: Boolean(incomingChallenge),
+                },
+                {
+                  id: 'studio' as const,
+                  label: shellCopy.sectionStudioLabel,
+                  icon: <Sparkles className="h-3.5 w-3.5 shrink-0" />,
+                  disabled: false,
+                  badgeCount: activeMixLayers.length,
+                },
+              ] as const
+            ).map((tab) => {
+              const isSelected = activeSection === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  disabled={tab.disabled}
+                  data-testid={`section-tab-${tab.id}`}
+                  onClick={() => setActiveSection(tab.id)}
+                  className={`relative inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40 ${
+                    isSelected
+                      ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                  {'dot' in tab && tab.dot ? (
+                    <span
+                      aria-hidden="true"
+                      className="h-2 w-2 rounded-full bg-amber-400"
+                    />
+                  ) : null}
+                  {'badgeCount' in tab && tab.badgeCount > 0 ? (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none ${
+                        isSelected
+                          ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
+                          : 'bg-[#3b6df6]/15 text-[#2563eb] dark:bg-sky-400/20 dark:text-sky-300'
+                      }`}
+                    >
+                      {tab.badgeCount}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
 
-          <div className="order-2 flex shrink-0 items-center gap-1.5 sm:order-3 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {!isStandalone ? (
               <button
                 type="button"
@@ -1989,108 +2081,6 @@ export function WebPlayerShell({
       </header>
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 sm:px-6 sm:py-7">
-        {/* Refined 1-Line Apple Radio Header */}
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3 px-1 sm:mb-6">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
-              {dict.player.radioHeading}
-            </h1>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
-              {dict.player.radioSubtitle}
-            </p>
-          </div>
-
-          {isOffline ? (
-            <div
-              role="status"
-              className="apple-glass-pill inline-flex flex-wrap items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#2563eb] dark:text-sky-400"
-            >
-              <WifiOff className="h-3.5 w-3.5" />
-              <span>{dict.player.offlineBadge}</span>
-              <button
-                type="button"
-                onClick={() => setTravelDrawerOpen(true)}
-                className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6] px-2.5 py-0.5 text-[11px] font-semibold text-white transition hover:bg-[#2b5ce6]"
-              >
-                <Plane className="h-3 w-3" />
-                <span>{offlineCopy.offlineBannerCta}</span>
-              </button>
-            </div>
-          ) : null}
-        </div>
-
-        {/* Teleport / Radio Roulette + Retro Analog Tuner Static Controls */}
-        {!isLobbySafeLocked ? (
-          <section
-            aria-label={dict.teleport.regionAria}
-            data-testid="teleport-controls"
-            className="mb-4 flex flex-nowrap items-center gap-2 px-1 sm:mb-6"
-          >
-            <button
-              type="button"
-              data-testid="teleport-button"
-              aria-label={formatTemplate(dict.teleport.buttonAria, {
-                mood: dict.teleport.moods[teleportMood],
-              })}
-              onClick={() => {
-                void teleportStation(undefined, stations);
-              }}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#3b6df6] via-indigo-500 to-violet-500 px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_20px_-4px_rgba(59,109,246,0.55)] transition motion-reduce:transition-none hover:brightness-110 active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] sm:text-sm"
-            >
-              <Shuffle className="h-4 w-4 shrink-0" />
-              <span>{dict.teleport.buttonLabel}</span>
-            </button>
-
-            <div className="apple-glass-pill inline-flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 rounded-full px-3 py-1.5 sm:flex-none">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400" />
-              <select
-                data-testid="teleport-mood-select"
-                aria-label={dict.teleport.moodSelectAria}
-                value={teleportMood}
-                onChange={(event) => {
-                  setTeleportMood(event.target.value as TeleportMood);
-                }}
-                className="w-full min-w-0 cursor-pointer bg-transparent pr-1 text-xs font-semibold text-slate-800 focus:outline-none dark:text-slate-100"
-              >
-                {TELEPORT_MOODS.map((moodId) => (
-                  <option
-                    key={moodId}
-                    value={moodId}
-                    className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                  >
-                    {dict.teleport.moods[moodId]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <button
-              type="button"
-              data-testid="teleport-tuner-toggle"
-              aria-pressed={teleportTunerSoundEnabled}
-              aria-label={
-                teleportTunerSoundEnabled
-                  ? dict.teleport.tunerSoundOnAria
-                  : dict.teleport.tunerSoundOffAria
-              }
-              title={
-                teleportTunerSoundEnabled
-                  ? dict.teleport.tunerSoundOnAria
-                  : dict.teleport.tunerSoundOffAria
-              }
-              onClick={() => setTeleportTunerSoundEnabled(!teleportTunerSoundEnabled)}
-              className={`apple-glass-pill inline-flex h-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-0 py-1.5 text-xs font-medium transition motion-reduce:transition-none sm:w-auto sm:px-3 ${
-                teleportTunerSoundEnabled
-                  ? 'border-[#3b6df6]/35 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
-                  : 'text-slate-500 opacity-80 hover:bg-white hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-200'
-              }`}
-            >
-              <Radio className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">{dict.teleport.tunerSoundLabel}</span>
-            </button>
-          </section>
-        ) : null}
-
         {/* Strict Lobby-Safe Commercial Reception Lock Banner */}
         {isLobbySafeLocked ? (
           <div
@@ -2411,62 +2401,274 @@ export function WebPlayerShell({
           </div>
         ) : null}
 
-        <StationBrowser
-          stations={stations}
-          loading={loadingStations}
-          remoteStations={remoteStations}
-          loadingRemote={loadingRemote}
-          artistMatch={artistMatch}
-          previewingKey={previewingKey}
-          onPlayPreviewTrack={(track) => {
-            void playPreviewTrack(track);
-          }}
-          onStopPreviewTrack={stopPreviewTrack}
-          onSearchQueryChange={setSearchQuery}
-          selectedCategoryId={selectedCategoryId}
-          onSelectCategory={handleSelectCategory}
-          searchQuery={searchQuery}
-          isOffline={isOffline}
-          activeStationId={activeStation?.id ?? null}
-          isPlaying={isPlaying}
-          pinnedStationIds={pinnedStationIds}
-          favoriteStations={favoriteStations}
-          onPlayStation={handlePlayStation}
-          onTogglePlayPause={() => {
-            void togglePlayPause();
-          }}
-          onTogglePin={togglePinStation}
-          onShareStation={(station) => {
-            setShareModalStationOverride(station);
-            setShareModalOpen(true);
-          }}
-          localCountryCode={activeCountryCode}
-          detectedCountryCode={detectedCountryCode}
-          isManualCountry={preferredCountryCode !== null}
-          localCountryStations={visibleLocalStations}
-          loadingLocalCountry={loadingLocalCountry}
-          onSelectCountry={(code) => setPreferredCountryCode(code)}
-          customStations={isLobbySafeLocked ? [] : customStations}
-          onAddCustomStations={isLobbySafeLocked ? undefined : addCustomStations}
-          onRemoveCustomStation={isLobbySafeLocked ? undefined : removeCustomStation}
-          stationFeedback={stationFeedback}
-          locallyHiddenStationIds={locallyHiddenStationIds}
-          onVoteStation={(id, vote, reason) => {
-            void voteStation(id, vote, reason);
-          }}
-          onReportBroken={(station, reason) => {
-            void reportStationBroken(station, reason);
-          }}
-        />
+        {activeSection === 'genres' && !isLobbySafeLocked ? (
+          <div className="space-y-5">
+            {/* Refined 1-Line Apple Radio Header */}
+            <div className="flex flex-wrap items-end justify-between gap-3 px-1">
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+                  {dict.player.radioHeading}
+                </h1>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
+                  {dict.player.radioSubtitle}
+                </p>
+              </div>
 
-        {!isLobbySafeLocked && !isOffline ? (
-          <WorldLocalRadioSection
-            initialCountryCode={activeCountryCode}
+              {isOffline ? (
+                <div
+                  role="status"
+                  className="apple-glass-pill inline-flex flex-wrap items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#2563eb] dark:text-sky-400"
+                >
+                  <WifiOff className="h-3.5 w-3.5" />
+                  <span>{dict.player.offlineBadge}</span>
+                  <button
+                    type="button"
+                    onClick={() => setTravelDrawerOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6] px-2.5 py-0.5 text-[11px] font-semibold text-white transition hover:bg-[#2b5ce6]"
+                  >
+                    <Plane className="h-3 w-3" />
+                    <span>{offlineCopy.offlineBannerCta}</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Unified Spotlight Search + Teleport Row */}
+            <div className="flex flex-col gap-2.5 px-1 sm:flex-row sm:items-center">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder={dict.player.searchPlaceholder}
+                  aria-label={dict.player.searchAria}
+                  className="apple-glass-pill h-11 w-full rounded-full pl-10 pr-4 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-2 focus:outline-[#3b6df6] dark:text-slate-100 dark:placeholder:text-slate-400 sm:text-sm"
+                />
+              </div>
+
+              <section
+                aria-label={dict.teleport.regionAria}
+                data-testid="teleport-controls"
+                className="flex shrink-0 flex-nowrap items-center gap-2"
+              >
+                <button
+                  type="button"
+                  data-testid="teleport-button"
+                  aria-label={formatTemplate(dict.teleport.buttonAria, {
+                    mood: dict.teleport.moods[teleportMood],
+                  })}
+                  onClick={() => {
+                    void teleportStation(undefined, stations);
+                  }}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#3b6df6] via-indigo-500 to-violet-500 px-4 py-2 text-xs font-semibold text-white shadow-[0_6px_20px_-4px_rgba(59,109,246,0.55)] transition motion-reduce:transition-none hover:brightness-110 active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b6df6] sm:text-sm"
+                >
+                  <Shuffle className="h-4 w-4 shrink-0" />
+                  <span>{dict.teleport.buttonLabel}</span>
+                </button>
+
+                <div className="apple-glass-pill inline-flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 rounded-full px-3 py-1.5 sm:flex-none">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+                  <select
+                    data-testid="teleport-mood-select"
+                    aria-label={dict.teleport.moodSelectAria}
+                    value={teleportMood}
+                    onChange={(event) => {
+                      setTeleportMood(event.target.value as TeleportMood);
+                    }}
+                    className="w-full min-w-0 cursor-pointer bg-transparent pr-1 text-xs font-semibold text-slate-800 focus:outline-none dark:text-slate-100"
+                  >
+                    {TELEPORT_MOODS.map((moodId) => (
+                      <option
+                        key={moodId}
+                        value={moodId}
+                        className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        {dict.teleport.moods[moodId]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="teleport-tuner-toggle"
+                  aria-pressed={teleportTunerSoundEnabled}
+                  aria-label={
+                    teleportTunerSoundEnabled
+                      ? dict.teleport.tunerSoundOnAria
+                      : dict.teleport.tunerSoundOffAria
+                  }
+                  title={
+                    teleportTunerSoundEnabled
+                      ? dict.teleport.tunerSoundOnAria
+                      : dict.teleport.tunerSoundOffAria
+                  }
+                  onClick={() => setTeleportTunerSoundEnabled(!teleportTunerSoundEnabled)}
+                  className={`apple-glass-pill inline-flex h-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-0 py-1.5 text-xs font-medium transition motion-reduce:transition-none sm:w-auto sm:px-3 ${
+                    teleportTunerSoundEnabled
+                      ? 'border-[#3b6df6]/35 bg-[#3b6df6]/12 text-[#3b6df6] hover:bg-[#3b6df6]/20 dark:border-sky-400/40 dark:bg-sky-400/15 dark:text-sky-300'
+                      : 'text-slate-500 opacity-80 hover:bg-white hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/80 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Radio className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{dict.teleport.tunerSoundLabel}</span>
+                </button>
+              </section>
+            </div>
+
+            <StationBrowser
+              stations={stations}
+              loading={loadingStations}
+              remoteStations={remoteStations}
+              loadingRemote={loadingRemote}
+              artistMatch={artistMatch}
+              previewingKey={previewingKey}
+              onPlayPreviewTrack={(track) => {
+                void playPreviewTrack(track);
+              }}
+              onStopPreviewTrack={stopPreviewTrack}
+              onSearchQueryChange={setSearchQuery}
+              selectedCategoryId={selectedCategoryId}
+              onSelectCategory={handleSelectCategory}
+              searchQuery={searchQuery}
+              isOffline={isOffline}
+              activeStationId={activeStation?.id ?? null}
+              isPlaying={isPlaying}
+              pinnedStationIds={pinnedStationIds}
+              favoriteStations={favoriteStations}
+              onPlayStation={handlePlayStation}
+              onTogglePlayPause={() => {
+                void togglePlayPause();
+              }}
+              onTogglePin={togglePinStation}
+              onShareStation={(station) => {
+                setShareModalStationOverride(station);
+                setShareModalOpen(true);
+              }}
+              localCountryCode={activeCountryCode}
+              detectedCountryCode={detectedCountryCode}
+              isManualCountry={preferredCountryCode !== null}
+              localCountryStations={visibleLocalStations}
+              loadingLocalCountry={loadingLocalCountry}
+              onSelectCountry={(code) => setPreferredCountryCode(code)}
+              customStations={isLobbySafeLocked ? [] : customStations}
+              onAddCustomStations={isLobbySafeLocked ? undefined : addCustomStations}
+              onRemoveCustomStation={isLobbySafeLocked ? undefined : removeCustomStation}
+              stationFeedback={stationFeedback}
+              locallyHiddenStationIds={locallyHiddenStationIds}
+              onVoteStation={(id, vote, reason) => {
+                void voteStation(id, vote, reason);
+              }}
+              onReportBroken={(station, reason) => {
+                void reportStationBroken(station, reason);
+              }}
+              excludeCategoryIds={GENRE_SECTION_EXCLUDED_CATEGORIES}
+              hideCountryPicker
+            />
+
+            {/* Discreet cross-link bar to the other two sections */}
+            <div className="apple-glass-pill flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+              <span>{shellCopy.genresCrossLinkText}</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('passport')}
+                  className="font-semibold text-[#2563eb] underline underline-offset-2 transition hover:text-[#3b6df6] dark:text-sky-300"
+                >
+                  {shellCopy.openPassportFolkCta} →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('studio')}
+                  className="font-semibold text-violet-600 underline underline-offset-2 transition hover:text-violet-500 dark:text-violet-300"
+                >
+                  {shellCopy.openStudioCta} →
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {activeSection === 'passport' && !isLobbySafeLocked ? (
+          <ListeningPassportSection
+            stats={listeningPassport}
+            onResetStats={resetListeningPassport}
+            onPlayStation={handlePlayStation}
+            incomingChallenge={incomingChallenge}
+            incomingChallengeVerified={incomingChallengeVerified}
+            onClearIncomingChallenge={() => {
+              setIncomingChallenge(null);
+              setIncomingChallengeVerified(false);
+            }}
+            competitionOptIn={passportCompetition.optedIn}
+            competitionNickname={passportCompetition.nickname}
+            competitionCountryCode={passportCompetition.countryCode}
+            onCompetitionStateChange={(patch) => setPassportCompetition(patch)}
+            activeCountryCode={activeCountryCode}
+            detectedCountryCode={detectedCountryCode}
+            isManualCountry={preferredCountryCode !== null}
+            localCountryStations={visibleLocalStations}
             activeStationId={activeStation?.id ?? null}
             isPlaying={isPlaying}
-            onPlayStation={handlePlayStation}
+            isOffline={isOffline}
             onSelectCountry={(code) => setPreferredCountryCode(code)}
+            onOpenWorldMap={() => setWorldMapOpen(true)}
+            onOpenStudio={() => setActiveSection('studio')}
           />
+        ) : null}
+
+        {activeSection === 'studio' || isLobbySafeLocked ? (
+          <div className="space-y-4">
+            {isOffline ? (
+              <div
+                role="status"
+                className="apple-glass-pill inline-flex flex-wrap items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#2563eb] dark:text-sky-400"
+              >
+                <WifiOff className="h-3.5 w-3.5" />
+                <span>{dict.player.offlineBadge}</span>
+                <button
+                  type="button"
+                  onClick={() => setTravelDrawerOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#3b6df6] px-2.5 py-0.5 text-[11px] font-semibold text-white transition hover:bg-[#2b5ce6]"
+                >
+                  <Plane className="h-3 w-3" />
+                  <span>{offlineCopy.offlineBannerCta}</span>
+                </button>
+              </div>
+            ) : null}
+            <GeneratedSoundStudioSection
+              stations={stations}
+              activeStation={activeStation}
+              isPlaying={isPlaying}
+              activeMixLayers={activeMixLayers}
+              activeMixName={activeMixName}
+              overlayLayers={overlayLayers}
+              lobbySafeLocked={isLobbySafeLocked}
+              sleepTimerMinutes={sleepTimerMinutes}
+              sleepDurations={SLEEP_TIMER_DURATIONS}
+              sleepCountdownNode={<SleepTimerCountdownBadge sleepEndsAtMs={sleepEndsAtMs} />}
+              onSetSleepTimer={setSleepTimer}
+              onPlayStation={handlePlayStation}
+              onTogglePlayPause={() => {
+                void togglePlayPause();
+              }}
+              onPlayMix={async (layers, name) => {
+                if (overlayLayers.length > 0) {
+                  clearOverlay();
+                }
+                await playSoundscapeMix(layers, name);
+              }}
+              onPlayRecipeWithStation={async (station, layers) => {
+                await setOverlayLayers(layers);
+                await playStation(station);
+              }}
+              onUpdateOverlayLayers={setOverlayLayers}
+              onUpdateLayerVolumes={updateMixLayerVolumes}
+              onStopMix={stopSoundscapeMix}
+              onOpenShareModal={() => setShareModalOpen(true)}
+            />
+          </div>
         ) : null}
       </main>
 
@@ -2480,7 +2682,7 @@ export function WebPlayerShell({
       {/* Floating Apple Liquid-Glass Capsule Player Dock */}
       <footer
         aria-label={dict.player.dockAria}
-        className="pointer-events-none fixed inset-x-2 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-40 sm:inset-x-6"
+        className="pointer-events-none fixed inset-x-2 bottom-[calc(4.35rem+env(safe-area-inset-bottom,0px))] z-40 sm:inset-x-6 sm:bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))]"
       >
         {activeOfflinePackId ? (
           <div className="apple-glass-dock pointer-events-auto mx-auto flex max-w-4xl flex-col gap-2 rounded-3xl px-3 py-2 sm:px-4 sm:py-2.5">
@@ -3622,7 +3824,7 @@ export function WebPlayerShell({
         }}
         onFilterCountry={(countryCode) => {
           setPreferredCountryCode(countryCode);
-          setSelectedCategoryId('local-radio');
+          setActiveSection('passport');
         }}
       />
 
@@ -3749,13 +3951,66 @@ export function WebPlayerShell({
         onSelectRecipe={handleSelectRecipeFromPalette}
         onSelectCountry={(countryCode) => {
           setPreferredCountryCode(countryCode);
-          setSelectedCategoryId('local-radio');
+          setActiveSection('passport');
         }}
         onSelectCategory={(categoryId) => {
+          setActiveSection('genres');
           setSelectedCategoryId(categoryId);
           setSearchQuery('');
         }}
       />
+
+      {/* Mobile Bottom 3-Tab Navigation Bar */}
+      <nav
+        role="tablist"
+        aria-label={shellCopy.sectionsNavAria}
+        data-testid="mobile-section-tabs"
+        className="ez-safe-bottom fixed inset-x-0 bottom-0 z-40 flex items-center gap-1 border-t border-white/70 bg-white/85 px-2 py-1.5 backdrop-blur-2xl sm:hidden dark:border-white/10 dark:bg-[#0d1426]/90"
+      >
+        {(
+          [
+            {
+              id: 'genres' as const,
+              label: shellCopy.sectionGenresShort,
+              icon: <Radio className="h-4 w-4 shrink-0" />,
+              disabled: isLobbySafeLocked,
+            },
+            {
+              id: 'passport' as const,
+              label: shellCopy.sectionPassportShort,
+              icon: <Globe className="h-4 w-4 shrink-0" />,
+              disabled: isLobbySafeLocked,
+            },
+            {
+              id: 'studio' as const,
+              label: shellCopy.sectionStudioShort,
+              icon: <Sparkles className="h-4 w-4 shrink-0" />,
+              disabled: false,
+            },
+          ] as const
+        ).map((tab) => {
+          const isSelected = activeSection === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              disabled={tab.disabled}
+              data-testid={`mobile-section-tab-${tab.id}`}
+              onClick={() => setActiveSection(tab.id)}
+              className={`flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-2 py-1 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                isSelected
+                  ? 'bg-[#3b6df6]/12 text-[#2563eb] dark:bg-sky-400/18 dark:text-sky-300'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {tab.icon}
+              <span className="truncate">{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

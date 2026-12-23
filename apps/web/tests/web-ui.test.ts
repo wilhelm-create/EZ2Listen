@@ -2,7 +2,7 @@ import React from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   getCuratedZeroAdStations,
   getRadioParadiseStations,
@@ -291,14 +291,24 @@ describe('WebPlayerShell Apple Pastel Category-First UI, Install App Modal & Mob
       expect(text).toContain('Zero-ad world stations & offline sleep soundscapes');
       expect(text).toContain('Browse by Category');
       expect(text).toContain('Chill & Lo-Fi');
-      expect(text).toContain('Sleep & Rain');
       expect(text).toContain('Jazz & Lounge');
+      expect(text).not.toContain('Sleep & Rain');
       expect(text).toContain('Welcome, guest of Serene Studio');
       expect(text).toContain('Built & sponsored by EZ2Stay');
       expect(text).toContain('Open Source (Apache-2.0)');
       expect(text).not.toMatch(FORBIDDEN_ADDRESS_REGEX);
       expect(text).not.toMatch(FORBIDDEN_PRICE_POINTS_REGEX);
       expect(text).not.toMatch(FORBIDDEN_YOURADIO_REGEX);
+
+      // Verify switching to 0-MB Studio tab surfaces Generated Music & Sounds + Brown Noise
+      fireEvent.click(screen.getByTestId('section-tab-studio'));
+      expect(screen.getByTestId('generated-studio-section')).toBeTruthy();
+      expect(screen.getByText(/Generated Music & Sounds/i)).toBeTruthy();
+      expect(screen.getByText(/Brown Noise/i)).toBeTruthy();
+
+      // Switch back to Genre Search
+      fireEvent.click(screen.getByTestId('section-tab-genres'));
+      expect(screen.getByText('Browse by Category')).toBeTruthy();
 
       // Header must NOT contain a redundant /download "Download" link (Install App & footer remain)
       const headerEl = container.querySelector('header');
@@ -784,20 +794,19 @@ describe('Dynamic Local Radio Country Detection, CountryPickerModal & Popularity
         }),
       );
 
-      expect(screen.getByRole('button', { name: /Germany/i })).toBeTruthy();
+      // Open the combined Passport & Folk section (defaults to Local & Folklore tab)
+      fireEvent.click(screen.getByTestId('section-tab-passport'));
+      expect(screen.getByTestId('virtual-passport-section')).toBeTruthy();
+      expect(screen.getByText(/Top Local Music Stations in Germany/i)).toBeTruthy();
 
       fireEvent.click(screen.getByRole('button', { name: 'Choose country for local radio' }));
       fireEvent.change(screen.getByLabelText('Search countries'), { target: { value: 'FR' } });
-      fireEvent.click(screen.getByRole('button', { name: /France/i }));
+      const pickerDialog = screen.getByRole('dialog', { name: 'Local Radio Country' });
+      fireEvent.click(within(pickerDialog).getByRole('button', { name: /France/i }));
 
       await waitFor(() => {
         expect(useWebPlayerStore.getState().preferredCountryCode).toBe('FR');
-        expect(screen.getByRole('button', { name: /France/i })).toBeTruthy();
-      });
-
-      // Open the Local Radio category card for France and verify French stations rendered
-      fireEvent.click(screen.getByRole('button', { name: /France/i }));
-      await waitFor(() => {
+        expect(screen.getByText(/Top Local Music Stations in France/i)).toBeTruthy();
         expect(screen.getByText('France Inter')).toBeTruthy();
         expect(screen.getByText('FIP Paris')).toBeTruthy();
       });

@@ -102,6 +102,8 @@ export interface StationBrowserProps {
   locallyHiddenStationIds?: string[];
   onVoteStation?: (stationId: string, vote: StationVote, reason?: BrokenReportReason | null) => void;
   onReportBroken?: (station: Station, reason?: BrokenReportReason | null) => void;
+  excludeCategoryIds?: readonly CategoryId[];
+  hideCountryPicker?: boolean;
 }
 
 const CATEGORY_ICONS: Record<PrimaryCategoryId, React.ComponentType<{ className?: string }>> = {
@@ -803,6 +805,8 @@ export const StationBrowser = React.memo(function StationBrowser({
   locallyHiddenStationIds,
   onVoteStation,
   onReportBroken,
+  excludeCategoryIds,
+  hideCountryPicker = false,
 }: StationBrowserProps): React.ReactElement {
   const { locale, dict } = useI18n();
   const [sortByRating, setSortByRating] = useState(false);
@@ -865,6 +869,16 @@ export const StationBrowser = React.memo(function StationBrowser({
       }),
     [availableStations, pinnedSet, localCountryCode, localCountryName, localCountryStations],
   );
+
+  const visibleCategoriesWithStations = useMemo(() => {
+    if (!excludeCategoryIds || excludeCategoryIds.length === 0) {
+      return categoriesWithStations;
+    }
+    const excluded = new Set<CategoryId>(excludeCategoryIds);
+    return categoriesWithStations.filter(
+      (entry) => !excluded.has(entry.category.id) || entry.category.id === selectedCategoryId,
+    );
+  }, [categoriesWithStations, excludeCategoryIds, selectedCategoryId]);
 
   const featuredStations = useMemo(
     () => getFeaturedStations(availableStations),
@@ -1293,7 +1307,7 @@ export const StationBrowser = React.memo(function StationBrowser({
                   onAddCustomStations={onAddCustomStations}
                 />
               ) : null}
-              {localCountryCode && onSelectCountry ? (
+              {!hideCountryPicker && localCountryCode && onSelectCountry ? (
                 <CountryPickerModal
                   activeCountryCode={localCountryCode}
                   detectedCountryCode={detectedCountryCode}
@@ -1315,7 +1329,7 @@ export const StationBrowser = React.memo(function StationBrowser({
             aria-label={dict.browser.radioCategoriesListAria}
             className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3"
           >
-            {categoriesWithStations.map(({ category, stations: catStations }) => {
+            {visibleCategoriesWithStations.map(({ category, stations: catStations }) => {
               const Icon = CATEGORY_ICONS[category.id as PrimaryCategoryId] ?? Music2;
               const isLocalCard = category.id === LOCAL_RADIO_CATEGORY_ID;
               const categoryTitle = isLocalCard
@@ -1501,7 +1515,7 @@ export const StationBrowser = React.memo(function StationBrowser({
             aria-label={dict.browser.categoriesTablistAria}
             className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1"
           >
-            {categoriesWithStations.map(({ category }) => {
+            {visibleCategoriesWithStations.map(({ category }) => {
               const isSelected = selectedCategoryId === category.id;
               const pillLabel =
                 category.id === LOCAL_RADIO_CATEGORY_ID

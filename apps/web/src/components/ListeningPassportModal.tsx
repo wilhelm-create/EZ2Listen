@@ -17,6 +17,7 @@ import {
   Compass,
   Download,
   Globe,
+  Music2,
   Radio,
   RotateCcw,
   Share2,
@@ -30,12 +31,14 @@ import {
 import { countryCodeToFlag } from '../lib/countries';
 import { useI18n } from '../lib/i18n/context';
 import { SITE_BASE_URL, formatTemplate } from '../lib/i18n/locales';
+import { getShellUiCopy } from '../lib/i18n/shell-ui-copy';
 import { PassportBadgeShield } from './PassportBadgeShield';
 import {
   PassportDuelPanel,
   PassportLeaderboardPanel,
 } from './PassportCompetitionPanels';
 import { PassportExplorerPanel } from './PassportExplorerPanel';
+import { WorldLocalRadioSection } from './WorldLocalRadioSection';
 
 export type PassportModalTab = 'overview' | 'explore' | 'duel' | 'leaderboard';
 
@@ -528,7 +531,7 @@ export function ListeningPassportModal({
                       <span
                         className={`mt-2 rounded-full px-2 py-0.5 text-[9px] font-semibold ${
                           badge.unlocked
-                            ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                            ? 'bg-[#3b6df6]/15 text-[#2563eb] dark:bg-sky-400/20 dark:text-sky-300'
                             : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
                         }`}
                       >
@@ -682,5 +685,556 @@ export function ListeningPassportModal({
         )}
       </div>
     </div>
+  );
+}
+
+export type PassportSectionTab = 'folklore' | 'overview' | 'duel' | 'leaderboard';
+
+export interface ListeningPassportSectionProps {
+  stats: ListeningPassportStats;
+  onResetStats: () => void;
+  nowDate?: Date;
+  onPlayStation: (station: Station) => void;
+  initialSectionTab?: PassportSectionTab;
+  incomingChallenge?: PassportChallengeSnapshot | null;
+  incomingChallengeVerified?: boolean;
+  onClearIncomingChallenge?: () => void;
+  competitionOptIn?: boolean;
+  competitionNickname?: string;
+  competitionCountryCode?: string | null;
+  onCompetitionStateChange?: (patch: {
+    optedIn?: boolean;
+    nickname?: string;
+    countryCode?: string | null;
+  }) => void;
+  activeCountryCode: string;
+  detectedCountryCode?: string | null;
+  isManualCountry?: boolean;
+  localCountryStations?: readonly Station[];
+  activeStationId: string | null;
+  isPlaying: boolean;
+  isOffline?: boolean;
+  onSelectCountry: (countryCode: string | null) => void;
+  onOpenWorldMap?: () => void;
+  onOpenStudio?: () => void;
+}
+
+export function ListeningPassportSection({
+  stats,
+  onResetStats,
+  nowDate,
+  onPlayStation,
+  initialSectionTab = 'folklore',
+  incomingChallenge = null,
+  incomingChallengeVerified = false,
+  onClearIncomingChallenge,
+  competitionOptIn = false,
+  competitionNickname = '',
+  competitionCountryCode = null,
+  onCompetitionStateChange,
+  activeCountryCode,
+  detectedCountryCode = null,
+  isManualCountry = false,
+  localCountryStations,
+  activeStationId,
+  isPlaying,
+  isOffline = false,
+  onSelectCountry,
+  onOpenWorldMap,
+  onOpenStudio,
+}: ListeningPassportSectionProps): React.ReactElement {
+  const { locale, dict } = useI18n();
+  const shellCopy = getShellUiCopy(locale);
+  const c = dict.passportModal.competition;
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [dataUrl, setDataUrl] = useState<string>('');
+  const [confirmingReset, setConfirmingReset] = useState<boolean>(false);
+  const [shareCopied, setShareCopied] = useState<boolean>(false);
+  const [sectionTab, setSectionTab] = useState<PassportSectionTab>(() =>
+    incomingChallenge ? 'duel' : initialSectionTab,
+  );
+
+  useEffect(() => {
+    if (incomingChallenge) {
+      setSectionTab('duel');
+    }
+  }, [incomingChallenge]);
+
+  const competitionProfile = useMemo(
+    () => computePassportCompetitionProfile(stats, nowDate ?? new Date()),
+    [stats, nowDate],
+  );
+  const activeShieldId = useMemo(
+    () => getActiveShowcaseBadgeId(competitionProfile),
+    [competitionProfile],
+  );
+  const activeShieldMeta =
+    activeShieldId === 'newcomer' ? c.newcomerBadge : c.badges[activeShieldId];
+  const summary = useMemo(
+    () => computePassportSummary(stats, nowDate ?? new Date()),
+    [stats, nowDate],
+  );
+
+  const shareSummaryText = useMemo(
+    () =>
+      formatTemplate(dict.passportModal.shareSummaryTemplate, {
+        hours: summary.totalHours,
+        countries: summary.countriesVisitedCount,
+        mb: summary.estimatedMbSaved,
+      }),
+    [
+      dict.passportModal.shareSummaryTemplate,
+      summary.totalHours,
+      summary.countriesVisitedCount,
+      summary.estimatedMbSaved,
+    ],
+  );
+
+  useEffect(() => {
+    if (sectionTab !== 'overview') return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    try {
+      const rendered = renderListeningPassportCard(
+        canvas,
+        summary,
+        dict.passportModal.cardBrandTitle,
+      );
+      setDataUrl(rendered);
+    } catch {
+      setDataUrl('');
+    }
+  }, [sectionTab, summary, dict.passportModal.cardBrandTitle]);
+
+  const handleDownloadPng = (): void => {
+    let resolvedUrl = dataUrl;
+    if (!resolvedUrl && canvasRef.current && typeof canvasRef.current.toDataURL === 'function') {
+      try {
+        resolvedUrl = canvasRef.current.toDataURL('image/png');
+      } catch {
+        resolvedUrl = '';
+      }
+    }
+    const href = resolvedUrl || 'data:image/png;base64,';
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.download = 'ez2listen-listening-passport.png';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  };
+
+  const handleShare = async (): Promise<void> => {
+    const canvas = canvasRef.current;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        if (canvas && typeof canvas.toBlob === 'function' && typeof File !== 'undefined') {
+          const blob = await new Promise<Blob | null>((resolve) => {
+            try {
+              canvas.toBlob((result) => resolve(result), 'image/png');
+            } catch {
+              resolve(null);
+            }
+          });
+          if (blob) {
+            const file = new File([blob], 'ez2listen-listening-passport.png', {
+              type: 'image/png',
+            });
+            if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                files: [file],
+                title: dict.passportModal.title,
+                text: shareSummaryText,
+              });
+              return;
+            }
+          }
+        }
+        await navigator.share({
+          title: dict.passportModal.title,
+          text: shareSummaryText,
+          url: SITE_BASE_URL,
+        });
+        return;
+      } catch {
+        return;
+      }
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(shareSummaryText);
+        setShareCopied(true);
+        window.setTimeout(() => setShareCopied(false), 2000);
+      } catch {
+        // Ignore clipboard errors in restricted contexts
+      }
+    }
+  };
+
+  return (
+    <section
+      data-testid="virtual-passport-section"
+      aria-label={shellCopy.sectionPassportLabel}
+      className="space-y-5"
+    >
+      {/* Holographic Virtual Passport Hero Banner */}
+      <div className="space-y-4 rounded-3xl bg-gradient-to-br from-[#1e1b4b] via-[#312e81] to-[#701a75] p-5 text-white shadow-xl sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <PassportBadgeShield badgeId={activeShieldId} size="lg" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold">
+                  {formatTemplate(c.levelLabel, { level: competitionProfile.level.level })}
+                </span>
+                <span className="text-xs font-semibold text-sky-200">{activeShieldMeta.title}</span>
+              </div>
+              <h1 className="mt-0.5 text-xl font-bold tracking-tight sm:text-2xl">
+                {shellCopy.sectionPassportLabel}
+              </h1>
+              <p className="mt-0.5 text-xs text-indigo-100/90">
+                {competitionProfile.level.nextLevelXp !== null
+                  ? formatTemplate(c.xpProgressTemplate, {
+                      xp: competitionProfile.level.xp,
+                      next: competitionProfile.level.nextLevelXp,
+                    })
+                  : formatTemplate(c.maxLevelLabel, { xp: competitionProfile.level.xp })}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenWorldMap ? (
+              <button
+                type="button"
+                data-testid="passport-hero-worldmap-btn"
+                onClick={onOpenWorldMap}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/25"
+              >
+                <Globe className="h-3.5 w-3.5" />
+                <span>{shellCopy.passportOpenWorldMapCta}</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setSectionTab('duel')}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 transition hover:brightness-95"
+            >
+              <Swords className="h-3.5 w-3.5" />
+              <span>{c.challengeFriendBtn}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* XP Progress Bar */}
+        <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-[#38bdf8] via-violet-300 to-pink-400 transition-all duration-300"
+            style={{ width: `${competitionProfile.level.progressPct}%` }}
+          />
+        </div>
+
+        {/* 4 Key Passport Metrics */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-2.5">
+            <p className="text-lg font-bold tracking-tight">{summary.totalHours}h</p>
+            <p className="text-xs text-indigo-100/85">{dict.passportModal.adFreeHoursLabel}</p>
+          </div>
+          <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-2.5">
+            <p className="text-lg font-bold tracking-tight">{summary.countriesVisitedCount}</p>
+            <p className="text-xs text-indigo-100/85">{dict.passportModal.countriesVisitedLabel}</p>
+          </div>
+          <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-2.5">
+            <p className="text-lg font-bold tracking-tight">{summary.estimatedMbSaved} MB</p>
+            <p className="text-xs text-indigo-100/85">{dict.passportModal.dataSavedLabel}</p>
+          </div>
+          <div className="rounded-2xl border border-white/15 bg-white/10 px-3.5 py-2.5">
+            <p className="text-lg font-bold tracking-tight">
+              {formatTemplate(dict.passportModal.streakDaysValue, {
+                days: summary.currentStreakDays,
+              })}
+            </p>
+            <p className="text-xs text-indigo-100/85">{dict.passportModal.currentStreakLabel}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Internal 4-Tab Switcher (Folclor & Local first) */}
+      <div
+        role="tablist"
+        aria-label={shellCopy.sectionPassportLabel}
+        className="flex flex-wrap items-center gap-1.5"
+      >
+        {(
+          [
+            {
+              id: 'folklore' as const,
+              label: shellCopy.passportTabFolklore,
+              icon: <Music2 className="h-3.5 w-3.5" />,
+            },
+            {
+              id: 'overview' as const,
+              label: shellCopy.passportTabOverview,
+              icon: <Compass className="h-3.5 w-3.5" />,
+            },
+            {
+              id: 'duel' as const,
+              label: c.tabDuel,
+              icon: <Swords className="h-3.5 w-3.5" />,
+              badge: Boolean(incomingChallenge),
+            },
+            {
+              id: 'leaderboard' as const,
+              label: c.tabLeaderboard,
+              icon: <Trophy className="h-3.5 w-3.5" />,
+            },
+          ] as const
+        ).map((tab) => {
+          const isActive = sectionTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              data-testid={`passport-section-tab-${tab.id}`}
+              onClick={() => setSectionTab(tab.id)}
+              className={`relative inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition ${
+                isActive
+                  ? 'bg-slate-900 text-white shadow-sm dark:bg-sky-500 dark:text-slate-950'
+                  : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/80'
+              }`}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+              {'badge' in tab && tab.badge ? (
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-400" />
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab Body */}
+      {sectionTab === 'folklore' ? (
+        <WorldLocalRadioSection
+          embeddedInPassport
+          initialCountryCode={activeCountryCode}
+          detectedCountryCode={detectedCountryCode}
+          isManualCountry={isManualCountry}
+          localCountryStations={localCountryStations}
+          countryMinutes={stats.countryMinutes}
+          activeStationId={activeStationId}
+          isPlaying={isPlaying}
+          isOffline={isOffline}
+          onPlayStation={onPlayStation}
+          onSelectCountry={(code) => onSelectCountry(code)}
+          onSelectCountryOverride={onSelectCountry}
+          onOpenStudio={onOpenStudio}
+        />
+      ) : null}
+
+      {sectionTab === 'duel' ? (
+        <div className="apple-glass rounded-3xl p-4 sm:p-6">
+          <PassportDuelPanel
+            stats={stats}
+            defaultNickname={competitionNickname}
+            incomingChallenge={incomingChallenge}
+            incomingChallengeVerified={incomingChallengeVerified}
+            onClearIncomingChallenge={onClearIncomingChallenge}
+            nowDate={nowDate}
+          />
+        </div>
+      ) : null}
+
+      {sectionTab === 'leaderboard' ? (
+        <div className="apple-glass rounded-3xl p-4 sm:p-6">
+          <PassportLeaderboardPanel
+            optedIn={competitionOptIn}
+            savedNickname={competitionNickname}
+            savedCountryCode={competitionCountryCode}
+            onCompetitionStateChange={onCompetitionStateChange}
+          />
+        </div>
+      ) : null}
+
+      {sectionTab === 'overview' ? (
+        <div className="space-y-4">
+          {/* Badges Grid */}
+          <div className="apple-glass-card rounded-3xl p-4 sm:p-5">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+              <Award className="h-4 w-4 text-amber-500" />
+              <h2>{c.badgesHeading}</h2>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {competitionProfile.badges.map((badge) => {
+                const meta = c.badges[badge.id];
+                const progressPct = Math.min(
+                  100,
+                  Math.max(0, Math.round((badge.progress / Math.max(1, badge.target)) * 100)),
+                );
+                return (
+                  <div
+                    key={badge.id}
+                    className={`flex flex-col items-center rounded-2xl border p-3 text-center transition ${
+                      badge.unlocked
+                        ? 'border-amber-400/45 bg-gradient-to-b from-amber-500/12 to-transparent shadow-sm dark:bg-amber-400/10'
+                        : 'border-slate-900/8 bg-slate-900/5 opacity-80 dark:border-white/10 dark:bg-white/5'
+                    }`}
+                  >
+                    <PassportBadgeShield badgeId={badge.id} size="md" locked={!badge.unlocked} />
+                    <span className="mt-2 line-clamp-1 text-xs font-bold text-slate-900 dark:text-white">
+                      {meta.title}
+                    </span>
+                    <p className="mt-0.5 line-clamp-2 text-xs leading-tight text-slate-500 dark:text-slate-400">
+                      {meta.hint}
+                    </p>
+                    <span
+                      className={`mt-2 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        badge.unlocked
+                          ? 'bg-[#3b6df6]/15 text-[#2563eb] dark:bg-sky-400/20 dark:text-sky-300'
+                          : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {badge.unlocked ? c.badgeUnlocked : `${badge.progress}/${badge.target}`}
+                    </span>
+                    {!badge.unlocked ? (
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-[#3b6df6]/70 dark:bg-sky-400/70"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Top Stations + 1080x1080 Share Card */}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="apple-glass-card flex min-w-0 flex-col rounded-3xl p-4 sm:p-5">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                <Radio className="h-4 w-4 text-[#3b6df6] dark:text-sky-400" />
+                <h2>{dict.passportModal.topStationsHeading}</h2>
+              </div>
+              {summary.topStations.length === 0 ? (
+                <p className="mt-4 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  {dict.passportModal.topStationsEmpty}
+                </p>
+              ) : (
+                <ol className="mt-3 space-y-2">
+                  {summary.topStations.map((station, index) => (
+                    <li
+                      key={station.stationId}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-900/8 bg-white/70 px-3 py-2 text-xs dark:border-white/10 dark:bg-slate-900/55"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#3b6df6]/12 font-mono text-xs font-bold text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-300">
+                          {index + 1}
+                        </span>
+                        <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                          {station.name}
+                        </span>
+                        {station.countryCode ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-900/5 px-2 py-0.5 text-xs font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                            <span aria-hidden="true">{countryCodeToFlag(station.countryCode)}</span>
+                            <span>{station.countryCode}</span>
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="shrink-0 font-mono text-xs font-semibold text-[#3b6df6] dark:text-sky-300">
+                        {formatTemplate(dict.passportModal.stationMinutesValue, {
+                          minutes: station.minutes,
+                        })}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+
+            <div className="apple-glass-card flex min-w-0 flex-col items-center rounded-3xl p-4 sm:p-5">
+              <h2 className="self-start text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                {dict.passportModal.cardPreviewHeading}
+              </h2>
+              <canvas
+                ref={canvasRef}
+                width={1080}
+                height={1080}
+                className="mt-3 aspect-square w-full max-w-[260px] rounded-2xl border border-slate-900/10 bg-[#0b1020] shadow-lg dark:border-white/10"
+              />
+              <div className="mt-3.5 grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={handleDownloadPng}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                  <span>{dict.passportModal.downloadPng}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleShare();
+                  }}
+                  className="apple-glass-pill inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-semibold text-slate-800 transition hover:bg-white dark:text-slate-100 dark:hover:bg-slate-800/80"
+                >
+                  {shareCopied ? (
+                    <Check className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+                  ) : (
+                    <Share2 className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
+                  )}
+                  <span>
+                    {shareCopied ? dict.passportModal.sharedCopied : dict.passportModal.shareCard}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Inline Reset Confirmation */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            {!confirmingReset ? (
+              <button
+                type="button"
+                onClick={() => setConfirmingReset(true)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400"
+              >
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                <span>{dict.passportModal.resetStats}</span>
+              </button>
+            ) : (
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-500/25 bg-rose-500/8 px-3.5 py-2">
+                <p className="text-xs font-medium text-rose-700 dark:text-rose-300">
+                  {dict.passportModal.resetConfirmPrompt}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onResetStats();
+                      setConfirmingReset(false);
+                    }}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-700"
+                  >
+                    {dict.passportModal.confirmReset}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingReset(false)}
+                    className="apple-glass-pill inline-flex min-h-[44px] items-center justify-center rounded-full px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    {dict.passportModal.cancelReset}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }
