@@ -1501,4 +1501,113 @@ describe('filterOnlineStations live health checker', () => {
       { url: 'https://live.example.com/backup', protocol: 'icecast', codec: 'MP3' },
     ]);
   });
+
+  it('enforces mutual exclusion between main playback and track previews without stale-error or blip races', async () => {
+    const engine = new WebAudioEngine();
+    const OriginalAudio = globalThis.Audio;
+    const createdAudios: HTMLAudioElement[] = [];
+
+    function TrackedAudio() {
+      const el = new OriginalAudio();
+      Object.defineProperty(el, 'readyState', { value: 4, configurable: true });
+      vi.spyOn(el, 'play').mockResolvedValue(undefined);
+      vi.spyOn(el, 'pause').mockImplementation(() => {});
+      vi.spyOn(el, 'load').mockImplementation(() => {});
+      createdAudios.push(el);
+      return el;
+    }
+    globalThis.Audio = TrackedAudio as unknown as typeof Audio;
+
+    const previewEvents: boolean[] = [];
+    const unsubscribe = engine.subscribe((state) => {
+      previewEvents.push(state.isPreviewPlaying);
+    });
+
+    const stationA: Station = {
+      id: 'custom:station-a',
+      providerId: 'custom',
+      remoteId: 'a',
+      name: 'Station A',
+      adFreeTier: 'verified_zero_ads',
+      tags: ['rock'],
+      streams: [{ url: 'https://example.com/a.mp3', protocol: 'icecast', codec: 'MP3' }],
+    };
+    const stationB: Station = {
+      id: 'custom:station-b',
+      providerId: 'custom',
+      remoteId: 'b',
+      name: 'Station B',
+      adFreeTier: 'verified_zero_ads',
+      tags: ['jazz'],
+      streams: [{ url: 'https://example.com/b.mp3', protocol: 'icecast', codec: 'MP3' }],
+    };
+
+    try {
+      await engine.playStation(stationA);
+      const mainEl = createdAudios[0]!;
+      expect(engine.getState().isPlaying).toBe(true);
+      expect(engine.getState().status).toBe('playing');
+
+      // 1. Starting preview pauses main station immediately
+      previewEvents.length = 0;
+      await engine.playPreview('https://audio-ssl.itunes.apple.com/preview-1.m4a');
+      const preview1 = createdAudios[1]!;
+      expect(mainEl.pause).toHaveBeenCalledTimes(1);
+      expect(engine.getState().status).toBe('paused');
+      expect(engine.getState().isPlaying).toBe(false);
+      expect(engine.isPreviewPlaying()).toBe(true);
+      expect(previewEvents).not.toContain(false);
+
+      // 2. Switching directly from preview 1 -> preview 2 emits no false blip
+      //    and ignores stale error fired on preview 1 after teardown
+      previewEvents.length = 0;
+      await engine.playPreview('https://audio-ssl.itunes.apple.com/preview-2.m4a');
+      const preview2 = createdAudios[2]!;
+      expect(preview1.pause).toHaveBeenCalledTimes(1);
+      expect(previewEvents).not.toContain(false);
+      preview1.dispatchEvent(new Event('error'));
+      expect(engine.isPreviewPlaying()).toBe(true);
+      expect(engine.getState().isPlaying).toBe(false);
+
+      // 3. Ending preview 2 stops preview and auto-resumes main station
+      const playCallsBeforeEnd = vi.mocked(mainEl.play).mock.calls.length;
+      preview2.dispatchEvent(new Event('ended'));
+      await Promise.resolve();
+      expect(engine.isPreviewPlaying()).toBe(false);
+      expect(vi.mocked(mainEl.play).mock.calls.length).toBeGreaterThan(playCallsBeforeEnd);
+      expect(engine.getState().isPlaying).toBe(true);
+
+      // 4. Calling resume() while a preview is playing stops the preview immediately
+      await engine.playPreview('https://audio-ssl.itunes.apple.com/preview-3.m4a');
+      const preview3 = createdAudios[3]!;
+      expect(engine.isPreviewPlaying()).toBe(true);
+      expect(engine.getState().isPlaying).toBe(false);
+      await engine.resume();
+      expect(preview3.pause).toHaveBeenCalledTimes(1);
+      expect(engine.isPreviewPlaying()).toBe(false);
+      expect(engine.getState().isPlaying).toBe(true);
+
+      // 5. Starting a different station while a preview is playing stops preview
+      //    without resuming the previous station (reused audioEl plays only stationB once)
+      const playedSrcs: string[] = [];
+      const srcSpy = vi.mocked(mainEl.play).mockImplementation(function (this: HTMLAudioElement) {
+        playedSrcs.push(this.src);
+        return Promise.resolve();
+      });
+      await engine.playPreview('https://audio-ssl.itunes.apple.com/preview-4.m4a');
+      const preview4 = createdAudios[4]!;
+      const mainAPlayCallsBeforeSwitch = vi.mocked(mainEl.play).mock.calls.length;
+      await engine.playStation(stationB);
+      expect(preview4.pause).toHaveBeenCalledTimes(1);
+      expect(engine.isPreviewPlaying()).toBe(false);
+      expect(engine.getState().activeStationId).toBe(stationB.id);
+      expect(vi.mocked(mainEl.play).mock.calls.length).toBe(mainAPlayCallsBeforeSwitch + 1);
+      expect(playedSrcs).toEqual(['https://example.com/b.mp3']);
+      srcSpy.mockRestore();
+    } finally {
+      unsubscribe();
+      globalThis.Audio = OriginalAudio;
+      engine.destroy();
+    }
+  });
 });

@@ -386,6 +386,7 @@ export class WebAudioEngine {
   private sleepFadeMultiplier = 1;
   private sleepFadeCompletedPaused = false;
   private mainWasPlayingBeforePreview = false;
+  private previewRequestSeq = 0;
   private mediaSessionNavHandlers: MediaSessionNavigationHandlers = {};
   private mediaSessionHandlersWired = false;
   private proceduralKeepaliveEl: HTMLAudioElement | null = null;
@@ -2054,7 +2055,7 @@ export class WebAudioEngine {
     const reqSeq = ++this.playRequestSeq;
     const hadActivePlayback = this.state.isPlaying || this.currentMode !== 'idle';
     this.cancelSleepFadeOut();
-    this.stopPreview();
+    this.stopPreview(false);
     this.stopBridgeSoundscapeImmediate();
     this.stopOfflinePlayback();
     this.beginStationCrossfade(hadActivePlayback);
@@ -2315,7 +2316,7 @@ export class WebAudioEngine {
 
     const hadActivePlayback = this.state.isPlaying || this.currentMode !== 'idle';
     this.cancelSleepFadeOut();
-    this.stopPreview();
+    this.stopPreview(false);
     this.stopBridgeSoundscapeImmediate();
     this.stopOfflinePlayback();
     this.beginStationCrossfade(hadActivePlayback);
@@ -2443,7 +2444,7 @@ export class WebAudioEngine {
     this.hlsMediaRetries = 0;
     this.playRequestSeq += 1;
     this.cancelSleepFadeOut();
-    this.stopPreview();
+    this.stopPreview(false);
     this.stopBridgeSoundscapeImmediate();
     this.pauseProceduralKeepalive();
     this.ensurePlaybackAudioSession();
@@ -2553,7 +2554,8 @@ export class WebAudioEngine {
     this.updateState({ currentTimeSec: clamped });
   }
 
-  public pause(): void {
+  private pauseMainPlayback(): void {
+    this.playRequestSeq += 1;
     this.userPaused = true;
     this.clearRecoveryTimers();
     this.cancelSleepFadeOut();
@@ -2604,7 +2606,13 @@ export class WebAudioEngine {
     });
   }
 
+  public pause(): void {
+    this.stopPreview(false);
+    this.pauseMainPlayback();
+  }
+
   public async resume(): Promise<void> {
+    this.stopPreview(false);
     this.userPaused = false;
     this.cancelSleepFadeOut();
     if (this.sleepFadeCompletedPaused) {
@@ -2612,6 +2620,15 @@ export class WebAudioEngine {
       this.sleepFadeCompletedPaused = false;
     }
     this.applyOutputVolumes();
+
+    if (
+      this.currentMode === 'idle' &&
+      this.overlayGenerators.length > 0 &&
+      this.audioCtx &&
+      this.isAudioContextSuspendedOrInterrupted(this.audioCtx)
+    ) {
+      await this.audioCtx.resume().catch(() => {});
+    }
 
     if (this.currentMode === 'offline') {
       this.ensurePlaybackAudioSession();
@@ -2726,7 +2743,7 @@ export class WebAudioEngine {
     this.cancelSunriseFadeIn();
     this.disarmAlarmFallback();
     this.cancelStationCrossfade();
-    this.stopPreview();
+    this.stopPreview(false);
     this.stopBridgeSoundscapeImmediate();
     this.pauseProceduralKeepalive();
     this.stopPrimarySoundscape();
@@ -2896,14 +2913,26 @@ export class WebAudioEngine {
   }
 
   public async playPreview(previewUrl: string): Promise<void> {
-    this.stopPreview();
-    if (!previewUrl) return;
-
-    this.mainWasPlayingBeforePreview = this.state.isPlaying;
-    if (this.mainWasPlayingBeforePreview) {
-      this.duckMultiplier = 0.08;
-      this.applyOutputVolumes();
+    if (!previewUrl) {
+      this.stopPreview(true);
+      return;
     }
+
+    const wasAlreadyPlaying =
+      this.state.isPlaying || this.state.isBuffering || this.mainWasPlayingBeforePreview;
+    const hadActiveOverlayOnly =
+      this.currentMode === 'idle' && this.overlayGenerators.length > 0;
+    this.stopPreview(false, false);
+
+    // Set isPreviewPlaying before pausing main so listeners never see a false blip
+    // that clears previewingKey in web-store.
+    this.state = { ...this.state, isPreviewPlaying: true };
+    if (this.state.isPlaying || this.state.isBuffering || hadActiveOverlayOnly) {
+      this.pauseMainPlayback();
+    }
+    this.mainWasPlayingBeforePreview = wasAlreadyPlaying || hadActiveOverlayOnly;
+    this.duckMultiplier = 1;
+    const seq = ++this.previewRequestSeq;
 
     if (typeof window === 'undefined' || typeof Audio === 'undefined') {
       this.updateState({ isPreviewPlaying: true });
@@ -2912,15 +2941,18 @@ export class WebAudioEngine {
 
     const preview = new Audio();
     preview.preload = 'auto';
+    preview.muted = this.muted;
     preview.volume = this.muted ? 0 : this.volume;
     preview.src = previewUrl;
 
     preview.addEventListener('ended', () => {
-      this.stopPreview();
+      if (this.previewAudioEl !== preview || seq !== this.previewRequestSeq) return;
+      this.stopPreview(true);
     });
 
     preview.addEventListener('error', () => {
-      this.stopPreview();
+      if (this.previewAudioEl !== preview || seq !== this.previewRequestSeq) return;
+      this.stopPreview(true);
     });
 
     this.previewAudioEl = preview;
@@ -2929,22 +2961,30 @@ export class WebAudioEngine {
     try {
       await preview.play();
     } catch {
-      this.stopPreview();
+      if (this.previewAudioEl === preview && seq === this.previewRequestSeq) {
+        this.stopPreview(true);
+      }
     }
   }
 
-  public stopPreview(): void {
-    if (this.previewAudioEl) {
-      this.previewAudioEl.pause();
-      this.previewAudioEl.removeAttribute('src');
-      this.previewAudioEl.load();
-      this.previewAudioEl = null;
+  public stopPreview(resumeMain = true, emitState = true): void {
+    const hadPreview = this.previewAudioEl !== null || this.state.isPreviewPlaying;
+    this.previewRequestSeq += 1;
+    const prevEl = this.previewAudioEl;
+    this.previewAudioEl = null;
+    if (prevEl) {
+      prevEl.pause();
+      prevEl.removeAttribute('src');
+      prevEl.load();
     }
     this.duckMultiplier = 1;
+    const shouldResume = resumeMain && hadPreview && this.mainWasPlayingBeforePreview;
     this.mainWasPlayingBeforePreview = false;
-    this.applyOutputVolumes();
-    if (this.state.isPreviewPlaying) {
+    if (emitState && this.state.isPreviewPlaying) {
       this.updateState({ isPreviewPlaying: false });
+    }
+    if (shouldResume) {
+      void this.resume();
     }
   }
 
