@@ -45,6 +45,7 @@ export function ShareModal() {
   const [pngDataUrl, setPngDataUrl] = useState<string>('');
   const [copiedImage, setCopiedImage] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   const track = sharePayload?.track ?? null;
   const station = sharePayload?.station ?? null;
@@ -52,13 +53,10 @@ export function ShareModal() {
     () => buildDesktopShareDeepLink(station, track),
     [station, track],
   );
-  const shareText = useMemo(() => {
-    const base = buildShareText(track, station);
-    if (shareUrl !== 'https://ez2listen.com' && base.endsWith('https://ez2listen.com')) {
-      return `${base.slice(0, -'https://ez2listen.com'.length)}${shareUrl}`;
-    }
-    return base;
-  }, [track, station, shareUrl]);
+  const shareText = useMemo(
+    () => buildShareText(track, station, { shareUrl }),
+    [track, station, shareUrl],
+  );
   const socialLinks = buildSocialShareUrls(shareText, shareUrl);
   const artworkSrc = track?.artworkUrl || station?.artworkUrl || '';
 
@@ -139,6 +137,21 @@ export function ShareModal() {
     }
   };
 
+  const handleCopyLink = async () => {
+    let ok = false;
+    if (typeof window !== 'undefined' && window.ez2listen?.copyText) {
+      ok = await window.ez2listen.copyText(shareUrl);
+    } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(shareUrl);
+      ok = true;
+    }
+    if (ok) {
+      setCopiedUrl(true);
+      showToast('Direct Listen Together link copied to clipboard.');
+      setTimeout(() => setCopiedUrl(false), 2000);
+    }
+  };
+
   const handleCopyText = async () => {
     let ok = false;
     if (typeof window !== 'undefined' && window.ez2listen?.copyText) {
@@ -181,9 +194,11 @@ export function ShareModal() {
       <div className="mica-panel-elevated w-full max-w-2xl rounded-2xl p-6">
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-slate-100">Share Now Playing</h2>
+            <h2 className="text-base font-semibold text-slate-100">
+              Listen Together — Share Live Station
+            </h2>
             <p className="text-xs text-slate-400">
-              1080×1080 Canvas PNG Share Card · Zero-Ad Radio
+              Send a direct EZ2Listen link so friends tune into the exact same live music
             </p>
           </div>
           <button
@@ -214,9 +229,19 @@ export function ShareModal() {
               <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-200 select-text">
                 {shareText}
               </div>
+              <p className="mt-2 truncate font-mono text-[11px] text-sky-300">{shareUrl}</p>
             </div>
 
             <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyLink()}
+                className="flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                {copiedUrl ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                {copiedUrl ? 'Copied Direct Link' : 'Copy Direct Link'}
+              </button>
+
               <button
                 type="button"
                 onClick={() => void handleCopyPng()}

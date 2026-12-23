@@ -343,6 +343,7 @@ export interface WebPlayerState {
   nowPlaying: NowPlayingTrack | null;
   isPlaying: boolean;
   isBuffering: boolean;
+  autoplayBlocked: boolean;
   dspActive: boolean;
   adShieldActive: boolean;
   adShieldReason?: string;
@@ -877,7 +878,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         engine.subscribe((engineState) => {
           set((prev) => {
             let nextStreamErrorPrompt = prev.streamErrorPrompt;
-            if (engineState.isPlaying) {
+            if (engineState.isPlaying || engineState.autoplayBlocked) {
               nextStreamErrorPrompt = null;
             } else if (
               engineState.status === 'error' &&
@@ -894,6 +895,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
             return {
               isPlaying: engineState.isPlaying,
               isBuffering: engineState.isBuffering,
+              autoplayBlocked: Boolean(engineState.autoplayBlocked),
               dspActive: engineState.dspActive,
               adShieldActive: engineState.adShieldActive,
               adShieldReason: engineState.adShieldReason,
@@ -989,6 +991,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
         nowPlaying: null,
         isPlaying: false,
         isBuffering: false,
+        autoplayBlocked: false,
         dspActive: false,
         adShieldActive: false,
         adShieldReason: undefined,
@@ -1145,6 +1148,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           set({
             activeStation: station,
             nowPlaying: null,
+            autoplayBlocked: false,
             adShieldActive: false,
             adShieldReason: undefined,
             activeOfflinePackId: null,
@@ -1181,7 +1185,7 @@ export const useWebPlayerStore = create<WebPlayerState>()(
           if (typeof window !== 'undefined') {
             nowPlayingPollTimer = setInterval(() => {
               const current = get();
-              if (current.activeStation && current.isPlaying) {
+              if (current.activeStation && (current.isPlaying || current.autoplayBlocked)) {
                 void current.refreshNowPlaying();
               }
             }, NOW_PLAYING_POLL_MS);

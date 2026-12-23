@@ -32,6 +32,7 @@ import {
   Plus,
   Radio,
   Search,
+  Share2,
   Sparkles,
   Square,
   Trash2,
@@ -87,6 +88,7 @@ export interface StationBrowserProps {
   onPlayStation: (station: Station) => void;
   onTogglePlayPause: () => void;
   onTogglePin: (station: Station) => void;
+  onShareStation?: (station: Station) => void;
   localCountryCode?: string;
   detectedCountryCode?: string | null;
   isManualCountry?: boolean;
@@ -787,6 +789,7 @@ export const StationBrowser = React.memo(function StationBrowser({
   onPlayStation,
   onTogglePlayPause,
   onTogglePin,
+  onShareStation,
   localCountryCode,
   detectedCountryCode = null,
   isManualCountry = false,
@@ -1235,27 +1238,40 @@ export const StationBrowser = React.memo(function StationBrowser({
                       </span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onTogglePin(station)}
-                      aria-label={
-                        isPinned
-                          ? formatTemplate(dict.browser.unpinStationAria, { name: displayName })
-                          : formatTemplate(dict.browser.pinStationAria, { name: displayName })
-                      }
-                      title={
-                        isPinned
-                          ? dict.browser.removeFromFavoritesTitle
-                          : dict.browser.saveToFavoritesTitle
-                      }
-                      className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl p-2 transition ${
-                        isPinned
-                          ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
-                          : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      <Pin className={`h-4 w-4 ${isPinned ? 'fill-current' : ''}`} />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {isActive && onShareStation ? (
+                        <button
+                          type="button"
+                          onClick={() => onShareStation(station)}
+                          aria-label={`Share ${displayName}`}
+                          title={`Share ${displayName}`}
+                          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl p-2 text-[#3b6df6] transition hover:bg-[#3b6df6]/10 dark:text-sky-400 dark:hover:bg-sky-400/15"
+                        >
+                          <Share2 className="h-4 w-4" />
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => onTogglePin(station)}
+                        aria-label={
+                          isPinned
+                            ? formatTemplate(dict.browser.unpinStationAria, { name: displayName })
+                            : formatTemplate(dict.browser.pinStationAria, { name: displayName })
+                        }
+                        title={
+                          isPinned
+                            ? dict.browser.removeFromFavoritesTitle
+                            : dict.browser.saveToFavoritesTitle
+                        }
+                        className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl p-2 transition ${
+                          isPinned
+                            ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
+                            : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <Pin className={`h-4 w-4 ${isPinned ? 'fill-current' : ''}`} />
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -1806,23 +1822,36 @@ export const StationBrowser = React.memo(function StationBrowser({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onTogglePin(station)}
-                  aria-label={
-                    isPinned
-                      ? formatTemplate(dict.browser.unpinStationAria, { name: displayName })
-                      : formatTemplate(dict.browser.pinStationAria, { name: displayName })
-                  }
-                  title={isPinned ? dict.browser.unpinStationTitle : dict.browser.pinStationTitle}
-                  className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl p-2 transition ${
-                    isPinned
-                      ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
-                      : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Pin className={`h-4 w-4 ${isPinned ? 'fill-current' : ''}`} />
-                </button>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  {isActive && onShareStation ? (
+                    <button
+                      type="button"
+                      onClick={() => onShareStation(station)}
+                      aria-label={`Share ${displayName}`}
+                      title={`Share ${displayName}`}
+                      className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl p-2 text-[#3b6df6] transition hover:bg-[#3b6df6]/10 dark:text-sky-400 dark:hover:bg-sky-400/15"
+                    >
+                      <Share2 className="h-4 w-4" />
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => onTogglePin(station)}
+                    aria-label={
+                      isPinned
+                        ? formatTemplate(dict.browser.unpinStationAria, { name: displayName })
+                        : formatTemplate(dict.browser.pinStationAria, { name: displayName })
+                    }
+                    title={isPinned ? dict.browser.unpinStationTitle : dict.browser.pinStationTitle}
+                    className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl p-2 transition ${
+                      isPinned
+                        ? 'bg-[#3b6df6]/12 text-[#3b6df6] dark:bg-sky-400/15 dark:text-sky-400'
+                        : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Pin className={`h-4 w-4 ${isPinned ? 'fill-current' : ''}`} />
+                  </button>
+                </div>
               </article>
             );
           })}

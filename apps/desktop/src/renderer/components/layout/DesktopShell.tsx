@@ -1286,6 +1286,8 @@ export function DesktopAppRoot() {
   const closeShareModal = usePlayerStore((s) => s.closeShareModal);
   const stations = usePlayerStore((s) => s.stations);
   const activeStation = usePlayerStore((s) => s.activeStation);
+  const playStation = usePlayerStore((s) => s.playStation);
+  const showToast = usePlayerStore((s) => s.showToast);
   const brokenUndoToast = usePlayerStore((s) => s.brokenUndoToast);
   const streamErrorPrompt = usePlayerStore((s) => s.streamErrorPrompt);
   const feedbackErrorToast = usePlayerStore((s) => s.feedbackErrorToast);
@@ -1310,6 +1312,46 @@ export function DesktopAppRoot() {
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryId | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [pendingDeepLinkTarget, setPendingDeepLinkTarget] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleDeepLink = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          action?: string;
+          stationId?: string | null;
+          soundscapeId?: string | null;
+        }>
+      ).detail;
+      if (!detail || typeof detail !== 'object') return;
+      if (detail.action === 'station' && detail.stationId) {
+        setPendingDeepLinkTarget(detail.stationId.trim());
+      } else if (detail.action === 'soundscape' && detail.soundscapeId) {
+        setPendingDeepLinkTarget(`soundscape:${detail.soundscapeId.trim()}`);
+      } else if (detail.stationId) {
+        setPendingDeepLinkTarget(detail.stationId.trim());
+      }
+    };
+
+    window.addEventListener('ez2listen:deep-link', handleDeepLink);
+    return () => window.removeEventListener('ez2listen:deep-link', handleDeepLink);
+  }, []);
+
+  useEffect(() => {
+    if (!pendingDeepLinkTarget || stations.length === 0) return;
+    const targetLower = pendingDeepLinkTarget.toLowerCase();
+    const matched = stations.find(
+      (s) =>
+        s.id.toLowerCase() === targetLower ||
+        (s.slug !== undefined && s.slug.toLowerCase() === targetLower) ||
+        s.remoteId.toLowerCase() === targetLower ||
+        (!targetLower.includes(':') && s.id.toLowerCase() === `soundscape:${targetLower}`),
+    );
+    if (!matched) return;
+    setPendingDeepLinkTarget(null);
+    void playStation(matched);
+    showToast(`Listening together: ${matched.name}`);
+  }, [pendingDeepLinkTarget, stations, playStation, showToast]);
 
   const isMiniMode = useMemo(() => {
     if (typeof window === 'undefined') return false;

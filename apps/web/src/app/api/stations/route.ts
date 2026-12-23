@@ -16,6 +16,7 @@ import {
 import { filterOnlineStations } from '../../../lib/station-health';
 import { getStationFeedbackStore } from '../../../lib/station-feedback-store';
 import { normalizeCountryCode } from '../../../lib/countries';
+import { resolveSharedStation } from '../../../lib/resolve-shared-station';
 
 const VALID_PRESETS: ReadonlySet<EmbedPreset> = new Set<EmbedPreset>([
   'sleep',
@@ -191,6 +192,28 @@ export async function GET(request: Request): Promise<NextResponse> {
   const preset: EmbedPreset | null = VALID_PRESETS.has(presetRaw as EmbedPreset)
     ? (presetRaw as EmbedPreset)
     : null;
+
+  const idRaw = url.searchParams.get('id')?.trim() ?? '';
+  if (idRaw) {
+    const station = await resolveSharedStation(idRaw, {
+      lobbySafeOnly: preset === 'lobby-safe',
+    });
+    return NextResponse.json(
+      {
+        station,
+        stations: station ? [station] : [],
+        count: station ? 1 : 0,
+      },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': station
+            ? 'public, s-maxage=300, stale-while-revalidate=600'
+            : 'no-store',
+        },
+      },
+    );
+  }
 
   const requestedProviders = providerRaw
     ? providerRaw

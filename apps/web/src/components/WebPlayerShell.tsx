@@ -6,6 +6,7 @@ import type {
   ArtistDiscoveryMatch,
   CuratedMixRecipe,
   EqBandGain,
+  NowPlayingTrack,
   PassportChallengeSnapshot,
   SoundscapeId,
   Station,
@@ -39,6 +40,7 @@ import {
   Heart,
   Layers,
   LayoutGrid,
+  Loader2,
   Maximize2,
   Pause,
   PictureInPicture2,
@@ -86,6 +88,7 @@ import { useI18n } from '../lib/i18n/context';
 import { getStationDisplayName } from '../lib/i18n/display';
 import { formatTemplate } from '../lib/i18n/locales';
 import { getShellUiCopy } from '../lib/i18n/shell-ui-copy';
+import { getListenTogetherCopy } from '../lib/listen-together-copy';
 import type { BuiltinEqPresetId } from '../lib/i18n/types';
 import {
   detectCountryFromBrowserSignals,
@@ -153,6 +156,9 @@ export interface WebPlayerShellProps {
   initialWorldMapHubId?: string | null;
   initialAmbassadorCode?: string | null;
   initialHostRef?: string | null;
+  initialSharedStation?: Station | null;
+  initialSharedNowPlaying?: NowPlayingTrack | null;
+  initialTogetherMode?: boolean;
   beforeFooter?: React.ReactNode;
 }
 
@@ -358,10 +364,14 @@ export function WebPlayerShell({
   initialWorldMapHubId = null,
   initialAmbassadorCode = null,
   initialHostRef = null,
+  initialSharedStation = null,
+  initialSharedNowPlaying = null,
+  initialTogetherMode = false,
   beforeFooter,
 }: WebPlayerShellProps): React.ReactElement {
   const { locale, dict } = useI18n();
   const isRo = locale === 'ro';
+  const listenTogetherCopy = useMemo(() => getListenTogetherCopy(locale), [locale]);
   const offlineCopy = useOfflinePacksCopy();
   const {
     stations: storeStations,
@@ -371,6 +381,7 @@ export function WebPlayerShell({
     nowPlaying,
     isPlaying,
     isBuffering,
+    autoplayBlocked,
     dspActive,
     blockedAdsCount,
     likedSongs,
@@ -515,6 +526,7 @@ export function WebPlayerShell({
       nowPlaying: s.nowPlaying,
       isPlaying: s.isPlaying,
       isBuffering: s.isBuffering,
+      autoplayBlocked: s.autoplayBlocked,
       dspActive: s.dspActive,
       blockedAdsCount: s.blockedAdsCount,
       likedSongs: s.likedSongs,
@@ -687,6 +699,16 @@ export function WebPlayerShell({
   const [mixModalOpen, setMixModalOpen] = useState(false);
   const [referralModalOpen, setReferralModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shareModalStationOverride, setShareModalStationOverride] = useState<Station | null>(null);
+  const [resolvedRemoteSharedStation, setResolvedRemoteSharedStation] = useState<Station | null>(
+    initialSharedStation ?? null,
+  );
+  const [loadingSharedStation, setLoadingSharedStation] = useState(false);
+  const [sharedStationNotFound, setSharedStationNotFound] = useState(false);
+  const [togetherBannerDismissed, setTogetherBannerDismissed] = useState(false);
+  const [togetherMode, setTogetherMode] = useState<boolean>(
+    () => Boolean(initialTogetherMode || initialStationParam || initialSoundscapeParam),
+  );
   const [installModalOpen, setInstallModalOpen] = useState(initialInstallOpen);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [passportModalOpen, setPassportModalOpen] = useState(false);
@@ -781,6 +803,8 @@ export function WebPlayerShell({
     },
   );
   const deepLinkOverlayAutoAppliedRef = useRef(false);
+  const deepLinkStationAutoPlayRef = useRef<string | null>(null);
+  const fetchedSharedStationIdRef = useRef<string | null>(null);
   const deepLinkPomodoroAppliedRef = useRef(false);
   const deepLinkAlarmAppliedRef = useRef(false);
   const deepLinkCircadianAppliedRef = useRef(false);
@@ -854,22 +878,42 @@ export function WebPlayerShell({
   const deepLinkStationMatch = useMemo(() => {
     if (!pendingDeepLinkStation) return null;
     const targetLower = pendingDeepLinkStation.trim().toLowerCase();
-    const candidates =
-      stations.length > 0
-        ? stations
-        : getSoundscapeStations();
-    const matched =
-      candidates.find(
-        (s) =>
-          s.id.toLowerCase() === targetLower ||
-          (s.slug && s.slug.toLowerCase() === targetLower) ||
-          s.remoteId.toLowerCase() === targetLower,
-      ) ?? null;
+    const soundscapeCandidate = targetLower.includes(':') ? null : `soundscape:${targetLower}`;
+    const matchesExactId = (s: Station): boolean => {
+      const idLower = s.id.toLowerCase();
+      return (
+        idLower === targetLower ||
+        (soundscapeCandidate !== null && idLower === soundscapeCandidate)
+      );
+    };
+    const matchesFallback = (s: Station): boolean =>
+      (s.slug !== undefined && s.slug.toLowerCase() === targetLower) ||
+      s.remoteId.toLowerCase() === targetLower;
+
+    const candidates = [
+      ...(resolvedRemoteSharedStation ? [resolvedRemoteSharedStation] : []),
+      ...stations,
+      ...localCountryStations,
+      ...remoteStations,
+      ...favoriteStations,
+      ...customStations,
+      ...getSoundscapeStations(),
+    ];
+    const matched = candidates.find(matchesExactId) ?? candidates.find(matchesFallback) ?? null;
     if (matched && isLobbySafeLocked && matched.lobbySafe !== true) {
       return null;
     }
     return matched;
-  }, [pendingDeepLinkStation, stations, isLobbySafeLocked]);
+  }, [
+    pendingDeepLinkStation,
+    resolvedRemoteSharedStation,
+    stations,
+    localCountryStations,
+    remoteStations,
+    favoriteStations,
+    customStations,
+    isLobbySafeLocked,
+  ]);
 
   // Sync URL deep-links (`?stay=`, `?preset=`, `?station=`, `?mix=`, `?cat=`, `?country=`, `?soundscape=`, `?install=`, `?amb=`, `?hostRef=`) on mount
   useEffect(() => {
@@ -1042,25 +1086,92 @@ export function WebPlayerShell({
     updateWakeAlarm,
   ]);
 
-  // Automatically apply shared Radio + Ambience Overlay (?station=...&overlay=...) on initial load
+  // Fetch shared station via /api/stations?id=... if not already in initial/local catalogs (e.g. RadioBrowser UUID)
   useEffect(() => {
-    if (deepLinkOverlayAutoAppliedRef.current) return;
+    if (!pendingDeepLinkStation || deepLinkStationMatch) {
+      setLoadingSharedStation(false);
+      return;
+    }
+    const fetchKey = `${pendingDeepLinkStation.trim().toLowerCase()}|${isLobbySafeLocked ? '1' : '0'}`;
+    if (fetchedSharedStationIdRef.current === fetchKey) return;
+    fetchedSharedStationIdRef.current = fetchKey;
+
+    let cancelled = false;
+    setLoadingSharedStation(true);
+    setSharedStationNotFound(false);
+
+    const apiUrl = `/api/stations?id=${encodeURIComponent(pendingDeepLinkStation)}${
+      isLobbySafeLocked ? '&preset=lobby-safe' : ''
+    }`;
+    fetch(apiUrl)
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as { station?: Station | null };
+      })
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.station) {
+          setResolvedRemoteSharedStation(data.station);
+          setSharedStationNotFound(false);
+          setTogetherMode(true);
+          setTogetherBannerDismissed(false);
+        } else {
+          setSharedStationNotFound(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSharedStationNotFound(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingSharedStation(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingDeepLinkStation, deepLinkStationMatch, isLobbySafeLocked]);
+
+  // Automatically tune shared Radio station (and optional Ambience Overlay) on initial load
+  useEffect(() => {
     if (isLobbySafeLocked) return;
-    if (!pendingDeepLinkOverlay || pendingDeepLinkOverlay.length === 0) return;
+    if (pendingDeepLinkMix && pendingDeepLinkMix.length > 0) return;
+
+    const hasOverlay = Boolean(pendingDeepLinkOverlay && pendingDeepLinkOverlay.length > 0);
 
     if (pendingDeepLinkStation) {
       if (!deepLinkStationMatch) return;
-      deepLinkOverlayAutoAppliedRef.current = true;
-      void (async () => {
-        await setOverlayLayers(pendingDeepLinkOverlay);
-        await playStation(deepLinkStationMatch);
-      })();
+      if (hasOverlay && !deepLinkOverlayAutoAppliedRef.current) {
+        deepLinkOverlayAutoAppliedRef.current = true;
+        deepLinkStationAutoPlayRef.current = deepLinkStationMatch.id;
+        setTogetherMode(true);
+        setTogetherBannerDismissed(false);
+        void (async () => {
+          if (pendingDeepLinkOverlay) {
+            await setOverlayLayers(pendingDeepLinkOverlay);
+          }
+          await playStation(deepLinkStationMatch);
+        })();
+        return;
+      }
+      if (deepLinkStationAutoPlayRef.current !== deepLinkStationMatch.id) {
+        deepLinkStationAutoPlayRef.current = deepLinkStationMatch.id;
+        setTogetherMode(true);
+        setTogetherBannerDismissed(false);
+        void playStation(deepLinkStationMatch);
+      }
       return;
     }
 
-    deepLinkOverlayAutoAppliedRef.current = true;
-    void setOverlayLayers(pendingDeepLinkOverlay);
+    if (hasOverlay && !deepLinkOverlayAutoAppliedRef.current && pendingDeepLinkOverlay) {
+      deepLinkOverlayAutoAppliedRef.current = true;
+      void setOverlayLayers(pendingDeepLinkOverlay);
+    }
   }, [
+    pendingDeepLinkMix,
     pendingDeepLinkOverlay,
     pendingDeepLinkStation,
     deepLinkStationMatch,
@@ -1456,6 +1567,12 @@ export function WebPlayerShell({
   }, [activeStation, pinnedStationIds]);
 
   const handlePlayStation = (station: Station): void => {
+    if (deepLinkStationMatch && station.id !== deepLinkStationMatch.id) {
+      setPendingDeepLinkStation(null);
+      setResolvedRemoteSharedStation(null);
+      setSharedStationNotFound(false);
+      setTogetherMode(false);
+    }
     void playStation(station);
   };
 
@@ -2044,56 +2161,181 @@ export function WebPlayerShell({
               </button>
             </div>
           </div>
-        ) : deepLinkStationMatch ? (
+        ) : !togetherBannerDismissed &&
+          (deepLinkStationMatch || loadingSharedStation || (pendingDeepLinkStation && sharedStationNotFound)) ? (
           <div
             role="region"
-            aria-label="Shared station"
-            className="apple-glass mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs text-slate-800 dark:text-slate-100"
+            data-testid="listen-together-banner"
+            aria-label={listenTogetherCopy.modalTitle}
+            className="apple-glass mb-5 rounded-3xl border border-[#3b6df6]/25 bg-white/80 p-4 text-xs text-slate-800 shadow-lg dark:border-sky-400/25 dark:bg-slate-900/75 dark:text-slate-100"
           >
-            <div className="flex items-center gap-2.5">
-              <Radio className="h-4 w-4 shrink-0 text-[#3b6df6] dark:text-sky-400" />
-              <div>
-                <p>
-                  <strong className="font-semibold">
-                    {getStationDisplayName(deepLinkStationMatch, dict)}
-                  </strong>{' '}
-                  — {deepLinkStationMatch.description ?? deepLinkStationMatch.brandName ?? 'Zero-Ad Radio'}
-                </p>
-                {pendingDeepLinkOverlay && pendingDeepLinkOverlay.length > 0 ? (
-                  <p className="mt-0.5 font-mono text-[11px] text-[#3b6df6] dark:text-sky-300">
-                    + Ambience: {serializeSoundscapeMix(pendingDeepLinkOverlay)}
-                  </p>
-                ) : null}
+            {loadingSharedStation && !deepLinkStationMatch ? (
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#3b6df6] dark:text-sky-400" />
+                  <p className="font-medium">{listenTogetherCopy.loadingStation}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTogetherBannerDismissed(true)}
+                  aria-label={listenTogetherCopy.dismissAria}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (pendingDeepLinkOverlay && pendingDeepLinkOverlay.length > 0) {
-                    void setOverlayLayers(pendingDeepLinkOverlay);
-                    setPendingDeepLinkOverlay(null);
-                  }
-                  void playStation(deepLinkStationMatch);
-                  setPendingDeepLinkStation(null);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#3b6df6] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2b5ce6]"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>{dict.common.play}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingDeepLinkStation(null);
-                  setPendingDeepLinkOverlay(null);
-                }}
-                aria-label="Dismiss shared station"
-                className="rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+            ) : !deepLinkStationMatch ? (
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Radio className="h-4 w-4 shrink-0 text-amber-500" />
+                  <p className="font-medium">{listenTogetherCopy.stationNotFound}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTogetherBannerDismissed(true);
+                    setPendingDeepLinkStation(null);
+                  }}
+                  aria-label={listenTogetherCopy.dismissAria}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (() => {
+              const isSharedActive = activeStation?.id === deepLinkStationMatch.id;
+              const isSharedLivePlaying = isSharedActive && isPlaying;
+              const displayedTrack = isSharedActive
+                ? nowPlaying ?? initialSharedNowPlaying
+                : initialSharedNowPlaying;
+              const sharedDisplayName = getStationDisplayName(deepLinkStationMatch, dict);
+              const sharedPrimaryStream = deepLinkStationMatch.streams[0];
+              const sharedSubtitle = [
+                deepLinkStationMatch.brandName,
+                deepLinkStationMatch.countryCode,
+                sharedPrimaryStream?.label ?? sharedPrimaryStream?.codec,
+              ]
+                .filter(Boolean)
+                .join(' · ');
+
+              return (
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-start gap-3 sm:items-center">
+                    <div
+                      className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl text-white shadow-sm"
+                      style={{
+                        background: `linear-gradient(135deg, ${deepLinkStationMatch.accentPrimary ?? '#3b6df6'}, ${deepLinkStationMatch.accentSecondary ?? '#6366f1'})`,
+                      }}
+                    >
+                      {deepLinkStationMatch.artworkUrl ? (
+                        <img
+                          src={deepLinkStationMatch.artworkUrl}
+                          alt={sharedDisplayName}
+                          className="h-12 w-12 object-cover"
+                        />
+                      ) : (
+                        <Radio className="h-5 w-5" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+                        <span>
+                          {togetherMode || isSharedLivePlaying
+                            ? listenTogetherCopy.badgeLive
+                            : listenTogetherCopy.modalTitle}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate text-sm font-bold text-slate-900 dark:text-white">
+                        {sharedDisplayName}
+                        {sharedSubtitle ? (
+                          <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">
+                            {sharedSubtitle}
+                          </span>
+                        ) : null}
+                      </p>
+                      {displayedTrack?.title ? (
+                        <p className="mt-0.5 truncate text-xs font-medium text-[#2563eb] dark:text-sky-300">
+                          {listenTogetherCopy.playingNowPrefix}{' '}
+                          {displayedTrack.artist
+                            ? `${displayedTrack.artist} — ${displayedTrack.title}`
+                            : displayedTrack.title}
+                        </p>
+                      ) : (
+                        <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                          {isSharedActive && isBuffering
+                            ? listenTogetherCopy.tuningInLabel
+                            : autoplayBlocked && isSharedActive
+                              ? listenTogetherCopy.autoplayPromptHint
+                              : listenTogetherCopy.invitedSubtitle}
+                        </p>
+                      )}
+                      {autoplayBlocked && isSharedActive && displayedTrack?.title ? (
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {listenTogetherCopy.autoplayPromptHint}
+                        </p>
+                      ) : null}
+                      {pendingDeepLinkOverlay && pendingDeepLinkOverlay.length > 0 ? (
+                        <p className="mt-0.5 font-mono text-[11px] text-[#3b6df6] dark:text-sky-300">
+                          + Ambience: {serializeSoundscapeMix(pendingDeepLinkOverlay)}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {isSharedLivePlaying ? (
+                      <>
+                        <span className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-emerald-500/15 px-3.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                          <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                          <span>{listenTogetherCopy.listeningTogetherLive}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShareModalStationOverride(deepLinkStationMatch);
+                            setShareModalOpen(true);
+                          }}
+                          className="apple-glass-pill inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-[#3b6df6] transition hover:bg-white dark:text-sky-300 dark:hover:bg-slate-800/80"
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                          <span>{listenTogetherCopy.shareAgainCta}</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="listen-together-play-btn"
+                        onClick={() => {
+                          if (pendingDeepLinkOverlay && pendingDeepLinkOverlay.length > 0) {
+                            void setOverlayLayers(pendingDeepLinkOverlay);
+                            setPendingDeepLinkOverlay(null);
+                          }
+                          setTogetherMode(true);
+                          void playStation(deepLinkStationMatch);
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#3b6df6] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2b5ce6]"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        <span>{listenTogetherCopy.joinLiveCta}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTogetherBannerDismissed(true);
+                        setPendingDeepLinkStation(null);
+                        setPendingDeepLinkOverlay(null);
+                      }}
+                      aria-label={listenTogetherCopy.dismissAria}
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full p-1 text-slate-400 transition hover:bg-slate-900/5 hover:text-slate-700 dark:hover:bg-white/10"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         ) : null}
 
@@ -2194,6 +2436,10 @@ export function WebPlayerShell({
             void togglePlayPause();
           }}
           onTogglePin={togglePinStation}
+          onShareStation={(station) => {
+            setShareModalStationOverride(station);
+            setShareModalOpen(true);
+          }}
           localCountryCode={activeCountryCode}
           detectedCountryCode={detectedCountryCode}
           isManualCountry={preferredCountryCode !== null}
@@ -2622,6 +2868,21 @@ export function WebPlayerShell({
                   >
                     <SkipForward className="h-4 w-4" />
                   </button>
+
+                  <button
+                    type="button"
+                    data-testid="dock-share-button"
+                    disabled={!activeStation}
+                    onClick={() => {
+                      setShareModalStationOverride(null);
+                      setShareModalOpen(true);
+                    }}
+                    aria-label={listenTogetherCopy.shareStationAria}
+                    title={listenTogetherCopy.shareStationAria}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40 sm:h-11 sm:w-11 md:h-10 md:w-10 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400"
+                  >
+                    <Share2 className="h-4 w-4" />
+                  </button>
                 </div>
 
                 <button
@@ -2684,16 +2945,6 @@ export function WebPlayerShell({
                     }`}
                   >
                     <Pin className={`h-4 w-4 ${isActiveStationPinned ? 'fill-current' : ''}`} />
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!activeStation}
-                    onClick={() => setShareModalOpen(true)}
-                    aria-label={dict.player.shareCurrentTrack}
-                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/5 hover:text-[#3b6df6] disabled:cursor-not-allowed disabled:opacity-40 md:h-10 md:w-10 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-sky-400"
-                  >
-                    <Share2 className="h-4 w-4" />
                   </button>
 
                   {pomodoroIsActive ? (
@@ -3214,11 +3465,18 @@ export function WebPlayerShell({
 
       <WebShareModal
         open={shareModalOpen}
-        onClose={() => setShareModalOpen(false)}
-        track={nowPlaying}
-        station={activeStation}
-        activeMixLayers={activeMixLayers}
-        overlayLayers={overlayLayers}
+        onClose={() => {
+          setShareModalOpen(false);
+          setShareModalStationOverride(null);
+        }}
+        track={
+          shareModalStationOverride && shareModalStationOverride.id !== activeStation?.id
+            ? null
+            : nowPlaying
+        }
+        station={shareModalStationOverride ?? activeStation}
+        activeMixLayers={shareModalStationOverride ? [] : activeMixLayers}
+        overlayLayers={shareModalStationOverride ? [] : overlayLayers}
         blockedAdsCount={blockedAdsCount}
         ambassadorCode={ambassadorCode}
         lobbySafeLocked={isLobbySafeLocked}

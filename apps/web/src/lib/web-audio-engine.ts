@@ -45,6 +45,7 @@ export interface WebAudioEngineState {
   status: StreamTelemetry['status'];
   isPlaying: boolean;
   isBuffering: boolean;
+  autoplayBlocked?: boolean;
   dspActive: boolean;
   adShieldActive: boolean;
   adShieldReason?: string;
@@ -400,6 +401,7 @@ export class WebAudioEngine {
     status: 'idle',
     isPlaying: false,
     isBuffering: false,
+    autoplayBlocked: false,
     dspActive: false,
     adShieldActive: false,
     activeStationId: null,
@@ -1291,10 +1293,22 @@ export class WebAudioEngine {
             this.scheduleStreamRecovery('hls-play-error');
             return;
           }
+          if (this.isAutoplayBlockedError(err)) {
+            this.updateState({
+              status: 'paused',
+              isPlaying: false,
+              isBuffering: false,
+              autoplayBlocked: true,
+              dspActive: usingCors && this.corsMediaSourceNode !== null,
+              errorMessage: undefined,
+            });
+            return;
+          }
           this.updateState({
             status: 'error',
             isPlaying: false,
             isBuffering: false,
+            autoplayBlocked: false,
             dspActive: usingCors && this.corsMediaSourceNode !== null,
             errorMessage: err instanceof Error ? err.message : 'Unable to start HLS playback.',
           });
@@ -1372,6 +1386,7 @@ export class WebAudioEngine {
         status: 'playing',
         isPlaying: true,
         isBuffering: false,
+        autoplayBlocked: false,
         dspActive: false,
         errorMessage: undefined,
       });
@@ -1381,10 +1396,22 @@ export class WebAudioEngine {
         this.scheduleStreamRecovery('error');
         return;
       }
+      if (this.isAutoplayBlockedError(err)) {
+        this.updateState({
+          status: 'paused',
+          isPlaying: false,
+          isBuffering: false,
+          autoplayBlocked: true,
+          dspActive: false,
+          errorMessage: undefined,
+        });
+        return;
+      }
       this.updateState({
         status: 'error',
         isPlaying: false,
         isBuffering: false,
+        autoplayBlocked: false,
         dspActive: false,
         errorMessage: err instanceof Error ? err.message : 'Playback blocked or stream unreachable.',
       });
@@ -2119,11 +2146,30 @@ export class WebAudioEngine {
       }
 
       if (reqSeq !== this.playRequestSeq) return;
+      if (ctx && (ctx.state as string) === 'suspended') {
+        this.applyOutputVolumes();
+        this.updateState({
+          status: 'paused',
+          isPlaying: false,
+          isBuffering: false,
+          autoplayBlocked: true,
+          dspActive: true,
+          adShieldActive: false,
+          adShieldReason: undefined,
+          activeStationId: station.id,
+          activeStreamUrl: endpoint.url,
+          currentTimeSec: 0,
+          durationSec: 0,
+          errorMessage: undefined,
+        });
+        return;
+      }
       this.applyOutputVolumes();
       this.updateState({
         status: 'playing',
         isPlaying: true,
         isBuffering: false,
+        autoplayBlocked: false,
         dspActive: true,
         adShieldActive: false,
         adShieldReason: undefined,
@@ -2150,6 +2196,7 @@ export class WebAudioEngine {
       status: 'connecting',
       isPlaying: false,
       isBuffering: true,
+      autoplayBlocked: false,
       dspActive: false,
       adShieldActive: false,
       adShieldReason: undefined,
@@ -2226,6 +2273,7 @@ export class WebAudioEngine {
             status: 'playing',
             isPlaying: true,
             isBuffering: false,
+            autoplayBlocked: false,
             dspActive: true,
             errorMessage: undefined,
           });
@@ -2234,11 +2282,12 @@ export class WebAudioEngine {
           if (reqSeq !== this.playRequestSeq) return;
           if (this.isAutoplayBlockedError(err)) {
             this.updateState({
-              status: 'error',
+              status: 'paused',
               isPlaying: false,
               isBuffering: false,
+              autoplayBlocked: true,
               dspActive: true,
-              errorMessage: err instanceof Error ? err.message : 'Playback blocked or stream unreachable.',
+              errorMessage: undefined,
             });
             return;
           }
@@ -2278,6 +2327,7 @@ export class WebAudioEngine {
         status: 'playing',
         isPlaying: true,
         isBuffering: false,
+        autoplayBlocked: false,
         dspActive: false,
         errorMessage: undefined,
       });
@@ -2287,10 +2337,22 @@ export class WebAudioEngine {
         this.scheduleStreamRecovery('error');
         return;
       }
+      if (this.isAutoplayBlockedError(err)) {
+        this.updateState({
+          status: 'paused',
+          isPlaying: false,
+          isBuffering: false,
+          autoplayBlocked: true,
+          dspActive: false,
+          errorMessage: undefined,
+        });
+        return;
+      }
       this.updateState({
         status: 'error',
         isPlaying: false,
         isBuffering: false,
+        autoplayBlocked: false,
         dspActive: false,
         errorMessage: err instanceof Error ? err.message : 'Playback blocked or stream unreachable.',
       });
@@ -2375,6 +2437,7 @@ export class WebAudioEngine {
       status: 'playing',
       isPlaying: true,
       isBuffering: false,
+      autoplayBlocked: false,
       dspActive: true,
       adShieldActive: false,
       adShieldReason: undefined,
@@ -2515,6 +2578,7 @@ export class WebAudioEngine {
       status: 'connecting',
       isPlaying: false,
       isBuffering: true,
+      autoplayBlocked: false,
       dspActive: dspConnected,
       adShieldActive: false,
       adShieldReason: undefined,
@@ -2531,6 +2595,7 @@ export class WebAudioEngine {
         status: 'playing',
         isPlaying: true,
         isBuffering: false,
+        autoplayBlocked: false,
         dspActive: dspConnected,
         errorMessage: undefined,
       });
@@ -2603,6 +2668,7 @@ export class WebAudioEngine {
       status: 'paused',
       isPlaying: false,
       isBuffering: false,
+      autoplayBlocked: false,
     });
   }
 
@@ -2757,6 +2823,7 @@ export class WebAudioEngine {
       status: 'idle',
       isPlaying: false,
       isBuffering: false,
+      autoplayBlocked: false,
       dspActive: false,
       adShieldActive: false,
       adShieldReason: undefined,

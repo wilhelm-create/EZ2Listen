@@ -788,4 +788,48 @@ describe('Renderer UI components', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(usePlayerStore.getState().overlayLayers).toHaveLength(0);
   });
+
+  it('shows Listen Together copy and Copy Direct Link in ShareModal, and tunes via ez2listen:deep-link', async () => {
+    const copyTextMock = vi.fn().mockResolvedValue(true);
+    Object.defineProperty(window, 'ez2listen', {
+      value: {
+        ...(window.ez2listen ?? {}),
+        copyText: copyTextMock,
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    const rpStation: Station = {
+      ...SAMPLE_STATION,
+      slug: 'rp-main',
+    };
+    usePlayerStore.setState({ stations: [rpStation], activeStation: null });
+
+    usePlayerStore.getState().openShareModal({
+      track: SAMPLE_TRACK,
+      station: rpStation,
+    });
+    const { unmount } = render(createElement(ShareModal));
+    expect(screen.getByText(/Listen Together — Share Live Station/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Direct Link' }));
+    await waitFor(() => {
+      expect(copyTextMock).toHaveBeenCalledWith('https://ez2listen.com/?station=rp-main');
+    });
+    unmount();
+
+    const playStationSpy = vi.spyOn(usePlayerStore.getState(), 'playStation').mockResolvedValue();
+    render(createElement(DesktopAppRoot));
+    window.dispatchEvent(
+      new CustomEvent('ez2listen:deep-link', {
+        detail: { action: 'station', stationId: 'rp-main' },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(playStationSpy).toHaveBeenCalledWith(expect.objectContaining({ id: rpStation.id }));
+    });
+    playStationSpy.mockRestore();
+  });
 });

@@ -126,13 +126,19 @@ export function getCuratedMixRecipeById(id: string | null | undefined): MixRecip
 const SAFE_MIX_STATION_ID_REGEX = /^[A-Za-z0-9:._-]{1,120}$/;
 const FORBIDDEN_STATION_SCHEME_REGEX = /^(?:javascript|data|vbscript|file|https?|ftp):/i;
 
-function sanitizeMixStationId(raw: string | null | undefined): string | null {
+export function sanitizeMixStationId(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.toLowerCase() === 'soundscape:mix') return null;
   if (!SAFE_MIX_STATION_ID_REGEX.test(trimmed)) return null;
   if (FORBIDDEN_STATION_SCHEME_REGEX.test(trimmed)) return null;
   return trimmed;
+}
+
+export function parseTogetherFlag(raw: string | null | undefined): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === '1' || normalized === 'true' || normalized === 'yes';
 }
 
 export interface MixRecipeParamInput {
@@ -360,6 +366,7 @@ export interface ShareableMixUrlOptions {
   recipeId?: string | null;
   lobbySafe?: boolean;
   stay?: string | null;
+  together?: boolean;
 }
 
 /**
@@ -407,6 +414,10 @@ export function buildShareableMixUrl(options: ShareableMixUrlOptions): string {
     queryParts.push('preset=lobby-safe');
   } else if (lobbySafe) {
     queryParts.push('preset=lobby-safe');
+  }
+
+  if (options.together === true && !lobbySafe && queryParts.length > 0) {
+    queryParts.push('together=1');
   }
 
   if (options.stay && options.stay.trim().length > 0) {

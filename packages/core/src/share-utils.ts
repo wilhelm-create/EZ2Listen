@@ -15,24 +15,117 @@ export function isSafeExternalUrl(url: string): boolean {
   }
 }
 
-export function buildShareText(track: NowPlayingTrack | null, station: Station | null): string {
-  const stationLabel = station?.name ?? track?.stationName;
+export interface BuildShareTextOptions {
+  shareUrl?: string;
+  locale?: string;
+  listenTogether?: boolean;
+}
 
+export function buildShareText(
+  track: NowPlayingTrack | null,
+  station: Station | null,
+  options?: BuildShareTextOptions,
+): string {
+  const stationLabel = station?.name ?? track?.stationName;
+  const url =
+    options?.shareUrl && isSafeExternalUrl(options.shareUrl)
+      ? options.shareUrl.trim()
+      : DEFAULT_SHARE_URL;
+  const locale = (options?.locale ?? 'en').trim().toLowerCase();
+  const listenTogether = options?.listenTogether !== false;
+
+  if (locale === 'ro') {
+    if (track && track.title) {
+      const trackLabel = track.artist
+        ? `„${track.title}” – ${track.artist}`
+        : `„${track.title}”`;
+      if (stationLabel) {
+        return listenTogether
+          ? `Ascultăm împreună aceeași muzică! 🎧 Acum se cântă ${trackLabel} pe ${stationLabel} în EZ2Listen — ${url}`
+          : `Acum se cântă ${trackLabel} pe ${stationLabel} în EZ2Listen — ${url}`;
+      }
+      return listenTogether
+        ? `Ascultăm împreună aceeași muzică! 🎧 Acum se cântă ${trackLabel} în EZ2Listen — ${url}`
+        : `Acum se cântă ${trackLabel} în EZ2Listen — ${url}`;
+    }
+    if (stationLabel) {
+      return listenTogether
+        ? `Ascultăm împreună aceeași muzică! 🎧 Ascult live ${stationLabel} în EZ2Listen — ${url}`
+        : `Ascult live ${stationLabel} în EZ2Listen — ${url}`;
+    }
+    return listenTogether
+      ? `Ascultăm împreună aceeași muzică pe EZ2Listen — ${url}`
+      : `Ascult radio fără reclame pe EZ2Listen — ${url}`;
+  }
+
+  if (locale === 'de') {
+    const prefix = listenTogether ? 'Lass uns zusammen dieselbe Musik hören! 🎧 ' : '';
+    if (track && track.title) {
+      const trackLabel = track.artist ? `„${track.title}“ von ${track.artist}` : `„${track.title}“`;
+      return stationLabel
+        ? `${prefix}Gerade läuft ${trackLabel} auf ${stationLabel} bei EZ2Listen — ${url}`
+        : `${prefix}Gerade läuft ${trackLabel} bei EZ2Listen — ${url}`;
+    }
+    return stationLabel
+      ? `${prefix}Ich höre live ${stationLabel} auf EZ2Listen — ${url}`
+      : `${prefix}Werbefreies Radio auf EZ2Listen — ${url}`;
+  }
+
+  if (locale === 'fr') {
+    const prefix = listenTogether ? 'Écoutons la même musique ensemble ! 🎧 ' : '';
+    if (track && track.title) {
+      const trackLabel = track.artist ? `« ${track.title} » de ${track.artist}` : `« ${track.title} »`;
+      return stationLabel
+        ? `${prefix}En ce moment : ${trackLabel} sur ${stationLabel} via EZ2Listen — ${url}`
+        : `${prefix}En ce moment : ${trackLabel} via EZ2Listen — ${url}`;
+    }
+    return stationLabel
+      ? `${prefix}J’écoute ${stationLabel} en direct sur EZ2Listen — ${url}`
+      : `${prefix}Radio sans pub sur EZ2Listen — ${url}`;
+  }
+
+  if (locale === 'es') {
+    const prefix = listenTogether ? '¡Escuchemos la misma música juntos! 🎧 ' : '';
+    if (track && track.title) {
+      const trackLabel = track.artist ? `"${track.title}" de ${track.artist}` : `"${track.title}"`;
+      return stationLabel
+        ? `${prefix}Sonando ahora: ${trackLabel} en ${stationLabel} por EZ2Listen — ${url}`
+        : `${prefix}Sonando ahora: ${trackLabel} por EZ2Listen — ${url}`;
+    }
+    return stationLabel
+      ? `${prefix}Escuchando ${stationLabel} en vivo en EZ2Listen — ${url}`
+      : `${prefix}Radio sin anuncios en EZ2Listen — ${url}`;
+  }
+
+  if (locale === 'it') {
+    const prefix = listenTogether ? 'Ascoltiamo la stessa musica insieme! 🎧 ' : '';
+    if (track && track.title) {
+      const trackLabel = track.artist ? `"${track.title}" di ${track.artist}` : `"${track.title}"`;
+      return stationLabel
+        ? `${prefix}Ora in onda: ${trackLabel} su ${stationLabel} con EZ2Listen — ${url}`
+        : `${prefix}Ora in onda: ${trackLabel} con EZ2Listen — ${url}`;
+    }
+    return stationLabel
+      ? `${prefix}Ascolto ${stationLabel} in diretta su EZ2Listen — ${url}`
+      : `${prefix}Radio senza pubblicità su EZ2Listen — ${url}`;
+  }
+
+  const enPrefix = listenTogether ? "Let's listen to the same music together! " : '';
   if (track && track.title) {
     const trackLabel = track.artist
       ? `"${track.title}" by ${track.artist}`
       : `"${track.title}"`;
     if (stationLabel) {
-      return `Listening to ${trackLabel} on ${stationLabel} via EZ2Listen — ${DEFAULT_SHARE_URL}`;
+      return `${enPrefix}Listening to ${trackLabel} on ${stationLabel} via EZ2Listen — ${url}`;
     }
-    return `Listening to ${trackLabel} via EZ2Listen — ${DEFAULT_SHARE_URL}`;
+    return `${enPrefix}Listening to ${trackLabel} via EZ2Listen — ${url}`;
   }
 
   if (stationLabel) {
-    return `Listening to ${stationLabel} on EZ2Listen — ${DEFAULT_SHARE_URL}`;
+    return `${enPrefix}Listening to ${stationLabel} on EZ2Listen — ${url}`;
   }
 
-  return `Listening to ad-free radio on EZ2Listen — ${DEFAULT_SHARE_URL}`;
+  return `${enPrefix}Listening to ad-free radio on EZ2Listen — ${url}`;
 }
 
 export function buildSocialShareUrls(text: string, pageUrl?: string): SocialShareLinks {

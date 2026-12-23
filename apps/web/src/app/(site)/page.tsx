@@ -7,16 +7,21 @@ import { getCategoryById, type CategoryId } from '../../lib/categories';
 import { loadHomePageData } from '../../lib/home-page-data';
 import { I18nProvider } from '../../lib/i18n/context';
 import { DEFAULT_LOCALE } from '../../lib/i18n/locales';
-import { buildLocalizedMetadata } from '../../lib/i18n/metadata';
 import { buildPageJsonLd } from '../../lib/seo/json-ld';
 import { sanitizeStayName } from '../../lib/stay-params';
 import {
   formatPomodoroParam,
   parseMixRecipeParams,
   parsePomodoroParam,
+  parseTogetherFlag,
   parseWorldMapDeepLink,
   serializeSoundscapeMix,
 } from '@ez2listen/core';
+import {
+  buildSharedStationMetadata,
+  fetchSharedStationNowPlayingFast,
+  resolveSharedStation,
+} from '../../lib/resolve-shared-station';
 import {
   parseBedsideFlag,
   parseCountryParam,
@@ -45,11 +50,15 @@ interface HomePageProps {
     hub?: string;
     amb?: string;
     hostRef?: string;
+    together?: string;
   }>;
 }
 
-export function generateMetadata(): Metadata {
-  return buildLocalizedMetadata(DEFAULT_LOCALE, '');
+export async function generateMetadata({
+  searchParams,
+}: HomePageProps): Promise<Metadata> {
+  const resolved = await searchParams;
+  return buildSharedStationMetadata(DEFAULT_LOCALE, resolved);
 }
 
 export default async function HomePage({
@@ -93,6 +102,21 @@ export default async function HomePage({
     ? homeData.initialStations.filter((s) => s.lobbySafe === true)
     : homeData.initialStations;
   const safeLocalStations = isLobbySafe ? [] : homeData.initialLocalStations;
+
+  const sharedStationKey = initialSoundscapeParam
+    ? `soundscape:${initialSoundscapeParam}`
+    : initialStationParam;
+  const initialSharedStation = sharedStationKey
+    ? await resolveSharedStation(sharedStationKey, {
+        knownStations: [...safeStations, ...safeLocalStations],
+        lobbySafeOnly: isLobbySafe,
+      })
+    : null;
+  const initialSharedNowPlaying = initialSharedStation
+    ? await fetchSharedStationNowPlayingFast(initialSharedStation, 1000)
+    : null;
+  const initialTogetherMode = Boolean(initialSharedStation || parseTogetherFlag(params.together));
+
   const faqItems = getAeoFaqItems(DEFAULT_LOCALE, 'home');
   const jsonLd = buildPageJsonLd({
     locale: DEFAULT_LOCALE,
@@ -124,6 +148,9 @@ export default async function HomePage({
         initialWorldMapHubId={parsedWorldMap.hubId}
         initialAmbassadorCode={initialAmbassadorCode}
         initialHostRef={initialHostRef}
+        initialSharedStation={initialSharedStation}
+        initialSharedNowPlaying={initialSharedNowPlaying}
+        initialTogetherMode={initialTogetherMode}
         beforeFooter={<AeoKnowledgeSection locale={DEFAULT_LOCALE} variant="home" />}
       />
     </I18nProvider>

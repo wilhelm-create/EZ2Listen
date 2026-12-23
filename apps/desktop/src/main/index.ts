@@ -31,7 +31,7 @@ export interface ParsedDeepLink {
 }
 
 const STAY_CONTROL_CHARS = /[\r\n\t\x00-\x1f\x7f]+/g;
-const SAFE_ID_PATTERN = /^[a-zA-Z0-9:_-]{1,80}$/;
+const SAFE_ID_PATTERN = /^[a-zA-Z0-9:._-]{1,120}$/;
 const SAFE_SOUNDSCAPE_PATTERN = /^[a-z0-9-]{2,40}$/;
 
 function sanitizeStayLabel(raw: string | null): string | null {

@@ -11,6 +11,7 @@ import {
   getSomaFmFallbackStations,
   parseMixRecipeParams,
   parseMixShareParams,
+  parseTogetherFlag,
   type MixRecipe,
 } from '../src/index';
 
@@ -360,5 +361,34 @@ describe('encodeMixShareParams & parseMixShareParams (?recipe= & ?station=&mix=)
       'https://ez2listen.com/?station=swiss:classic&overlay=night-train:75,soft-rain:45&recipe=night-train-to-vienna',
     );
     expect(parseMixShareParams(urlWithRecipe).recipeId).toBe('night-train-to-vienna');
+  });
+
+  it('appends together=1 only when requested and non-lobby-safe, and parses together flag', () => {
+    expect(
+      buildShareableMixUrl({
+        stationId: 'radioparadise:main',
+        together: true,
+      }),
+    ).toBe('https://ez2listen.com/?station=radioparadise:main&together=1');
+
+    expect(
+      buildShareableMixUrl({
+        stationId: 'radioparadise:main',
+      }),
+    ).toBe('https://ez2listen.com/?station=radioparadise:main');
+
+    expect(
+      buildShareableMixUrl({
+        stationId: 'soundscape:soft-rain',
+        lobbySafe: true,
+        together: true,
+      }),
+    ).toBe('https://ez2listen.com/?station=soundscape:soft-rain&preset=lobby-safe');
+
+    expect(parseTogetherFlag('1')).toBe(true);
+    expect(parseTogetherFlag('true')).toBe(true);
+    expect(parseTogetherFlag('YES')).toBe(true);
+    expect(parseTogetherFlag('0')).toBe(false);
+    expect(parseTogetherFlag(null)).toBe(false);
   });
 });

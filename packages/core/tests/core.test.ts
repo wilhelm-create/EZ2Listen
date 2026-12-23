@@ -17,6 +17,7 @@ import {
   fetchKexpNowPlaying,
   fetchLrclibLyrics,
   fetchNtsNowPlaying,
+  fetchRadioBrowserStationByUuid,
   fetchRadioBrowserStations,
   fetchRadioParadiseNowPlaying,
   fetchSomaFmNowPlaying,
@@ -1058,6 +1059,74 @@ describe('share-utils', () => {
       540,
       948,
     );
+  });
+
+  it('builds localized Listen Together share captions and handles RadioBrowser UUID lookups', async () => {
+    const station = getRadioParadiseStations()[0]!;
+    const track: NowPlayingTrack = {
+      canonicalKey: 'm83::midnight city',
+      title: 'Midnight City',
+      artist: 'M83',
+      rawStreamTitle: 'M83 - Midnight City',
+      stationId: station.id,
+      stationName: station.name,
+      providerId: 'radioparadise',
+      startedAtIso: '2026-01-01T00:00:00.000Z',
+    };
+    const deepUrl = 'https://ez2listen.com/ro/?station=rp-main&together=1';
+
+    const roText = buildShareText(track, station, { shareUrl: deepUrl, locale: 'ro' });
+    expect(roText).toContain('Ascultăm împreună aceeași muzică');
+    expect(roText).toContain('Midnight City');
+    expect(roText).toContain('M83');
+    expect(roText).toContain(station.name);
+    expect(roText).toContain(deepUrl);
+    expect(roText).not.toMatch(/[\u015f\u0163\u015e\u0162]/);
+
+    const roStationOnly = buildShareText(null, station, { shareUrl: deepUrl, locale: 'ro' });
+    expect(roStationOnly).toContain('Ascultăm împreună aceeași muzică');
+    expect(roStationOnly).toContain(station.name);
+
+    const enText = buildShareText(track, station);
+    expect(enText.toLowerCase()).toContain('listen to the same music together');
+
+    // Invalid UUID returns null without calling fetch
+    const neverFetch = vi.fn<typeof fetch>();
+    expect(await fetchRadioBrowserStationByUuid('not-a-uuid', neverFetch)).toBeNull();
+    expect(neverFetch).not.toHaveBeenCalled();
+
+    // Romania fallback resolves locally without calling fetch
+    const roFallback = await fetchRadioBrowserStationByUuid('radiobrowser:ro-cultural', neverFetch);
+    expect(roFallback?.id).toBe('radiobrowser:ro-cultural');
+    expect(neverFetch).not.toHaveBeenCalled();
+
+    // Valid UUID strips radiobrowser: prefix and falls back across mirrors
+    const sampleUuid = '123e4567-e89b-12d3-a456-426614174000';
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(makeJsonResponse([], 503))
+      .mockResolvedValueOnce(
+        makeJsonResponse([
+          {
+            stationuuid: sampleUuid,
+            name: 'Radio Jazz FM',
+            url_resolved: 'https://stream.example.com/jazz.mp3',
+            codec: 'MP3',
+            bitrate: 192,
+            countrycode: 'RO',
+            tags: 'jazz,smooth',
+          },
+        ]),
+      );
+
+    const resolved = await fetchRadioBrowserStationByUuid(`radiobrowser:${sampleUuid}`, fetchMock);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain(
+      `/json/stations/byuuid/${sampleUuid}`,
+    );
+    expect(resolved?.id).toBe(`radiobrowser:${sampleUuid}`);
+    expect(resolved?.name).toBe('Radio Jazz FM');
+    expect(resolved?.streams[0]?.url).toBe('https://stream.example.com/jazz.mp3');
   });
 });
 

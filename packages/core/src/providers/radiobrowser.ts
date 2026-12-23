@@ -197,6 +197,144 @@ function inferProtocol(url: string, hlsFlag: unknown): StreamProtocol {
   return 'icecast';
 }
 
+const RADIO_BROWSER_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function mapRadioBrowserItemToStation(
+  item: unknown,
+  options?: { strictAdFree?: boolean },
+): Station | null {
+  if (!isRecord(item)) {
+    return null;
+  }
+  const uuid = readString(item.stationuuid);
+  const name = readString(item.name);
+  const resolvedUrl = readString(item.url_resolved);
+  const rawUrl = readString(item.url);
+  const streamUrl =
+    resolvedUrl && resolvedUrl.startsWith('https://')
+      ? resolvedUrl
+      : rawUrl && rawUrl.startsWith('https://')
+        ? rawUrl
+        : undefined;
+  if (!uuid || !name || !streamUrl) {
+    return null;
+  }
+
+  const rawTags = readString(item.tags) ?? '';
+  const tags = rawTags
+    .split(',')
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+
+  const adFreeTier = classifyAdFreeTier({
+    providerId: 'radiobrowser',
+    name,
+    tags,
+    url: streamUrl,
+  });
+
+  if (options?.strictAdFree && adFreeTier === 'unverified_commercial') {
+    return null;
+  }
+
+  const favicon = readString(item.favicon);
+  const homepage = readString(item.homepage);
+  const countryCode = readString(item.countrycode)?.toUpperCase();
+  const bitrateKbps = readPositiveNumber(item.bitrate);
+  const codec = normalizeCodec(readString(item.codec));
+  const protocol = inferProtocol(streamUrl, item.hls);
+
+  return {
+    id: `radiobrowser:${uuid}`,
+    providerId: 'radiobrowser',
+    remoteId: uuid,
+    name,
+    countryCode,
+    adFreeTier,
+    tags,
+    ...(favicon && favicon.startsWith('https://') ? { artworkUrl: favicon } : {}),
+    ...(homepage && homepage.startsWith('https://') ? { externalWebUrl: homepage } : {}),
+    streams: [
+      {
+        url: streamUrl,
+        protocol,
+        codec,
+        ...(bitrateKbps !== undefined ? { bitrateKbps } : {}),
+        label: bitrateKbps ? `${codec} ${bitrateKbps} kbps` : codec,
+      },
+    ],
+  };
+}
+
+export async function fetchRadioBrowserStationByUuid(
+  rawUuid: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Station | null> {
+  if (typeof rawUuid !== 'string') return null;
+  const trimmed = rawUuid.trim();
+  if (!trimmed) return null;
+
+  const withoutPrefix = trimmed.replace(/^radiobrowser:/i, '').trim();
+  if (!withoutPrefix) return null;
+
+  const normalized = trimmed.toLowerCase();
+  const strippedLower = withoutPrefix.toLowerCase();
+  const fallbackMatch = ROMANIA_FALLBACK_STATIONS.find(
+    (s) =>
+      s.id.toLowerCase() === normalized ||
+      s.remoteId.toLowerCase() === strippedLower ||
+      (s.slug && s.slug.toLowerCase() === strippedLower),
+  );
+  if (fallbackMatch) {
+    return {
+      ...fallbackMatch,
+      tags: [...fallbackMatch.tags],
+      ...(fallbackMatch.moods ? { moods: [...fallbackMatch.moods] } : {}),
+      streams: fallbackMatch.streams.map((stream) => ({ ...stream })),
+    };
+  }
+
+  if (!RADIO_BROWSER_UUID_REGEX.test(withoutPrefix)) {
+    return null;
+  }
+
+  for (const mirror of RADIO_BROWSER_MIRRORS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const url = `${mirror}/json/stations/byuuid/${encodeURIComponent(withoutPrefix)}`;
+      const response = await fetchImpl(url, {
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'EZ2Listen/1.0',
+        },
+      });
+      if (!response.ok) {
+        continue;
+      }
+      const payload: unknown = await response.json();
+      if (!Array.isArray(payload)) {
+        continue;
+      }
+      for (const item of payload) {
+        const station = mapRadioBrowserItemToStation(item, { strictAdFree: false });
+        if (station) {
+          return station;
+        }
+      }
+      return null;
+    } catch {
+      // Try next Radio Browser mirror.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return null;
+}
+
 export async function fetchRadioBrowserStations(
   options?: {
     countryCode?: string;
@@ -248,67 +386,10 @@ export async function fetchRadioBrowserStations(
 
       const stations: Station[] = [];
       for (const item of payload) {
-        if (!isRecord(item)) {
-          continue;
+        const station = mapRadioBrowserItemToStation(item, options);
+        if (station) {
+          stations.push(station);
         }
-        const uuid = readString(item.stationuuid);
-        const name = readString(item.name);
-        const resolvedUrl = readString(item.url_resolved);
-        const rawUrl = readString(item.url);
-        const streamUrl =
-          resolvedUrl && resolvedUrl.startsWith('https://')
-            ? resolvedUrl
-            : rawUrl && rawUrl.startsWith('https://')
-              ? rawUrl
-              : undefined;
-        if (!uuid || !name || !streamUrl) {
-          continue;
-        }
-
-        const rawTags = readString(item.tags) ?? '';
-        const tags = rawTags
-          .split(',')
-          .map((t) => t.trim().toLowerCase())
-          .filter(Boolean);
-
-        const adFreeTier = classifyAdFreeTier({
-          providerId: 'radiobrowser',
-          name,
-          tags,
-          url: streamUrl,
-        });
-
-        if (options?.strictAdFree && adFreeTier === 'unverified_commercial') {
-          continue;
-        }
-
-        const favicon = readString(item.favicon);
-        const homepage = readString(item.homepage);
-        const countryCode = readString(item.countrycode)?.toUpperCase();
-        const bitrateKbps = readPositiveNumber(item.bitrate);
-        const codec = normalizeCodec(readString(item.codec));
-        const protocol = inferProtocol(streamUrl, item.hls);
-
-        stations.push({
-          id: `radiobrowser:${uuid}`,
-          providerId: 'radiobrowser',
-          remoteId: uuid,
-          name,
-          countryCode,
-          adFreeTier,
-          tags,
-          ...(favicon && favicon.startsWith('https://') ? { artworkUrl: favicon } : {}),
-          ...(homepage && homepage.startsWith('https://') ? { externalWebUrl: homepage } : {}),
-          streams: [
-            {
-              url: streamUrl,
-              protocol,
-              codec,
-              ...(bitrateKbps !== undefined ? { bitrateKbps } : {}),
-              label: bitrateKbps ? `${codec} ${bitrateKbps} kbps` : codec,
-            },
-          ],
-        });
       }
 
       return stations;
