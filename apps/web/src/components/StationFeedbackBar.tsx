@@ -119,37 +119,47 @@ export function StationFeedbackBar({
       ) : null}
 
       {canReport && onReportBroken ? (
-        <div className="relative inline-flex items-center">
-          <label
-            className="inline-flex cursor-pointer items-center gap-1 rounded-l-lg bg-slate-900/5 px-1.5 py-0.5 text-slate-600 transition hover:bg-rose-500/10 hover:text-rose-700 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-rose-400/15 dark:hover:text-rose-300"
-            title={dict.feedback.brokenAria}
-          >
-            <input
-              type="checkbox"
-              checked={userReportedBroken}
-              onChange={(e) => {
+        <>
+          <div className="inline-flex items-center">
+            <label
+              className="inline-flex cursor-pointer items-center gap-1 rounded-l-lg bg-slate-900/5 px-1.5 py-0.5 text-slate-600 transition hover:bg-rose-500/10 hover:text-rose-700 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-rose-400/15 dark:hover:text-rose-300"
+              title={dict.feedback.brokenAria}
+            >
+              <input
+                type="checkbox"
+                checked={userReportedBroken}
+                onChange={(e) => {
+                  e.stopPropagation();
+                  onReportBroken(station, null);
+                }}
+                aria-label={dict.feedback.brokenAria}
+                className="h-3 w-3 accent-rose-600"
+              />
+              <span>{dict.feedback.brokenCheckboxLabel}</span>
+            </label>
+            <button
+              type="button"
+              onClick={(e) => {
                 e.stopPropagation();
-                onReportBroken(station, null);
+                setShowReasons((v) => !v);
               }}
               aria-label={dict.feedback.brokenAria}
-              className="h-3 w-3 accent-rose-600"
-            />
-            <span>{dict.feedback.brokenCheckboxLabel}</span>
-          </label>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowReasons((v) => !v);
-            }}
-            aria-label={dict.feedback.brokenAria}
-            className="inline-flex items-center rounded-r-lg border-l border-slate-900/10 bg-slate-900/5 px-1 py-0.5 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-400"
-          >
-            <ChevronDown className="h-3 w-3" />
-          </button>
+              aria-expanded={showReasons}
+              className="inline-flex items-center rounded-r-lg border-l border-slate-900/10 bg-slate-900/5 px-1.5 py-0.5 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-400"
+            >
+              <ChevronDown
+                className={`h-3 w-3 transition-transform ${showReasons ? 'rotate-180' : ''}`}
+              />
+            </button>
+          </div>
 
           {showReasons ? (
-            <div className="absolute left-0 top-full z-30 mt-1 flex flex-wrap gap-1 rounded-xl border border-slate-200/80 bg-white/95 p-1.5 shadow-lg backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/95">
+            <div
+              role="group"
+              aria-label={dict.feedback.brokenAria}
+              data-testid="broken-reasons-panel"
+              className="mt-1 flex basis-full flex-wrap items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/5 p-1.5 dark:border-rose-400/20 dark:bg-rose-950/35"
+            >
               {reasons.map((r) => (
                 <button
                   key={r.id}
@@ -166,7 +176,7 @@ export function StationFeedbackBar({
               ))}
             </div>
           ) : null}
-        </div>
+        </>
       ) : null}
     </div>
   );

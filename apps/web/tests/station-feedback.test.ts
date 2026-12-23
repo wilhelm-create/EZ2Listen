@@ -1,5 +1,8 @@
+import React from 'react';
 import { NextRequest } from 'next/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { Station } from '@ez2listen/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/lib/station-health', () => ({
   filterOnlineStations: async <T,>(stations: readonly T[]): Promise<T[]> => [...stations],
@@ -8,6 +11,8 @@ vi.mock('../src/lib/station-health', () => ({
 
 import { GET as getFeedback, POST as postFeedback } from '../src/app/api/stations/feedback/route';
 import { GET as getStations } from '../src/app/api/stations/route';
+import { StationFeedbackBar } from '../src/components/StationFeedbackBar';
+import { I18nProvider } from '../src/lib/i18n/context';
 import {
   getStationFeedbackStore,
   resetMemoryStationFeedbackStoreForTests,
@@ -162,5 +167,56 @@ describe('station feedback store & API', () => {
     const batchData = await (await getFeedback(batchReq)).json();
     expect(batchData.summaries['station:1'].brokenReports).toBe(1);
     expect(batchData.summaries['station:11'].brokenReports).toBe(0);
+  });
+});
+
+describe('StationFeedbackBar UI', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders broken report reasons inline without absolute clipping and reports selected reason', () => {
+    const station: Station = {
+      id: 'radiobrowser:test-1',
+      providerId: 'radiobrowser',
+      remoteId: 'test-1',
+      name: 'VOA Macau',
+      adFreeTier: 'verified_zero_ads',
+      tags: ['news'],
+      streams: [{ url: 'https://example.com/voa.aac', protocol: 'icecast', codec: 'AAC' }],
+    };
+    const onReportBroken = vi.fn();
+
+    render(
+      React.createElement(
+        I18nProvider,
+        { locale: 'en' },
+        React.createElement(StationFeedbackBar, {
+          station,
+          onVote: vi.fn(),
+          onReportBroken,
+        }),
+      ),
+    );
+
+    const toggle = screen
+      .getAllByRole('button')
+      .find((btn) => btn.hasAttribute('aria-expanded'));
+    expect(toggle).toBeDefined();
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByTestId('broken-reasons-panel')).toBeNull();
+
+    fireEvent.click(toggle!);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+
+    const panel = screen.getByTestId('broken-reasons-panel');
+    expect(panel.className).not.toContain('absolute');
+    const reasonButtons = Array.from(panel.querySelectorAll('button'));
+    expect(reasonButtons).toHaveLength(3);
+
+    fireEvent.click(reasonButtons[0]!);
+    expect(onReportBroken).toHaveBeenCalledWith(station, 'no_audio');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByTestId('broken-reasons-panel')).toBeNull();
   });
 });
