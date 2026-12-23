@@ -92,7 +92,7 @@ const DEFAULT_BIN_COUNT = ANALYSER_FFT_SIZE / 2;
 const STALL_WATCHDOG_MS = 8_000;
 const RECONNECT_BACKOFF_MS = [500, 1500, 3000, 5000, 8000] as const;
 export const PROCEDURAL_KEEPALIVE_DURATION_SEC = 10;
-export const PROCEDURAL_KEEPALIVE_SAMPLE_RATE = 22050;
+export const PROCEDURAL_KEEPALIVE_SAMPLE_RATE = 48000;
 
 /**
  * Generates an inaudible (-90.3 dBFS, +-1 LSB 1 Hz sine), zero-DC-offset 16-bit
@@ -149,8 +149,15 @@ export function buildProceduralKeepaliveWavBuffer(
   view.setUint8(39, 0x61); // a
   view.setUint32(40, dataSize, true);
 
+  const halfPeriod = safeSampleRate / 2;
   for (let i = 0; i < numSamples; i += 1) {
-    const sample = Math.round(Math.sin((2 * Math.PI * i) / safeSampleRate));
+    const pos = i % safeSampleRate;
+    const sample =
+      pos === 0 || pos === halfPeriod
+        ? 0
+        : pos < halfPeriod
+          ? Math.round(Math.sin((2 * Math.PI * pos) / safeSampleRate))
+          : -Math.round(Math.sin((2 * Math.PI * (safeSampleRate - pos)) / safeSampleRate));
     view.setInt16(44 + i * 2, sample, true);
   }
 
@@ -295,6 +302,16 @@ export class WebAudioEngine {
 
   private audioCtx: AudioContext | null = null;
   private preampGain: GainNode | null = null;
+  private dspOutputGain: GainNode | null = null;
+  private analyserTapGain: GainNode | null = null;
+  private analyserTapConnected = false;
+  private dspWiredState: {
+    eqActive: boolean;
+    crossfeedActive: boolean;
+    warmthActive: boolean;
+  } | null = null;
+  private eqHeadFilter: BiquadFilterNode | null = null;
+  private eqTailFilter: BiquadFilterNode | null = null;
   private eqFilters: Map<EqBandGain['frequencyHz'], BiquadFilterNode> = new Map();
   private crossfeedSplitterNode: ChannelSplitterNode | null = null;
   private crossfeedMergerNode: ChannelMergerNode | null = null;
@@ -309,6 +326,7 @@ export class WebAudioEngine {
   private tubeWarmthNode: WaveShaperNode | null = null;
   private warmthLowShelfNode: BiquadFilterNode | null = null;
   private warmthHighShelfNode: BiquadFilterNode | null = null;
+  private warmthTailNode: AudioNode | null = null;
   private analyser: AnalyserNode | null = null;
   private fftBuffer: Uint8Array<ArrayBuffer> | null = null;
   private masterGain: GainNode | null = null;
@@ -456,11 +474,13 @@ export class WebAudioEngine {
           (this.currentMode === 'idle' &&
             (this.overlayGenerators.length > 0 || this.activeOverlayLayers.length > 0));
         if (document.visibilityState === 'visible') {
+          this.syncAnalyserTapConnection();
           this.resumeAudioContextIfActive();
           if (proceduralPlaying && this.proceduralKeepaliveEl?.paused) {
             this.startProceduralKeepalive();
           }
         } else if (document.visibilityState === 'hidden') {
+          this.syncAnalyserTapConnection();
           if (proceduralPlaying) {
             this.resumeAudioContextIfActive();
           }
@@ -761,7 +781,15 @@ export class WebAudioEngine {
       return null;
     }
     try {
-      const wavBlob = new Blob([buildProceduralKeepaliveWavBuffer()], { type: 'audio/wav' });
+      const ctxRate = this.audioCtx?.sampleRate;
+      const targetRate =
+        typeof ctxRate === 'number' && Number.isFinite(ctxRate) && ctxRate >= 8000
+          ? Math.round(ctxRate)
+          : PROCEDURAL_KEEPALIVE_SAMPLE_RATE;
+      const wavBlob = new Blob(
+        [buildProceduralKeepaliveWavBuffer(PROCEDURAL_KEEPALIVE_DURATION_SEC, targetRate)],
+        { type: 'audio/wav' },
+      );
       this.proceduralKeepaliveUrl = URL.createObjectURL(wavBlob);
       return this.proceduralKeepaliveUrl;
     } catch {
@@ -810,6 +838,9 @@ export class WebAudioEngine {
       });
 
       el.addEventListener('timeupdate', () => {
+        if (this.audioCtx?.state === 'running') {
+          return;
+        }
         if (
           (this.currentMode === 'procedural' && !this.userPaused && this.state.isPlaying) ||
           (this.currentMode === 'idle' &&
@@ -1471,7 +1502,9 @@ export class WebAudioEngine {
     corsStreamGain.gain.value = 1;
     corsStreamGain.connect(preamp);
 
-    let prevNode: AudioNode = preamp;
+    let prevEqNode: BiquadFilterNode | null = null;
+    this.eqHeadFilter = null;
+    this.eqTailFilter = null;
     this.eqFilters.clear();
 
     for (let i = 0; i < EQ_BAND_FREQUENCIES.length; i += 1) {
@@ -1490,8 +1523,14 @@ export class WebAudioEngine {
       const band = this.eqBands.find((b) => b.frequencyHz === freq);
       filter.gain.value = band ? band.gainDb : 0;
 
-      prevNode.connect(filter);
-      prevNode = filter;
+      if (!this.eqHeadFilter) {
+        this.eqHeadFilter = filter;
+      }
+      if (prevEqNode) {
+        prevEqNode.connect(filter);
+      }
+      prevEqNode = filter;
+      this.eqTailFilter = filter;
       this.eqFilters.set(freq, filter);
     }
 
@@ -1515,7 +1554,6 @@ export class WebAudioEngine {
       lpfRight.type = 'lowpass';
       lpfRight.frequency.value = CROSSFEED_LPF_HZ;
 
-      prevNode.connect(splitter);
       splitter.connect(directLeft, 0);
       directLeft.connect(merger, 0, 0);
       splitter.connect(directRight, 1);
@@ -1542,14 +1580,16 @@ export class WebAudioEngine {
       this.crossfeedLeftLpf = lpfLeft;
       this.crossfeedRightLpf = lpfRight;
       this.applyCrossfeedProfile(true);
-      prevNode = merger;
     }
+
+    let warmthEntry: AudioNode | null = null;
+    let warmthExit: AudioNode | null = null;
 
     if (typeof ctx.createWaveShaper === 'function') {
       const shaper = ctx.createWaveShaper();
-      prevNode.connect(shaper);
       this.tubeWarmthNode = shaper;
-      prevNode = shaper;
+      warmthEntry = shaper;
+      warmthExit = shaper;
     }
 
     if (typeof ctx.createBiquadFilter === 'function') {
@@ -1563,14 +1603,25 @@ export class WebAudioEngine {
       warmthHighShelf.frequency.value = 9500;
       warmthHighShelf.gain.value = 0;
 
-      prevNode.connect(warmthLowShelf);
+      if (warmthExit) {
+        warmthExit.connect(warmthLowShelf);
+      } else {
+        warmthEntry = warmthLowShelf;
+      }
       warmthLowShelf.connect(warmthHighShelf);
       this.warmthLowShelfNode = warmthLowShelf;
       this.warmthHighShelfNode = warmthHighShelf;
-      prevNode = warmthHighShelf;
+      warmthExit = warmthHighShelf;
     }
 
+    this.warmthTailNode = warmthExit;
     this.applyWarmthProfile(true);
+
+    const dspOutputGain = ctx.createGain();
+    dspOutputGain.gain.value = 1;
+
+    const analyserTapGain = ctx.createGain();
+    analyserTapGain.gain.value = 1;
 
     const analyser = ctx.createAnalyser();
     analyser.fftSize = ANALYSER_FFT_SIZE;
@@ -1585,18 +1636,25 @@ export class WebAudioEngine {
     overlayGain.gain.value = this.activeOverlayLayers.length > 0 ? clamp(this.overlayVolume, 0, 1) : 0;
     overlayGain.connect(master);
 
-    prevNode.connect(analyser);
-    analyser.connect(master);
+    dspOutputGain.connect(master);
+    dspOutputGain.connect(analyserTapGain);
     master.connect(ctx.destination);
 
     this.audioCtx = ctx;
     this.preampGain = preamp;
+    this.dspOutputGain = dspOutputGain;
+    this.analyserTapGain = analyserTapGain;
+    this.analyserTapConnected = false;
+    this.dspWiredState = null;
     this.primarySoundscapeGain = primaryGain;
     this.bridgeSoundscapeGain = bridgeGain;
     this.corsStreamGain = corsStreamGain;
     this.overlayGain = overlayGain;
     this.analyser = analyser;
     this.masterGain = master;
+
+    this.rewireDspChain(true);
+    this.syncAnalyserTapConnection();
 
     this.ensureLifecycleListeners();
     if (typeof ctx.addEventListener === 'function') {
@@ -1608,6 +1666,91 @@ export class WebAudioEngine {
 
     void preloadGenerativeWorklet(ctx);
     return ctx;
+  }
+
+  private isDocumentHidden(): boolean {
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  }
+
+  private safeDisconnectNode(node: AudioNode | null | undefined): void {
+    if (!node || typeof node.disconnect !== 'function') return;
+    try {
+      node.disconnect();
+    } catch {
+      // Ignore already-disconnected nodes or mock environments.
+    }
+  }
+
+  private computeDspActiveFlags(): {
+    eqActive: boolean;
+    crossfeedActive: boolean;
+    warmthActive: boolean;
+  } {
+    return {
+      eqActive: this.eqBands.some((b) => Math.abs(b.gainDb) > 0.01),
+      crossfeedActive: this.crossfeedPreset !== 'off',
+      warmthActive: this.warmthMode !== 'off',
+    };
+  }
+
+  private rewireDspChain(force = false): void {
+    if (!this.audioCtx || !this.preampGain || !this.dspOutputGain) return;
+    const next = this.computeDspActiveFlags();
+    if (
+      !force &&
+      this.dspWiredState &&
+      this.dspWiredState.eqActive === next.eqActive &&
+      this.dspWiredState.crossfeedActive === next.crossfeedActive &&
+      this.dspWiredState.warmthActive === next.warmthActive
+    ) {
+      return;
+    }
+
+    if (this.dspWiredState !== null) {
+      this.safeDisconnectNode(this.preampGain);
+      if (this.dspWiredState.eqActive) {
+        this.safeDisconnectNode(this.eqTailFilter);
+      }
+      if (this.dspWiredState.crossfeedActive) {
+        this.safeDisconnectNode(this.crossfeedMergerNode);
+      }
+      if (this.dspWiredState.warmthActive) {
+        this.safeDisconnectNode(this.warmthTailNode);
+      }
+    }
+
+    let prevNode: AudioNode = this.preampGain;
+
+    if (next.eqActive && this.eqHeadFilter && this.eqTailFilter) {
+      prevNode.connect(this.eqHeadFilter);
+      prevNode = this.eqTailFilter;
+    }
+
+    if (next.crossfeedActive && this.crossfeedSplitterNode && this.crossfeedMergerNode) {
+      prevNode.connect(this.crossfeedSplitterNode);
+      prevNode = this.crossfeedMergerNode;
+    }
+
+    const warmthEntry: AudioNode | null = this.tubeWarmthNode ?? this.warmthLowShelfNode;
+    if (next.warmthActive && warmthEntry && this.warmthTailNode) {
+      prevNode.connect(warmthEntry);
+      prevNode = this.warmthTailNode;
+    }
+
+    prevNode.connect(this.dspOutputGain);
+    this.dspWiredState = next;
+  }
+
+  private syncAnalyserTapConnection(): void {
+    if (!this.analyserTapGain || !this.analyser) return;
+    const shouldConnect = !this.isDocumentHidden();
+    if (shouldConnect && !this.analyserTapConnected) {
+      this.analyserTapGain.connect(this.analyser);
+      this.analyserTapConnected = true;
+    } else if (!shouldConnect && this.analyserTapConnected) {
+      this.safeDisconnectNode(this.analyserTapGain);
+      this.analyserTapConnected = false;
+    }
   }
 
   private destroyHls(): void {
@@ -1686,11 +1829,11 @@ export class WebAudioEngine {
     this.clearOverlayGenerators();
     this.activeOverlayLayers = normalized;
     this.ensurePlaybackAudioSession();
+    const ctx = this.ensureDspGraph();
     if (this.currentMode === 'idle') {
       this.startProceduralKeepalive();
     }
 
-    const ctx = this.ensureDspGraph();
     if (ctx && this.overlayGain) {
       const resumePromise = this.isAudioContextSuspendedOrInterrupted(ctx)
         ? ctx.resume().catch(() => {})
@@ -1952,9 +2095,9 @@ export class WebAudioEngine {
       this.stopHtml5Stream();
       this.stopPrimarySoundscape();
       this.currentMode = 'procedural';
+      const ctx = this.ensureDspGraph();
       this.startProceduralKeepalive();
 
-      const ctx = this.ensureDspGraph();
       if (ctx && this.primarySoundscapeGain) {
         const resumePromise = this.isAudioContextSuspendedOrInterrupted(ctx)
           ? ctx.resume().catch(() => {})
@@ -2193,9 +2336,9 @@ export class WebAudioEngine {
       album: 'Offline Travel & Sleep Soundscapes',
     });
 
+    const ctx = this.ensureDspGraph();
     this.startProceduralKeepalive();
 
-    const ctx = this.ensureDspGraph();
     if (ctx && this.primarySoundscapeGain) {
       const resumePromise = this.isAudioContextSuspendedOrInterrupted(ctx)
         ? ctx.resume().catch(() => {})
@@ -2881,6 +3024,7 @@ export class WebAudioEngine {
         filter.gain.setTargetAtTime(band.gainDb, this.audioCtx.currentTime, 0.02);
       }
     }
+    this.rewireDspChain();
   }
 
   public setEqBandGain(frequencyHz: EqBandGain['frequencyHz'], gainDb: number): void {
@@ -2895,6 +3039,7 @@ export class WebAudioEngine {
     if (filter && this.audioCtx) {
       filter.gain.setTargetAtTime(clamped, this.audioCtx.currentTime, 0.02);
     }
+    this.rewireDspChain();
   }
 
   private applyCrossfeedProfile(immediate = false): void {
@@ -2948,6 +3093,7 @@ export class WebAudioEngine {
     const safePreset: CrossfeedPreset = isCrossfeedPreset(preset) ? preset : 'off';
     this.crossfeedPreset = safePreset;
     this.applyCrossfeedProfile();
+    this.rewireDspChain();
     if (this.state.crossfeedPreset !== safePreset) {
       this.updateState({ crossfeedPreset: safePreset });
     }
@@ -2961,6 +3107,7 @@ export class WebAudioEngine {
     const safeMode: WarmthMode = isWarmthMode(mode) ? mode : 'off';
     this.warmthMode = safeMode;
     this.applyWarmthProfile();
+    this.rewireDspChain();
     if (this.state.warmthMode !== safeMode) {
       this.updateState({ warmthMode: safeMode });
     }
@@ -3329,6 +3476,8 @@ export class WebAudioEngine {
       this.tubeWarmthNode,
       this.warmthLowShelfNode,
       this.warmthHighShelfNode,
+      this.dspOutputGain,
+      this.analyserTapGain,
     ];
     for (const node of dspNodes) {
       try {
@@ -3350,6 +3499,13 @@ export class WebAudioEngine {
     this.tubeWarmthNode = null;
     this.warmthLowShelfNode = null;
     this.warmthHighShelfNode = null;
+    this.warmthTailNode = null;
+    this.eqHeadFilter = null;
+    this.eqTailFilter = null;
+    this.dspOutputGain = null;
+    this.analyserTapGain = null;
+    this.analyserTapConnected = false;
+    this.dspWiredState = null;
     this.preampGain = null;
     this.primarySoundscapeGain = null;
     this.bridgeSoundscapeGain = null;

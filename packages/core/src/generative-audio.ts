@@ -48,15 +48,6 @@ const burstBufferCache = new WeakMap<AudioContext, AudioBuffer>();
 const workletLoadPromises = new WeakMap<AudioContext, Promise<boolean>>();
 const workletLoadedContexts = new WeakSet<AudioContext>();
 
-const GENERATIVE_WORKLET_BUS_CONFIG: Readonly<
-  Record<GenerativeSoundscapeId, { readonly reverbWet: number; readonly dryLevel: number }>
-> = {
-  'gen-eno-ambient': { reverbWet: 0.58, dryLevel: 0.46 },
-  'gen-lofi-rhodes': { reverbWet: 0.26, dryLevel: 0.72 },
-  'gen-deep-space': { reverbWet: 0.62, dryLevel: 0.52 },
-  'gen-singing-bowls': { reverbWet: 0.55, dryLevel: 0.55 },
-};
-
 export function canUseGenerativeWorklet(ctx: AudioContext): boolean {
   if (
     typeof AudioWorkletNode === 'undefined' ||
@@ -101,6 +92,7 @@ export function preloadGenerativeWorklet(ctx: AudioContext): Promise<boolean> {
       workletLoadedContexts.add(ctx);
       return true;
     } catch {
+      workletLoadPromises.delete(ctx);
       return false;
     } finally {
       if (blobUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
@@ -1092,22 +1084,26 @@ function startGenerativeWorkletLayer(
   layerCtx: GenerativeLayerContext,
 ): boolean {
   try {
-    const cfg = GENERATIVE_WORKLET_BUS_CONFIG[id];
-    const { dryBus, reverbBus } = buildOutputBus(
-      ctx,
-      destination,
-      layerCtx,
-      cfg.reverbWet,
-      cfg.dryLevel,
-    );
+    const outputGain = layerCtx.trackNode(ctx.createGain());
+    const now = getAudioTime(ctx);
+    if (
+      typeof outputGain.gain.setValueAtTime === 'function' &&
+      typeof outputGain.gain.linearRampToValueAtTime === 'function'
+    ) {
+      outputGain.gain.setValueAtTime(0.0001, now);
+      outputGain.gain.linearRampToValueAtTime(1.0, now + 0.04);
+    } else {
+      outputGain.gain.value = 1.0;
+    }
+
     const workletNode = new AudioWorkletNode(ctx, GENERATIVE_WORKLET_PROCESSOR_NAME, {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],
       processorOptions: { engineId: id },
     });
-    workletNode.connect(dryBus);
-    workletNode.connect(reverbBus);
+    workletNode.connect(outputGain);
+    outputGain.connect(destination);
     layerCtx.trackCleanup(() => {
       try {
         workletNode.port?.postMessage?.({ type: 'stop' });

@@ -607,7 +607,10 @@ describe('21 procedural soundscapes & generative music engine', () => {
     expect(setIntervalSpy.mock.calls.length).toBe(intervalsBeforeTier1);
     expect(workletNodes).toHaveLength(1);
     expect(workletNodes[0]!.processorName).toBe(GENERATIVE_WORKLET_PROCESSOR_NAME);
-    expect(workletNodes[0]!.connect).toHaveBeenCalledTimes(2);
+    expect(workletNodes[0]!.connect).toHaveBeenCalledTimes(1);
+    // Tier 1 uses in-worklet stereo reverb + soft limiter: zero external ConvolverNode / duplicate compressor
+    expect(mock1.convolverCalls()).toBe(0);
+    expect(mock1.compressorCalls()).toBe(0);
 
     handle1.stop();
     expect(workletNodes[0]!.postMessage).toHaveBeenCalledWith({ type: 'stop' });
@@ -652,9 +655,125 @@ describe('21 procedural soundscapes & generative music engine', () => {
     handle3.stop();
     expect(mock3.stoppedCount()).toBe(mock3.startedCount());
 
+    // 4. Transient addModule failure is NOT permanently cached and retries cleanly
+    const mock4 = createRichMockAudioContext({ minimal: false });
+    const addModule4 = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Transient unlock error'))
+      .mockResolvedValueOnce(undefined);
+    (mock4.ctx as unknown as { audioWorklet: { addModule: typeof addModule4 } }).audioWorklet = {
+      addModule: addModule4,
+    };
+
+    const firstAttempt = await preloadGenerativeWorklet(mock4.ctx);
+    expect(firstAttempt).toBe(false);
+    expect(isGenerativeWorkletReady(mock4.ctx)).toBe(false);
+
+    const secondAttempt = await preloadGenerativeWorklet(mock4.ctx);
+    expect(secondAttempt).toBe(true);
+    expect(isGenerativeWorkletReady(mock4.ctx)).toBe(true);
+    expect(addModule4).toHaveBeenCalledTimes(2);
+
     createObjectUrlSpy.mockRestore();
     revokeObjectUrlSpy.mockRestore();
     setIntervalSpy.mockRestore();
     clearIntervalSpy.mockRestore();
+  });
+
+  it('runs optimized worklet cleanly at 44.1kHz, 48kHz, and 96kHz with peak < 0.95, smooth continuity, stereo decorrelation, and mono output support', () => {
+    interface WorkletProcessorInstance {
+      port: { onmessage: ((ev: { data: unknown }) => void) | null };
+      process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean;
+    }
+    type WorkletCtor = new (options: {
+      processorOptions?: { engineId?: string };
+    }) => WorkletProcessorInstance;
+
+    class MockAudioWorkletProcessor {
+      public port: { onmessage: ((ev: { data: unknown }) => void) | null } = { onmessage: null };
+    }
+
+    const quantum = 128;
+    const outL = new Float32Array(quantum);
+    const outR = new Float32Array(quantum);
+    const monoOut = new Float32Array(quantum);
+
+    for (const sampleRate of [44100, 48000, 96000]) {
+      let ProcessorCtor: WorkletCtor | undefined;
+      const registerProcessor = (_name: string, ctor: WorkletCtor) => {
+        ProcessorCtor = ctor;
+      };
+      const loader = new Function(
+        'AudioWorkletProcessor',
+        'registerProcessor',
+        'sampleRate',
+        'currentFrame',
+        GENERATIVE_WORKLET_MODULE_SOURCE,
+      );
+      loader(MockAudioWorkletProcessor, registerProcessor, sampleRate, 0);
+      expect(ProcessorCtor).toBeDefined();
+
+      // Render 5 seconds per engine per sample rate
+      const quantaCount = Math.ceil((sampleRate * 5) / quantum);
+
+      for (const genId of GENERATIVE_IDS) {
+        const proc = new ProcessorCtor!({ processorOptions: { engineId: genId } });
+        let maxAbs = 0;
+        let maxDelta = 0;
+        let prevL = 0;
+        let prevR = 0;
+        let diffEnergy = 0;
+        let totalSamples = 0;
+        let nonFiniteCount = 0;
+        let stoppedEarly = false;
+
+        for (let q = 0; q < quantaCount; q += 1) {
+          if (!proc.process([], [[outL, outR]])) {
+            stoppedEarly = true;
+          }
+          for (let i = 0; i < quantum; i += 1) {
+            const l = outL[i]!;
+            const r = outR[i]!;
+            if (!Number.isFinite(l) || !Number.isFinite(r)) {
+              nonFiniteCount += 1;
+              continue;
+            }
+            const absMax = Math.max(Math.abs(l), Math.abs(r));
+            if (absMax > maxAbs) maxAbs = absMax;
+            if (totalSamples > 0) {
+              const delta = Math.max(Math.abs(l - prevL), Math.abs(r - prevR));
+              if (delta > maxDelta) maxDelta = delta;
+            }
+            const lrDiff = l - r;
+            diffEnergy += lrDiff * lrDiff;
+            prevL = l;
+            prevR = r;
+            totalSamples += 1;
+          }
+        }
+
+        expect(stoppedEarly).toBe(false);
+        expect(nonFiniteCount, `${genId} @ ${sampleRate}Hz non-finite`).toBe(0);
+        expect(maxAbs, `${genId} @ ${sampleRate}Hz peak`).toBeGreaterThan(0.01);
+        expect(maxAbs, `${genId} @ ${sampleRate}Hz peak`).toBeLessThan(0.95);
+        expect(maxDelta, `${genId} @ ${sampleRate}Hz continuity`).toBeLessThan(0.15);
+        // Built-in stereo reverb + panning must produce genuine stereo decorrelation (L != R)
+        expect(
+          Math.sqrt(diffEnergy / totalSamples),
+          `${genId} @ ${sampleRate}Hz stereo diff RMS`,
+        ).toBeGreaterThan(1e-4);
+
+        // Mono output channel layout must also render cleanly without NaN/throw
+        expect(proc.process([], [[monoOut]])).toBe(true);
+        let monoMax = 0;
+        for (let i = 0; i < quantum; i += 1) {
+          const m = monoOut[i]!;
+          if (!Number.isFinite(m)) nonFiniteCount += 1;
+          if (Math.abs(m) > monoMax) monoMax = Math.abs(m);
+        }
+        expect(nonFiniteCount).toBe(0);
+        expect(monoMax).toBeLessThan(0.95);
+      }
+    }
   });
 });

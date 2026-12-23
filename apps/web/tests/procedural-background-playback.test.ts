@@ -272,7 +272,7 @@ function createMockAudioContextClass(options?: {
 }
 
 describe('buildProceduralKeepaliveWavBuffer', () => {
-  it('builds a valid 10s 22050Hz 16-bit mono PCM WAV with <= 1 LSB amplitude, non-zero energy, and zero DC offset', () => {
+  it('builds a valid 10s 48000Hz 16-bit mono PCM WAV with <= 1 LSB amplitude, non-zero energy, and zero DC offset', () => {
     const buffer = buildProceduralKeepaliveWavBuffer();
     const expectedSamples = PROCEDURAL_KEEPALIVE_SAMPLE_RATE * PROCEDURAL_KEEPALIVE_DURATION_SEC;
     const expectedDataBytes = expectedSamples * 2;
@@ -589,22 +589,194 @@ describe('WebAudioEngine procedural mobile background keepalive', () => {
       expect(workletNodes).toHaveLength(1);
       expect(workletNodes[0]!.processorName).toBe(GENERATIVE_WORKLET_PROCESSOR_NAME);
       expect(workletNodes[0]!.options.processorOptions?.engineId).toBe('gen-lofi-rhodes');
-      expect(workletNodes[0]!.connect).toHaveBeenCalledTimes(2);
+      expect(workletNodes[0]!.connect).toHaveBeenCalledTimes(1);
 
       // Keepalive URL was created and worklet blob URL was revoked cleanly
-      expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:keepalive-2');
+      expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:keepalive-1');
 
       engine.stop();
       expect(workletNodes[0]!.postMessage).toHaveBeenCalledWith({ type: 'stop' });
       expect(workletNodes[0]!.disconnect).toHaveBeenCalled();
 
       engine.destroy();
-      expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:keepalive-1');
+      expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:keepalive-2');
       engine = null;
     } finally {
       setIntervalSpy.mockRestore();
       (globalThis as unknown as { AudioWorkletNode?: unknown }).AudioWorkletNode =
         origAudioWorkletNode;
     }
+  });
+
+  it('matches keepalive WAV sample rate to AudioContext.sampleRate (48000 Hz) and skips redundant timeupdate resume when running', async () => {
+    const ctxSetup = createMockAudioContextClass({ initialState: 'suspended' });
+    class Mock48kAudioContext extends ctxSetup.MockAudioContext {
+      public override sampleRate = 48000;
+    }
+    (window as unknown as { AudioContext: unknown }).AudioContext = Mock48kAudioContext;
+
+    const capturedWavBuffers: ArrayBuffer[] = [];
+    const origBlob = globalThis.Blob;
+    class CapturingBlob extends origBlob {
+      public constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
+        super(parts, options);
+        if (options?.type === 'audio/wav' && parts?.[0] instanceof ArrayBuffer) {
+          capturedWavBuffers.push(parts[0]);
+        }
+      }
+    }
+    globalThis.Blob = CapturingBlob as unknown as typeof Blob;
+
+    try {
+      engine = new WebAudioEngine();
+      await engine.playStation(makeGenerativeStation('gen-eno-ambient'));
+
+      expect(capturedWavBuffers).toHaveLength(1);
+      const view = new DataView(capturedWavBuffers[0]!);
+      expect(view.getUint32(24, true)).toBe(48000);
+
+      const ctx = ctxSetup.contexts[0]!;
+      const keepaliveEl = audioHarness.instances[0]!;
+      expect(ctx.state).toBe('running');
+      const resumeCallsBefore = ctx.resume.mock.calls.length;
+
+      // When AudioContext is already running, 4 Hz timeupdate events must not call resume()
+      keepaliveEl.emit('timeupdate');
+      expect(ctx.resume.mock.calls.length).toBe(resumeCallsBefore);
+    } finally {
+      globalThis.Blob = origBlob;
+    }
+  });
+
+  it('wires AnalyserNode as a parallel side-tap detached on visibilitychange -> hidden without interrupting masterGain', async () => {
+    const ctxSetup = createMockAudioContextClass({ initialState: 'running' });
+    (window as unknown as { AudioContext: unknown }).AudioContext = ctxSetup.MockAudioContext;
+
+    const origVisDesc = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    let currentVisibility: DocumentVisibilityState = 'visible';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => currentVisibility,
+    });
+
+    try {
+      engine = new WebAudioEngine();
+      await engine.playStation(makeGenerativeStation('gen-deep-space'));
+
+      const ctx = ctxSetup.contexts[0]!;
+      // createGain order: preamp(0), primaryGain(1), bridgeGain(2), corsStreamGain(3),
+      // dspOutputGain(4), analyserTapGain(5), master(6), overlayGain(7)
+      const dspOutputGain = ctx.createGain.mock.results[4]!.value as {
+        connect: ReturnType<typeof vi.fn>;
+        disconnect: ReturnType<typeof vi.fn>;
+      };
+      const analyserTapGain = ctx.createGain.mock.results[5]!.value as {
+        connect: ReturnType<typeof vi.fn>;
+        disconnect: ReturnType<typeof vi.fn>;
+      };
+      const masterGain = ctx.createGain.mock.results[6]!.value as {
+        connect: ReturnType<typeof vi.fn>;
+        disconnect: ReturnType<typeof vi.fn>;
+      };
+      const analyser = ctx.createAnalyser.mock.results[0]!.value as {
+        connect: ReturnType<typeof vi.fn>;
+      };
+
+      // Analyser is NOT in-line before masterGain
+      expect(analyser.connect).not.toHaveBeenCalled();
+      expect(dspOutputGain.connect).toHaveBeenCalledWith(masterGain);
+      expect(dspOutputGain.connect).toHaveBeenCalledWith(analyserTapGain);
+      expect(analyserTapGain.connect).toHaveBeenCalledWith(analyser);
+
+      // Screen turns off -> analyserTapGain disconnects, masterGain stays connected
+      currentVisibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(analyserTapGain.disconnect).toHaveBeenCalledTimes(1);
+      expect(dspOutputGain.disconnect).not.toHaveBeenCalled();
+      expect(masterGain.disconnect).not.toHaveBeenCalled();
+
+      // Screen turns back on -> analyserTapGain reconnects to analyser
+      currentVisibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(analyserTapGain.connect).toHaveBeenCalledTimes(2);
+    } finally {
+      if (origVisDesc) {
+        Object.defineProperty(document, 'visibilityState', origVisDesc);
+      } else {
+        Reflect.deleteProperty(document, 'visibilityState');
+      }
+    }
+  });
+
+  it('bypasses EQ, Crossfeed, and Warmth by default and dynamically wires/bypasses only active stages', async () => {
+    const ctxSetup = createMockAudioContextClass({ initialState: 'running' });
+    class FullBypassMockAudioContext extends ctxSetup.MockAudioContext {
+      public createChannelSplitter = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
+      public createChannelMerger = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
+      public createDelay = vi.fn(() => ({
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        delayTime: {
+          value: 0,
+          setValueAtTime: vi.fn(),
+          linearRampToValueAtTime: vi.fn(),
+          exponentialRampToValueAtTime: vi.fn(),
+          setTargetAtTime: vi.fn(),
+          cancelScheduledValues: vi.fn(),
+        },
+      }));
+    }
+    (window as unknown as { AudioContext: unknown }).AudioContext = FullBypassMockAudioContext;
+
+    engine = new WebAudioEngine();
+    await engine.playStation(makeGenerativeStation('gen-singing-bowls'));
+
+    const ctx = ctxSetup.contexts[0]! as InstanceType<typeof FullBypassMockAudioContext>;
+    const preampGain = ctx.createGain.mock.results[0]!.value as {
+      connect: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+    };
+    const dspOutputGain = ctx.createGain.mock.results[8]!.value as {
+      connect: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+    };
+    const firstEqFilter = ctx.createBiquadFilter.mock.results[0]!.value;
+    const lastEqFilter = ctx.createBiquadFilter.mock.results[9]!.value as {
+      connect: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+    };
+    const splitter = ctx.createChannelSplitter.mock.results[0]!.value;
+    const merger = ctx.createChannelMerger.mock.results[0]!.value as {
+      connect: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+    };
+    const waveShaper = ctx.createWaveShaper.mock.results[0]!.value;
+
+    // Default flat/off: preampGain -> dspOutputGain directly (0 active DSP nodes)
+    expect(preampGain.connect).toHaveBeenCalledTimes(1);
+    expect(preampGain.connect).toHaveBeenCalledWith(dspOutputGain);
+    expect(lastEqFilter.connect).not.toHaveBeenCalled();
+    expect(merger.connect).not.toHaveBeenCalled();
+
+    // Enable EQ -> preampGain -> eqHead ... eqTail -> dspOutputGain (crossfeed/warmth still bypassed)
+    engine.setEqBandGain(1000, 3);
+    expect(preampGain.disconnect).toHaveBeenCalledTimes(1);
+    expect(preampGain.connect).toHaveBeenLastCalledWith(firstEqFilter);
+    expect(lastEqFilter.connect).toHaveBeenLastCalledWith(dspOutputGain);
+    expect(merger.connect).not.toHaveBeenCalled();
+
+    // Enable Crossfeed + Warmth -> full chain wired
+    engine.setCrossfeedPreset('natural');
+    expect(lastEqFilter.connect).toHaveBeenLastCalledWith(splitter);
+    expect(merger.connect).toHaveBeenLastCalledWith(dspOutputGain);
+
+    engine.setWarmthMode('tube-warmth');
+    expect(merger.connect).toHaveBeenLastCalledWith(waveShaper);
+
+    // Reset all back to flat/off -> bypassed directly to dspOutputGain again
+    engine.setEqBandGain(1000, 0);
+    engine.setCrossfeedPreset('off');
+    engine.setWarmthMode('off');
+    expect(preampGain.connect).toHaveBeenLastCalledWith(dspOutputGain);
   });
 });

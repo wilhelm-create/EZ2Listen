@@ -545,7 +545,7 @@ describe('Audiophile Crossfeed & Warmth DSP Web Integration', () => {
     engine.destroy();
 
     expect(mock.splitters[0]?.disconnect).toHaveBeenCalledTimes(1);
-    expect(mock.mergers[0]?.disconnect).toHaveBeenCalledTimes(1);
+    expect(mock.mergers[0]?.disconnect).toHaveBeenCalledTimes(2);
     expect(mock.delayNodes[0]?.disconnect).toHaveBeenCalledTimes(1);
     expect(mock.delayNodes[1]?.disconnect).toHaveBeenCalledTimes(1);
     expect(mock.waveShapers[0]?.disconnect).toHaveBeenCalledTimes(1);
