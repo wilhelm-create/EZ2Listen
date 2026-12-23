@@ -64,6 +64,7 @@ describe('WorldLocalRadioSection & country sorting', () => {
           initialCountryCode="RO"
           activeStationId={null}
           isPlaying={false}
+          countryMinutes={{ RO: 15, FR: 4 }}
           onPlayStation={onPlayStation}
         />
       </I18nProvider>,
@@ -73,15 +74,27 @@ describe('WorldLocalRadioSection & country sorting', () => {
     fireEvent.click(playBtn);
     expect(onPlayStation).toHaveBeenCalledWith(sampleStation);
 
-    // Switch to Population sort -> India should be first button in list
-    fireEvent.click(screen.getByTestId('country-sort-population'));
-    const list = screen.getByTestId('world-country-list');
-    const firstBtn = list.querySelector('button');
-    expect(firstBtn?.getAttribute('data-testid')).toBe('world-country-btn-IN');
+    // No sort buttons should be rendered
+    expect(screen.queryByTestId('country-sort-alphabetical')).toBeNull();
+    expect(screen.queryByTestId('country-sort-tourism')).toBeNull();
+    expect(screen.queryByTestId('country-sort-population')).toBeNull();
 
-    // Switch to Alphabetical sort -> Albania (AL) should be first
-    fireEvent.click(screen.getByTestId('country-sort-alphabetical'));
+    // Always sorted alphabetically -> Albania (AL) should be first
+    const list = screen.getByTestId('world-country-list');
     const firstAlphaBtn = list.querySelector('button');
     expect(firstAlphaBtn?.getAttribute('data-testid')).toBe('world-country-btn-AL');
+
+    // Listened countries are visually marked with distinct data attributes and non-green styling
+    const frBtn = screen.getByTestId('world-country-btn-FR');
+    expect(frBtn.getAttribute('data-listened')).toBe('true');
+    expect(frBtn.getAttribute('data-stamped')).toBe('false');
+    expect(frBtn.className).toContain('bg-violet-500/12');
+
+    const roBtn = screen.getByTestId('world-country-btn-RO');
+    expect(roBtn.getAttribute('data-listened')).toBe('true');
+    expect(roBtn.getAttribute('data-stamped')).toBe('true');
+
+    const alBtn = screen.getByTestId('world-country-btn-AL');
+    expect(alBtn.getAttribute('data-listened')).toBe('false');
   });
 });

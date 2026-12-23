@@ -169,7 +169,17 @@ describe('WebPlayerShell 3-Section Segmented Pill (Genres, Passport & Folk, 0-MB
     expect(screen.getByTestId('folklore-stamp-status').textContent).toContain('24m ștampilat');
     expect(screen.getByTestId('folklore-region-ALL')).toBeTruthy();
     expect(screen.getByTestId('folklore-region-Europe')).toBeTruthy();
-    expect(screen.getByTestId('country-sort-tourism')).toBeTruthy();
+    expect(screen.queryByTestId('country-sort-tourism')).toBeNull();
+    expect(screen.queryByTestId('country-sort-population')).toBeNull();
+    expect(screen.queryByTestId('country-sort-alphabetical')).toBeNull();
+
+    // Alphabetical ordering and listened country differentiation
+    const countryList = screen.getByTestId('world-country-list');
+    const firstCountryBtn = countryList.querySelector('button');
+    expect(firstCountryBtn?.getAttribute('data-testid')).toBe('world-country-btn-AL');
+    expect(screen.getByTestId('world-country-btn-RO').getAttribute('data-listened')).toBe('true');
+    expect(screen.getByTestId('world-country-btn-CH').getAttribute('data-listened')).toBe('true');
+    expect(screen.getByTestId('world-country-btn-AL').getAttribute('data-listened')).toBe('false');
 
     // Switch to Passport & Badges tab
     fireEvent.click(screen.getByTestId('passport-section-tab-overview'));

@@ -14,7 +14,6 @@ import {
   countryCodeToFlag,
   getCountryName,
   sortCountryOptions,
-  type CountrySortMode,
 } from '../lib/countries';
 import { useI18n } from '../lib/i18n/context';
 import { formatTemplate } from '../lib/i18n/locales';
@@ -45,9 +44,7 @@ export function PassportExplorerPanel({
 }: PassportExplorerPanelProps): React.ReactElement {
   const { dict } = useI18n();
   const c = dict.passportModal.competition;
-  const w = dict.worldLocalRadio;
   const [selectedRegion, setSelectedRegion] = useState<'ALL' | GuideRegion>('ALL');
-  const [sortMode, setSortMode] = useState<CountrySortMode>('alphabetical');
   const [unvisitedOnly, setUnvisitedOnly] = useState<boolean>(false);
   const [selectedCountry, setSelectedCountry] = useState<string>('RO');
   const [loading, setLoading] = useState<boolean>(false);
@@ -66,10 +63,10 @@ export function PassportExplorerPanel({
         });
     const sorted = sortCountryOptions(
       filtered.map((g) => ({ ...g, code: g.countryCode, name: getCountryName(g.countryCode) })),
-      sortMode,
+      'alphabetical',
     );
     return sorted;
-  }, [selectedRegion, unvisitedOnly, stats.countryMinutes, sortMode]);
+  }, [selectedRegion, unvisitedOnly, stats.countryMinutes]);
 
   useEffect(() => {
     if (!selectedCountry || cache[selectedCountry]) return;
@@ -153,47 +150,29 @@ export function PassportExplorerPanel({
         </label>
       </div>
 
-      {/* Country Sort Pills (A-Z / Tourism / Population) */}
-      <div className="flex flex-wrap gap-1.5">
-        {(
-          [
-            { mode: 'alphabetical' as const, label: w.sortAlphabetical },
-            { mode: 'tourism' as const, label: w.sortTourism },
-            { mode: 'population' as const, label: w.sortPopulation },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.mode}
-            type="button"
-            onClick={() => setSortMode(item.mode)}
-            className={`min-h-[44px] rounded-full px-3 py-1.5 text-[11px] font-semibold transition motion-reduce:transition-none ${
-              sortMode === item.mode
-                ? 'bg-[#3b6df6] text-white shadow-sm'
-                : 'apple-glass-pill text-slate-700 hover:bg-slate-900/5 dark:text-slate-200 dark:hover:bg-white/10'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
       {/* Country Grid */}
       <div className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
         {guides.map((guide) => {
           const minutes = stats.countryMinutes?.[guide.countryCode] ?? 0;
+          const isListened = minutes > 0;
           const stamped = minutes >= EXPLORER_MIN_COUNTRY_MINUTES;
           const isSelected = selectedCountry === guide.countryCode;
+
+          const cardTone = stamped
+            ? 'border-amber-400/60 bg-amber-500/12 hover:bg-amber-500/18 dark:border-amber-400/40 dark:bg-amber-400/12 dark:hover:bg-amber-400/20'
+            : isListened
+              ? 'border-violet-400/50 bg-violet-500/10 hover:bg-violet-500/16 dark:border-violet-400/35 dark:bg-violet-400/12 dark:hover:bg-violet-400/20'
+              : 'hover:bg-slate-900/5 dark:hover:bg-white/5';
 
           return (
             <button
               key={guide.countryCode}
               type="button"
               data-testid={`explorer-country-${guide.countryCode}`}
+              data-listened={isListened ? 'true' : 'false'}
               onClick={() => setSelectedCountry(guide.countryCode)}
-              className={`apple-glass-card flex min-h-[44px] flex-col justify-between rounded-2xl p-3 text-left transition motion-reduce:transition-none ${
-                isSelected
-                  ? 'ring-2 ring-[#3b6df6] dark:ring-sky-400'
-                  : 'hover:bg-slate-900/5 dark:hover:bg-white/5'
+              className={`apple-glass-card flex min-h-[44px] flex-col justify-between rounded-2xl border p-3 text-left transition motion-reduce:transition-none ${cardTone} ${
+                isSelected ? 'ring-2 ring-[#3b6df6] dark:ring-sky-400' : ''
               }`}
             >
               <div className="flex min-w-0 items-center justify-between gap-2">

@@ -26,7 +26,6 @@ import {
   sortCountryOptions,
   type CountryMetrics,
   type CountryRegion,
-  type CountrySortMode,
 } from '../lib/countries';
 import { useI18n } from '../lib/i18n/context';
 import { formatTemplate } from '../lib/i18n/locales';
@@ -75,7 +74,6 @@ export const WorldLocalRadioSection = React.memo(function WorldLocalRadioSection
   const { locale, dict } = useI18n();
   const w = dict.worldLocalRadio;
   const shellCopy = getShellUiCopy(locale);
-  const [sortMode, setSortMode] = useState<CountrySortMode>('tourism');
   const [selectedRegion, setSelectedRegion] = useState<'ALL' | CountryRegion>('ALL');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedCountry, setSelectedCountry] = useState<string>(
@@ -130,8 +128,8 @@ export const WorldLocalRadioSection = React.memo(function WorldLocalRadioSection
             c.region.toLowerCase().includes(query),
         )
       : regionFiltered;
-    return sortCountryOptions(filtered, sortMode);
-  }, [searchTerm, sortMode, selectedRegion]);
+    return sortCountryOptions(filtered, 'alphabetical');
+  }, [searchTerm, selectedRegion]);
 
   useEffect(() => {
     if (isOffline || !isVisible || !selectedCountry || cacheRef.current[selectedCountry]) return;
@@ -218,8 +216,8 @@ export const WorldLocalRadioSection = React.memo(function WorldLocalRadioSection
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {embeddedInPassport && onSelectCountryOverride ? (
+        {embeddedInPassport && onSelectCountryOverride ? (
+          <div className="flex flex-wrap items-center gap-1.5">
             <CountryPickerModal
               activeCountryCode={selectedCountry}
               detectedCountryCode={detectedCountryCode}
@@ -227,46 +225,8 @@ export const WorldLocalRadioSection = React.memo(function WorldLocalRadioSection
               onSelectCountry={onSelectCountryOverride}
               compact
             />
-          ) : null}
-          {(
-            [
-              {
-                mode: 'alphabetical' as const,
-                label: w.sortAlphabetical,
-                icon: <Globe className="h-3.5 w-3.5" />,
-              },
-              {
-                mode: 'tourism' as const,
-                label: w.sortTourism,
-                icon: <Plane className="h-3.5 w-3.5" />,
-              },
-              {
-                mode: 'population' as const,
-                label: w.sortPopulation,
-                icon: <Users className="h-3.5 w-3.5" />,
-              },
-            ] as const
-          ).map((item) => {
-            const active = sortMode === item.mode;
-            return (
-              <button
-                key={item.mode}
-                type="button"
-                data-testid={`country-sort-${item.mode}`}
-                aria-pressed={active}
-                onClick={() => setSortMode(item.mode)}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? 'bg-[#3b6df6] text-white shadow-sm'
-                    : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/80'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+          </div>
+        ) : null}
       </div>
 
       {isOffline && embeddedInPassport ? (
@@ -326,60 +286,56 @@ export const WorldLocalRadioSection = React.memo(function WorldLocalRadioSection
         </div>
       </div>
 
-      {/* Ordered Country Pills */}
+      {/* Ordered Country Grid */}
       <div
         data-testid="world-country-list"
-        className="mt-3 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto pr-1"
+        className="mt-3 grid max-h-60 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
       >
         {sortedCountries.map((country) => {
           const isSelected = selectedCountry === country.code;
-          const isStamped = (countryMinutes?.[country.code] ?? 0) >= EXPLORER_MIN_COUNTRY_MINUTES;
-          const metrics = getCountryMetrics(country.code);
-          const metricBadge =
-            sortMode === 'tourism'
-              ? formatTemplate(w.touristsBadgeTemplate, {
-                  value: formatCompactMillions(metrics.annualTouristsMillions),
-                })
-              : sortMode === 'population'
-                ? formatTemplate(w.populationBadgeTemplate, {
-                    value: formatCompactMillions(metrics.populationMillions),
-                  })
-                : null;
+          const minutes = countryMinutes?.[country.code] ?? 0;
+          const isListened = minutes > 0;
+          const isStamped = minutes >= EXPLORER_MIN_COUNTRY_MINUTES;
+
+          const colorClasses = isSelected
+            ? 'border-[#3b6df6] bg-[#3b6df6] text-white shadow-sm ring-2 ring-[#3b6df6]/30 dark:border-sky-400 dark:bg-[#3b6df6] dark:text-white dark:ring-sky-400/30'
+            : isStamped
+              ? 'border-amber-400/60 bg-amber-500/15 text-amber-950 hover:bg-amber-500/20 dark:border-amber-400/40 dark:bg-amber-400/15 dark:text-amber-100 dark:hover:bg-amber-400/25'
+              : isListened
+                ? 'border-violet-400/50 bg-violet-500/12 text-violet-950 hover:bg-violet-500/18 dark:border-violet-400/35 dark:bg-violet-400/15 dark:text-violet-100 dark:hover:bg-violet-400/25'
+                : 'apple-glass-pill border-slate-200/70 text-slate-700 hover:bg-white dark:border-white/10 dark:text-slate-200 dark:hover:bg-slate-800/80';
+
+          const badgeClasses = isSelected
+            ? 'bg-white/20 text-white'
+            : isStamped
+              ? 'bg-amber-500/20 text-amber-800 dark:bg-amber-400/20 dark:text-amber-200'
+              : 'bg-violet-500/15 text-violet-800 dark:bg-violet-400/20 dark:text-violet-200';
 
           return (
             <button
               key={country.code}
               type="button"
               data-testid={`world-country-btn-${country.code}`}
+              data-listened={isListened ? 'true' : 'false'}
+              data-stamped={isStamped ? 'true' : 'false'}
               aria-pressed={isSelected}
               onClick={() => handleSelectCountry(country.code)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                isSelected
-                  ? 'bg-[#3b6df6] text-white shadow-sm'
-                  : 'apple-glass-pill text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800/80'
-              }`}
+              className={`flex min-h-[40px] items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition ${colorClasses}`}
             >
-              <span aria-hidden="true">{countryCodeToFlag(country.code)}</span>
-              <span>{country.name}</span>
-              {isStamped ? (
-                <Check
-                  aria-hidden="true"
-                  className={`h-3 w-3 shrink-0 ${
-                    isSelected ? 'text-white' : 'text-[#3b6df6] dark:text-sky-300'
-                  }`}
-                />
-              ) : null}
-              {metricBadge && (
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium ${
-                    isSelected
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-900/8 text-slate-500 dark:bg-white/10 dark:text-slate-300'
-                  }`}
-                >
-                  {metricBadge}
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span aria-hidden="true" className="shrink-0">
+                  {countryCodeToFlag(country.code)}
                 </span>
-              )}
+                <span className="truncate">{country.name}</span>
+              </span>
+              {isListened ? (
+                <span
+                  className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${badgeClasses}`}
+                >
+                  {isStamped ? <Check aria-hidden="true" className="h-2.5 w-2.5" /> : null}
+                  <span>{minutes}m</span>
+                </span>
+              ) : null}
             </button>
           );
         })}
