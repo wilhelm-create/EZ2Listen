@@ -180,6 +180,18 @@ export function WebShareModal({
     [shareText, deepLinkUrl],
   );
 
+  const externalTrackLinks = useMemo(() => {
+    const cleanTitle = track?.title?.trim();
+    if (!cleanTitle || station?.providerId === 'soundscape') {
+      return [];
+    }
+    return buildExternalTrackLinks({
+      artist: track?.artist,
+      title: cleanTitle,
+      appleMusicUrl: track?.appleMusicUrl,
+    });
+  }, [track?.artist, track?.title, track?.appleMusicUrl, station?.providerId]);
+
   const artworkUrl = track?.artworkUrl || station?.artworkUrl || null;
 
   useEffect(() => {
@@ -354,18 +366,6 @@ export function WebShareModal({
       // User cancelled share sheet
     }
   };
-
-  const externalTrackLinks = useMemo(() => {
-    const cleanTitle = track?.title?.trim();
-    if (!cleanTitle || station?.providerId === 'soundscape') {
-      return [];
-    }
-    return buildExternalTrackLinks({
-      artist: track?.artist,
-      title: cleanTitle,
-      appleMusicUrl: track?.appleMusicUrl,
-    });
-  }, [track?.artist, track?.title, track?.appleMusicUrl, station?.providerId]);
 
   const shareButtons = [
     { label: 'X', href: socialLinks.x },

@@ -351,6 +351,54 @@ describe('Phase 2A: QR Matrix, WebShareModal, MixBuilderModal & InstallAppModal 
     expect(container.textContent).toContain('?station=');
   });
 
+  it('WebShareModal transitions cleanly from closed -> open -> closed without hook-order crashes', () => {
+    const soundscapeStations = getSoundscapeStations();
+    const generativeStation =
+      soundscapeStations.find((s) => s.id === 'gen-eno-ambient') ?? soundscapeStations[0]!;
+
+    const { rerender } = render(
+      React.createElement(
+        I18nProvider,
+        { locale: 'en' },
+        React.createElement(WebShareModal, {
+          open: false,
+          onClose: () => {},
+          track: null,
+          station: generativeStation,
+        }),
+      ),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    rerender(
+      React.createElement(
+        I18nProvider,
+        { locale: 'en' },
+        React.createElement(WebShareModal, {
+          open: true,
+          onClose: () => {},
+          track: null,
+          station: generativeStation,
+        }),
+      ),
+    );
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    rerender(
+      React.createElement(
+        I18nProvider,
+        { locale: 'en' },
+        React.createElement(WebShareModal, {
+          open: false,
+          onClose: () => {},
+          track: null,
+          station: generativeStation,
+        }),
+      ),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('MixBuilderModal renders built-in presets and ?mix= deep-link', () => {
     const onPlayMix = vi.fn();
     const { container } = render(
